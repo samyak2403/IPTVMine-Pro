@@ -143,8 +143,9 @@ fun MovieDetailScreen(
     var selectedEpisodeContext by remember { mutableStateOf<Pair<ArrayList<EpisodeItem>, Int>?>(null) }
     var streamResolutionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    // Expanded states for season categories
-    var expandedLinks by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Selected season / quality dropdown state
+    var selectedLinkIndex by remember(cleanLink) { mutableStateOf(0) }
+    var linkDropdownExpanded by remember(cleanLink) { mutableStateOf(false) }
 
     LaunchedEffect(link) {
         isLoading = true
@@ -751,86 +752,111 @@ fun MovieDetailScreen(
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     } else {
-                        movieMeta.linkList.forEach { vegaLink ->
-                            val isExpanded = expandedLinks.contains(vegaLink.title)
-                            val chevronRotation by animateFloatAsState(
-                                targetValue = if (isExpanded) 180f else 0f,
-                                animationSpec = tween(durationMillis = 180, easing = EmilEaseOut),
-                                label = "seasonChevron"
-                            )
+                        val safeIndex = selectedLinkIndex.coerceIn(0, movieMeta.linkList.lastIndex)
+                        val vegaLink = movieMeta.linkList[safeIndex]
+                        val cleanEpLink = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(vegaLink.episodesLink)
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (linkDropdownExpanded) 180f else 0f,
+                            animationSpec = tween(durationMillis = 180, easing = EmilEaseOut),
+                            label = "seasonChevron"
+                        )
 
-                            Card(
+                        LaunchedEffect(cleanEpLink) {
+                            if (cleanEpLink != null &&
+                                !episodesMap.containsKey(cleanEpLink) &&
+                                !loadingEpisodesLinks.contains(cleanEpLink)
+                            ) {
+                                loadEpisodes(cleanEpLink)
+                            }
+                        }
+
+                        // Dropdown selector box matching reference design
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 12.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isBlackTheme) Color(0xFF0E0E11) else Color(0xFF16151D)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { linkDropdownExpanded = true },
+                                color = if (isBlackTheme) Color(0xFF101014) else Color(0xFF18171F),
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    if (linkDropdownExpanded) ColorPrimary.copy(alpha = 0.65f)
+                                    else Color.White.copy(alpha = 0.10f)
                                 ),
-                                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    val cleanEpLink = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(vegaLink.episodesLink)
-                                    // Header of the link item
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
-                                                if (cleanEpLink != null) {
-                                                    expandedLinks = if (isExpanded) {
-                                                        expandedLinks - vegaLink.title
-                                                    } else {
-                                                        if (!episodesMap.containsKey(cleanEpLink)) {
-                                                            loadEpisodes(cleanEpLink)
-                                                        }
-                                                        expandedLinks + vegaLink.title
-                                                    }
-                                                } else {
-                                                    expandedLinks = if (isExpanded) {
-                                                        expandedLinks - vegaLink.title
-                                                    } else {
-                                                        expandedLinks + vegaLink.title
-                                                    }
-                                                }
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
                                             text = TitleUtils.cleanTitle(vegaLink.title),
                                             fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Medium,
                                             color = Color(0xFFF3F4F6),
-                                            modifier = Modifier.weight(1f)
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
-
-                                        if (cleanEpLink != null || (vegaLink.directLinks != null && vegaLink.directLinks.isNotEmpty())) {
-                                            Icon(
-                                                imageVector = Icons.Filled.ArrowDropDown,
-                                                contentDescription = if (isExpanded) "Collapse" else "Expand",
-                                                tint = ColorPrimary,
-                                                modifier = Modifier.graphicsLayer {
-                                                    rotationZ = chevronRotation
-                                                }
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Filled.ArrowDropDown,
+                                            contentDescription = if (linkDropdownExpanded) "Collapse" else "Select option",
+                                            tint = Color(0xFFE5E7EB),
+                                            modifier = Modifier.graphicsLayer {
+                                                rotationZ = chevronRotation
+                                            }
+                                        )
                                     }
-
-                                    // Expanded content (Direct Links or Episodes)
-                                    AnimatedVisibility(
-                                        visible = isExpanded,
-                                        enter = expandVertically(tween(200, easing = EmilEaseOut)) +
-                                            fadeIn(tween(180, easing = EmilEaseOut)),
-                                        exit = shrinkVertically(tween(150, easing = EmilEaseOut)) +
-                                            fadeOut(tween(120, easing = EmilEaseOut))
-                                    ) {
-                                        Column(
+                                    if (linkDropdownExpanded) {
+                                        Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(if (isBlackTheme) Color(0xFF08080A) else Color(0xFF111116))
-                                                .padding(10.dp)
-                                        ) {
+                                                .height(2.dp)
+                                                .background(ColorPrimary.copy(alpha = 0.85f))
+                                        )
+                                    }
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = linkDropdownExpanded,
+                                onDismissRequest = { linkDropdownExpanded = false },
+                                containerColor = if (isBlackTheme) Color(0xFF101014) else Color(0xFF18171F),
+                                modifier = Modifier.fillMaxWidth(0.92f)
+                            ) {
+                                movieMeta.linkList.forEachIndexed { idx, item ->
+                                    val isSelected = idx == safeIndex
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = TitleUtils.cleanTitle(item.title),
+                                                fontSize = 13.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isSelected) ColorPrimary else Color(0xFFE5E7EB),
+                                                lineHeight = 19.sp
+                                            )
+                                        },
+                                        onClick = {
+                                            selectedLinkIndex = idx
+                                            linkDropdownExpanded = false
+                                        }
+                                    )
+                                    if (idx < movieMeta.linkList.lastIndex) {
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
                                             val rawEpisodes = if (cleanEpLink != null) episodesMap[cleanEpLink] else null
                                             val filteredEpisodes = rawEpisodes?.let { list ->
                                                 com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }
@@ -1051,47 +1077,74 @@ fun MovieDetailScreen(
                                                         }
                                                     }
                                                 } else {
-                                                    FlowRow(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                         vegaLink.directLinks.forEach { directLink ->
                                                             val cleanDlTitle = TitleUtils.cleanTitle(directLink.title)
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            val actionLabel = if (vegaLink.directLinks.size == 1) {
+                                                                "Play"
+                                                            } else {
+                                                                "Play • $cleanDlTitle"
+                                                            }
+                                                            val fullActionTitle = "${movieMeta.title} - $cleanSeasonTitle ($cleanDlTitle)"
+                                                            Surface(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                color = if (isBlackTheme) Color(0xFF101014) else Color(0xFF18171F),
+                                                                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+                                                                shape = RoundedCornerShape(14.dp)
                                                             ) {
-                                                                Button(
-                                                                    onClick = {
-                                                                        onDirectLinkClick(directLink, "${movieMeta.title} - $cleanSeasonTitle ($cleanDlTitle)")
-                                                                    },
-                                                                    colors = ButtonDefaults.buttonColors(
-                                                                        containerColor = Color(0xFF26A69A),
-                                                                        contentColor = Color.White
-                                                                    ),
-                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                                    shape = RoundedCornerShape(8.dp),
-                                                                    modifier = Modifier.height(36.dp)
-                                                                ) {
-                                                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                                    Text(cleanDlTitle, fontSize = 12.sp)
-                                                                }
-                                                                Box(
-                                                                    contentAlignment = Alignment.Center,
+                                                                Row(
                                                                     modifier = Modifier
-                                                                        .size(36.dp)
-                                                                        .background(Color(0xFF26A69A).copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                                                                        .clip(RoundedCornerShape(8.dp))
-                                                                        .clickable { onDownloadLinkClick(directLink, "${movieMeta.title} - $cleanSeasonTitle ($cleanDlTitle)") }
+                                                                        .fillMaxWidth()
+                                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.SpaceBetween
                                                                 ) {
-                                                                    Icon(
-                                                                        imageVector = Icons.Filled.Download,
-                                                                        contentDescription = "Download",
-                                                                        tint = Color(0xFF26A69A),
-                                                                        modifier = Modifier.size(18.dp)
-                                                                    )
+                                                                    Row(
+                                                                        modifier = Modifier
+                                                                            .weight(1f)
+                                                                            .clip(RoundedCornerShape(10.dp))
+                                                                            .clickable { onDirectLinkClick(directLink, fullActionTitle) }
+                                                                            .padding(vertical = 4.dp),
+                                                                        verticalAlignment = Alignment.CenterVertically
+                                                                    ) {
+                                                                        Box(
+                                                                            contentAlignment = Alignment.Center,
+                                                                            modifier = Modifier
+                                                                                .size(34.dp)
+                                                                                .clip(CircleShape)
+                                                                                .background(ColorPrimary.copy(alpha = 0.9f))
+                                                                        ) {
+                                                                            Icon(
+                                                                                imageVector = Icons.Filled.PlayArrow,
+                                                                                contentDescription = "Play",
+                                                                                tint = Color(0xFF101014),
+                                                                                modifier = Modifier.size(20.dp)
+                                                                            )
+                                                                        }
+                                                                        Spacer(modifier = Modifier.width(14.dp))
+                                                                        Text(
+                                                                            text = actionLabel,
+                                                                            fontSize = 15.sp,
+                                                                            fontWeight = FontWeight.Medium,
+                                                                            color = Color(0xFFF3F4F6),
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis
+                                                                        )
+                                                                    }
+                                                                    Box(
+                                                                        contentAlignment = Alignment.Center,
+                                                                        modifier = Modifier
+                                                                            .size(40.dp)
+                                                                            .clip(CircleShape)
+                                                                            .clickable { onDownloadLinkClick(directLink, fullActionTitle) }
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = Icons.Filled.Download,
+                                                                            contentDescription = "Download",
+                                                                            tint = ColorPrimary.copy(alpha = 0.9f),
+                                                                            modifier = Modifier.size(22.dp)
+                                                                        )
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -1101,10 +1154,6 @@ fun MovieDetailScreen(
                                                 Text("No streaming sources available.", color = Color.Gray, fontSize = 13.sp)
                                             }
                                         }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(80.dp))
