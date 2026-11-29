@@ -108,7 +108,8 @@ fun VideoListScreen(
                             com.samyak.player.PlayerActivity.start(
                                 context = context,
                                 name = video.title,
-                                streamUrl = video.url
+                                streamUrl = video.url,
+                                headers = video.userAgent?.takeIf { it.isNotBlank() }?.let { mapOf("User-Agent" to it) }
                             )
                         }
                     )

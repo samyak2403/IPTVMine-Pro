@@ -356,13 +356,26 @@ object DownloadManager {
     private data class DownloadResult(val success: Boolean, val transient: Boolean)
 
     private suspend fun performDownloadOnce(task: DownloadTask, redirect416: Boolean = true): DownloadResult {
+        if (!com.samyak.player.net.HttpSecurityUtils.isAllowedHttpUrl(task.downloadUrl)) {
+            android.util.Log.w("DownloadManager", "Rejected invalid download URL: ${task.downloadUrl}")
+            return DownloadResult(false, transient = false)
+        }
         val file = File(task.savePath)
         val existingLength = if (file.exists()) file.length() else 0L
 
-        val requestBuilder = Request.Builder().url(task.downloadUrl)
-        task.headers?.forEach { (key, value) ->
-            requestBuilder.addHeader(key, value)
+        val requestBuilder = try {
+            Request.Builder().url(task.downloadUrl.trim())
+        } catch (e: Exception) {
+            return DownloadResult(false, transient = false)
         }
+        com.samyak.player.net.HttpSecurityUtils.sanitizeHeaders(task.headers.orEmpty())
+            .forEach { (key, value) ->
+                try {
+                    requestBuilder.addHeader(key, value)
+                } catch (_: IllegalArgumentException) {
+                    // Ignore header with invalid characters
+                }
+            }
         if (existingLength > 0) {
             requestBuilder.addHeader("Range", "bytes=$existingLength-")
         }

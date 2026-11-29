@@ -8,10 +8,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import com.samyak.player.net.SharedPlayerHttpClient
 import org.json.JSONObject
 import java.net.InetAddress
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.FutureTask
 
 enum class DnsMode(
     val key: String,
@@ -70,6 +72,7 @@ object DnsPreferenceManager {
     private const val KEY_CUSTOM_URL = "custom_doh_url"
 
     private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
+    private val inFlightLookups = ConcurrentHashMap<String, FutureTask<List<InetAddress>>>()
     private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
 
     private val bootstrapHosts = setOf(
@@ -111,15 +114,9 @@ object DnsPreferenceManager {
         }
     }
 
-    // Dedicated client with bootstrapDns to avoid circular lookup deadlock and bypass ISP DNS blocks
-    private val internalClient by lazy {
-        OkHttpClient.Builder()
-            .dns(bootstrapDns)
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+    // Dedicated client with bootstrapDns + shared pool to avoid circular lookup deadlock and connect fast
+    private val internalClient: OkHttpClient by lazy {
+        SharedPlayerHttpClient.newDnsDohClient(bootstrapDns)
     }
 
     private fun getPrefs(context: Context): SharedPreferences {
@@ -133,7 +130,7 @@ object DnsPreferenceManager {
 
     fun setMode(context: Context, mode: DnsMode) {
         getPrefs(context).edit().putString(KEY_DNS_MODE, mode.key).apply()
-        cache.clear()
+        clearCache()
         Log.d(TAG, "DNS mode changed to: ${mode.name}")
     }
 
@@ -143,12 +140,13 @@ object DnsPreferenceManager {
 
     fun setCustomUrl(context: Context, url: String) {
         getPrefs(context).edit().putString(KEY_CUSTOM_URL, url.trim()).apply()
-        cache.clear()
+        clearCache()
         Log.d(TAG, "Custom DoH URL changed to: $url")
     }
 
     fun clearCache() {
         cache.clear()
+        SharedPlayerHttpClient.evictConnections()
     }
 
     /**
@@ -168,22 +166,46 @@ object DnsPreferenceManager {
                     return Dns.SYSTEM.lookup(hostname)
                 }
 
-                // Check in-memory cache
+                // Check in-memory cache first
+                val cacheKey = "${mode.key}:${hostname.lowercase()}"
                 val now = System.currentTimeMillis()
-                val cached = cache[hostname]
+                val cached = cache[cacheKey]
                 if (cached != null && (now - cached.second) < CACHE_TTL_MS) {
                     return cached.first
                 }
 
-                // Query DoH
-                try {
-                    val resolved = performDohLookup(mode, hostname, getCustomUrl(appContext))
-                    if (resolved.isNotEmpty()) {
-                        cache[hostname] = Pair(resolved, now)
-                        return resolved
+                // Coalesce concurrent DoH lookups for the same host to avoid duplicate requests
+                val task = FutureTask(Callable {
+                    val existing = cache[cacheKey]
+                    if (existing != null && (System.currentTimeMillis() - existing.second) < CACHE_TTL_MS) {
+                        return@Callable existing.first
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "DoH lookup failed for $hostname using ${mode.name}: ${e.message}")
+                    try {
+                        val resolved = performDohLookup(mode, hostname, getCustomUrl(appContext))
+                        if (resolved.isNotEmpty()) {
+                            cache[cacheKey] = Pair(resolved, System.currentTimeMillis())
+                            return@Callable resolved
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "DoH lookup failed for $hostname using ${mode.name}: ${e.message}")
+                    }
+                    emptyList()
+                })
+                val inFlight = inFlightLookups.putIfAbsent(cacheKey, task) ?: task
+                if (inFlight === task) {
+                    try {
+                        task.run()
+                    } finally {
+                        inFlightLookups.remove(cacheKey, task)
+                    }
+                }
+                val resolved = try {
+                    inFlight.get()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (resolved.isNotEmpty()) {
+                    return resolved
                 }
 
                 // Fallback to system DNS
@@ -204,14 +226,13 @@ object DnsPreferenceManager {
     private fun performDohLookup(mode: DnsMode, hostname: String, customUrl: String): List<InetAddress> {
         val candidateUrls: List<String> = when (mode) {
             DnsMode.CLOUDFLARE -> listOf(
-                "https://cloudflare-dns.com/dns-query?name=${hostname}&type=A",
-                "https://one.one.one.one/dns-query?name=${hostname}&type=A",
                 "https://1.1.1.1/dns-query?name=${hostname}&type=A",
+                "https://cloudflare-dns.com/dns-query?name=${hostname}&type=A",
                 "https://1.0.0.1/dns-query?name=${hostname}&type=A"
             )
             DnsMode.GOOGLE -> listOf(
-                "https://dns.google/resolve?name=${hostname}&type=A",
                 "https://8.8.8.8/resolve?name=${hostname}&type=A",
+                "https://dns.google/resolve?name=${hostname}&type=A",
                 "https://8.8.4.4/resolve?name=${hostname}&type=A"
             )
             DnsMode.ADGUARD -> listOf(

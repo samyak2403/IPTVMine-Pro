@@ -8,7 +8,6 @@ import com.samyak.iptvminepro.model.VegaMeta
 import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.model.VegaStream
 import com.samyak.iptvminepro.model.isPlayableMediaUrl
-import com.samyak.iptvminepro.model.prioritizeStreams
 import com.samyak.iptvminepro.utils.TitleUtils
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -119,7 +118,7 @@ object VegaStreamFallbackEngine {
             if (!server.episodesLink.isNullOrBlank()) {
                 try {
                     onStatusUpdate?.invoke("Checking server episodes: ${server.title}...")
-                    val episodes = withTimeoutOrNull(15_000) {
+                    val episodes = withTimeoutOrNull(10_000) {
                         runner.getEpisodes(repoUrl, currentScraperValue, server.episodesLink)
                     }
                     val matchedEp = episodes?.firstOrNull { ep ->
@@ -127,20 +126,25 @@ object VegaStreamFallbackEngine {
                         val targetTitle = itemTitle.lowercase()
                         epTitle == targetTitle || (targetTitle.contains("episode") && epTitle.contains(targetTitle.substringAfter("episode").trim().take(4)))
                     }
-                    if (matchedEp?.directLinks != null) {
-                        for (dLink in matchedEp.directLinks) {
-                            if (dLink.link.isBlank()) continue
-                            val streams = tryResolveLink(runner, repoUrl, currentScraperValue, dLink.link, dLink.type.ifBlank { safeInitialType })
-                            if (streams.isNotEmpty()) {
-                                return FallbackResult(
-                                    selectedStream = streams[0],
-                                    allStreams = streams,
-                                    serverTitle = "${server.title} - ${matchedEp.title}",
-                                    providerValue = currentScraperValue,
-                                    isFallback = true,
-                                    message = "Auto-switched to server: ${server.title}"
-                                )
-                            }
+                    val epTargets = buildList {
+                        matchedEp?.directLinks?.filter { it.link.isNotBlank() }?.forEach {
+                            add(it.link to it.type.ifBlank { safeInitialType })
+                        }
+                        if (!matchedEp?.episodesLink.isNullOrBlank()) {
+                            add(matchedEp!!.episodesLink!! to "series")
+                        }
+                    }.distinctBy { it.first }
+                    for ((epLink, epType) in epTargets) {
+                        val streams = tryResolveLink(runner, repoUrl, currentScraperValue, epLink, epType)
+                        if (streams.isNotEmpty()) {
+                            return FallbackResult(
+                                selectedStream = streams[0],
+                                allStreams = streams,
+                                serverTitle = "${server.title} - ${matchedEp?.title.orEmpty()}".trim(' ', '-'),
+                                providerValue = currentScraperValue,
+                                isFallback = true,
+                                message = "Auto-switched to server: ${server.title}"
+                            )
                         }
                     }
                 } catch (e: Exception) {
@@ -165,7 +169,7 @@ object VegaStreamFallbackEngine {
                 for (ext in sortedExtensions) {
                     onStatusUpdate?.invoke("Searching in $ext...")
                     val searchResults: List<VegaPost> = try {
-                        withTimeoutOrNull(15_000) {
+                        withTimeoutOrNull(10_000) {
                             runner.getSearchPosts(repoUrl, ext, cleanTitle, 1)
                         } ?: emptyList()
                     } catch (e: Exception) {
@@ -182,7 +186,7 @@ object VegaStreamFallbackEngine {
 
                     onStatusUpdate?.invoke("Found in $ext, loading streams...")
                     val extMeta = try {
-                        withTimeoutOrNull(15_000) {
+                        withTimeoutOrNull(10_000) {
                             runner.getMeta(repoUrl, ext, matchedPost.link)
                         }
                     } catch (e: Exception) {
@@ -216,20 +220,25 @@ object VegaStreamFallbackEngine {
                                     val targetTitle = itemTitle.lowercase()
                                     epTitle == targetTitle || (targetTitle.contains("episode") && epTitle.contains(targetTitle.substringAfter("episode").trim().take(4)))
                                 } ?: episodes?.firstOrNull()
-                                if (matchedEp?.directLinks != null) {
-                                    for (dLink in matchedEp.directLinks) {
-                                        if (dLink.link.isBlank()) continue
-                                        val streams = tryResolveLink(runner, repoUrl, ext, dLink.link, dLink.type.ifBlank { safeInitialType })
-                                        if (streams.isNotEmpty()) {
-                                            return FallbackResult(
-                                                selectedStream = streams[0],
-                                                allStreams = streams,
-                                                serverTitle = "$ext - ${matchedEp.title}",
-                                                providerValue = ext,
-                                                isFallback = true,
-                                                message = "Auto-connected via $ext"
-                                            )
-                                        }
+                                val epTargets = buildList {
+                                    matchedEp?.directLinks?.filter { it.link.isNotBlank() }?.forEach {
+                                        add(it.link to it.type.ifBlank { safeInitialType })
+                                    }
+                                    if (!matchedEp?.episodesLink.isNullOrBlank()) {
+                                        add(matchedEp!!.episodesLink!! to "series")
+                                    }
+                                }.distinctBy { it.first }
+                                for ((epLink, epType) in epTargets) {
+                                    val streams = tryResolveLink(runner, repoUrl, ext, epLink, epType)
+                                    if (streams.isNotEmpty()) {
+                                        return FallbackResult(
+                                            selectedStream = streams[0],
+                                            allStreams = streams,
+                                            serverTitle = "$ext - ${matchedEp?.title.orEmpty()}".trim(' ', '-'),
+                                            providerValue = ext,
+                                            isFallback = true,
+                                            message = "Auto-connected via $ext"
+                                        )
                                     }
                                 }
                             } catch (e: Exception) {
@@ -268,23 +277,13 @@ object VegaStreamFallbackEngine {
     ): List<VegaStream> {
         if (link.isBlank()) return emptyList()
 
+        // VegaProviderRunner.getStream already retries alternate types and ranks live servers by speed.
         var streams = try {
-            withTimeoutOrNull(25_000) {
-                prioritizeStreams(runner.getStream(repoUrl, scraperValue, link, type).filter { it.link.isNotBlank() })
+            withTimeoutOrNull(15_000) {
+                runner.getStream(repoUrl, scraperValue, link, type).filter { it.link.isNotBlank() }
             } ?: emptyList()
         } catch (e: Exception) {
             emptyList()
-        }
-
-        if (streams.isEmpty()) {
-            val altType = if (type.equals("movie", ignoreCase = true)) "series" else "movie"
-            streams = try {
-                withTimeoutOrNull(20_000) {
-                    prioritizeStreams(runner.getStream(repoUrl, scraperValue, link, altType).filter { it.link.isNotBlank() })
-                } ?: emptyList()
-            } catch (e: Exception) {
-                emptyList()
-            }
         }
 
         if (streams.isEmpty() && isPlayableMediaUrl(link) &&

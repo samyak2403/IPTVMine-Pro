@@ -1,6 +1,7 @@
 package com.samyak.iptvminepro.utils
 
 import android.util.Log
+import com.samyak.player.net.HttpSecurityUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -24,10 +25,14 @@ object StreamUrlUtils {
         if (url.isEmpty()) {
             return@withContext Pair(false, "URL is empty")
         }
+        if (!HttpSecurityUtils.isAllowedHttpUrl(url)) {
+            return@withContext Pair(false, "Unsupported URL scheme")
+        }
 
         try {
-            val streamUrl = URL(url)
-            val connection = streamUrl.openConnection() as HttpURLConnection
+            val streamUrl = URL(url.trim())
+            val connection = streamUrl.openConnection() as? HttpURLConnection
+                ?: return@withContext Pair(false, "Unsupported connection")
             connection.requestMethod = "HEAD"
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
@@ -44,6 +49,9 @@ object StreamUrlUtils {
         } catch (e: IOException) {
             Log.e(TAG, "Error validating stream URL: $url", e)
             Pair(false, "Network error: ${e.message}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Invalid stream URL: $url", e)
+            Pair(false, "Invalid URL: ${e.message}")
         }
     }
 
@@ -55,11 +63,19 @@ object StreamUrlUtils {
             callback.onResult(false, "URL is empty")
             return
         }
+        if (!HttpSecurityUtils.isAllowedHttpUrl(url)) {
+            callback.onResult(false, "Unsupported URL scheme")
+            return
+        }
 
         Thread {
             try {
-                val streamUrl = URL(url)
-                val connection = streamUrl.openConnection() as HttpURLConnection
+                val streamUrl = URL(url.trim())
+                val connection = streamUrl.openConnection() as? HttpURLConnection
+                    ?: run {
+                        callback.onResult(false, "Unsupported connection")
+                        return@Thread
+                    }
                 connection.requestMethod = "HEAD"
                 connection.connectTimeout = 5000
                 connection.readTimeout = 5000
@@ -76,6 +92,9 @@ object StreamUrlUtils {
             } catch (e: IOException) {
                 Log.e(TAG, "Error validating stream URL: $url", e)
                 callback.onResult(false, "Network error: ${e.message}")
+            } catch (e: Exception) {
+                Log.e(TAG, "Invalid stream URL: $url", e)
+                callback.onResult(false, "Invalid URL: ${e.message}")
             }
         }.start()
     }

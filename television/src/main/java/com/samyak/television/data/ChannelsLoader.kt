@@ -95,6 +95,7 @@ object ChannelsLoader {
             var name: String? = null
             var logoUrl: String = DEFAULT_LOGO_URL
             var category = "Uncategorized"
+            val pendingHeaders = LinkedHashMap<String, String>()
 
             while (line != null) {
                 val trimmed = line.trim()
@@ -102,14 +103,21 @@ object ChannelsLoader {
                     name = extractChannelName(trimmed)
                     logoUrl = extractLogoUrl(trimmed) ?: DEFAULT_LOGO_URL
                     category = extractCategory(trimmed) ?: "Uncategorized"
+                    pendingHeaders.clear()
+                } else if (trimmed.startsWith("#EXTVLCOPT:", ignoreCase = true)) {
+                    com.samyak.player.net.StreamUrlParser.parseExtVlcOptLine(trimmed)?.let { (k, v) ->
+                        pendingHeaders[k] = v
+                    }
                 } else if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                    if (isValidStreamUrl(trimmed)) {
+                    val baseUrl = com.samyak.player.net.StreamUrlParser.splitUrlAndHeaders(trimmed).url
+                    if (isValidStreamUrl(baseUrl)) {
                         val finalName = name ?: "Unknown Channel"
+                        val finalUrl = com.samyak.player.net.StreamUrlParser.appendPipeHeaders(trimmed, pendingHeaders)
                         channels.add(
                             Channel(
                                 name = finalName,
                                 logoUrl = logoUrl,
-                                streamUrl = trimmed,
+                                streamUrl = finalUrl,
                                 category = category
                             )
                         )
@@ -118,6 +126,7 @@ object ChannelsLoader {
                     name = null
                     logoUrl = DEFAULT_LOGO_URL
                     category = "Uncategorized"
+                    pendingHeaders.clear()
                 }
                 line = reader.readLine()
             }

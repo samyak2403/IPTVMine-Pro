@@ -17,10 +17,10 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 class VegaProviderRunner(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var webView: WebView? = null
     @Volatile
     private var webViewReady = CompletableDeferred<Unit>()
@@ -68,54 +68,23 @@ class VegaProviderRunner(private val context: Context) {
 
     private val appDns: Dns = com.samyak.iptvminepro.network.DnsPreferenceManager.getDns(context)
 
-    private val httpClient = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_1_1))
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .cookieJar(cookieJar)
-        .dns(appDns)
-        .addInterceptor { chain ->
-            // BUG-008 fix: removed Thread.sleep() from interceptor to avoid blocking thread pool.
-            // Retry logic with coroutine-safe delay is now handled at call-site level.
-            // Simple pass-through: retry on 5xx up to 2 times using reconnect, not sleep.
-            var lastException: Exception? = null
-            for (attempt in 0..2) {
-                try {
-                    val response = chain.proceed(chain.request())
-                    if (response.isSuccessful || attempt == 2 || response.code in listOf(404, 403, 401)) {
-                        return@addInterceptor response
-                    }
-                    response.close()
-                } catch (e: Exception) {
-                    lastException = e
-                    // Do NOT sleep here — OkHttp threads are shared; sleeping starves other requests.
-                    // The caller (fetchFile/httpFetch) handles delays at the coroutine level.
-                }
-            }
-            throw lastException ?: Exception("Request failed after 3 attempts")
-        }
-        .addInterceptor { chain ->
-            // User-Agent interceptor: ensure all requests have a modern User-Agent
-            val original = chain.request()
-            val hasUserAgent = original.header("User-Agent") != null
-            if (hasUserAgent) {
-                chain.proceed(original)
-            } else {
-                val modified = original.newBuilder()
-                    .header("User-Agent", CHROME_USER_AGENT)
-                    .build()
-                chain.proceed(modified)
-            }
-        }
-        .build()
+    private val httpClient: OkHttpClient = com.samyak.player.net.SharedPlayerHttpClient.newProviderClient(
+        dns = appDns,
+        cookieJar = cookieJar,
+        defaultUserAgent = CHROME_USER_AGENT
+    )
 
     companion object {
         private const val TAG = "VegaProviderRunner"
         private const val CHROME_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        private const val BASE_URL_CACHE_TTL_MS = 15 * 60 * 1000L
+        private const val MODULE_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+
+        private val sharedBaseUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private val sharedBaseUrlsFetchedAt = java.util.concurrent.atomic.AtomicLong(0L)
+        private val sharedBaseUrlsLock = Any()
+        private val sharedFileCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
         internal fun toJsDelivrMirror(rawGithubUrl: String): String? {
             val match = Regex(
@@ -142,10 +111,17 @@ class VegaProviderRunner(private val context: Context) {
         }
     }
 
-    // Dynamic base URLs mapping - populated via ProviderDetectionEngine & active VEGA sources
-    private var baseUrls = mutableMapOf<String, String>()
-    private var baseUrlsFetched = false
-    private val baseUrlsLock = Any()
+    // Dynamic base URLs mapping shared across runner instances
+    private val baseUrls: MutableMap<String, String>
+        get() = sharedBaseUrls
+    private var baseUrlsFetched: Boolean
+        get() = sharedBaseUrls.isNotEmpty() &&
+            (System.currentTimeMillis() - sharedBaseUrlsFetchedAt.get()) < BASE_URL_CACHE_TTL_MS
+        set(value) {
+            sharedBaseUrlsFetchedAt.set(if (value) System.currentTimeMillis() else 0L)
+        }
+    private val baseUrlsLock: Any
+        get() = sharedBaseUrlsLock
 
     private fun activeVegaProviderUrls(): List<String> = try {
         ProviderRepository(context).getProviders()
@@ -331,7 +307,7 @@ class VegaProviderRunner(private val context: Context) {
             <html>
             <head>
                 <script>
-                    ${getCompatJs()}
+                    ${com.samyak.player.net.VegaCompatJs.buildCompatJs(CHROME_USER_AGENT, isTv = false)}
                     console.log("Headless JS environment ready with providerContext");
                 </script>
             </head>
@@ -352,68 +328,70 @@ class VegaProviderRunner(private val context: Context) {
         }
     }
 
-    // Helper to evaluate JS and await the result with automatic retry on timeout or failure
+    // Helper to evaluate JS and await the result cleanly without wiping loaded scrapers on JS script errors
     private suspend fun evalJsAsync(jsCode: String): String {
-        var lastException: Exception? = null
-        for (attempt in 1..3) {
-            val deferred = CompletableDeferred<String>()
-            val callbackId = bridge.registerCallback(deferred)
-            val processedJs = jsCode.replace("__CALLBACK_ID__", callbackId)
-            
-            val wrappedJs = """
-                (async function() {
-                    try {
-                        $processedJs
-                    } catch(err) {
-                        console.error("JS Error:", err);
-                        window.AndroidBridge.onError('$callbackId', err.message || err.toString());
-                    }
-                })();
-            """.trimIndent()
-            
-            // Wait for WebView to be ready (page loaded) before evaluating JS
-            awaitWebViewReady()
-            
-            withContext(Dispatchers.Main) {
-                if (webView == null) {
-                    setupWebView()
-                    withContext(Dispatchers.Default) {
-                        awaitWebViewReady()
-                    }
+        val deferred = CompletableDeferred<String>()
+        val callbackId = bridge.registerCallback(deferred)
+        val processedJs = jsCode.replace("__CALLBACK_ID__", callbackId)
+
+        val wrappedJs = """
+            (async function() {
+                try {
+                    $processedJs
+                } catch(err) {
+                    console.error("JS Error:", err);
+                    window.AndroidBridge.onError('$callbackId', err.message || err.toString());
                 }
-                webView?.evaluateJavascript(wrappedJs, null)
+            })();
+        """.trimIndent()
+
+        // Wait for WebView to be ready (page loaded) before evaluating JS
+        awaitWebViewReady()
+
+        withContext(Dispatchers.Main) {
+            if (webView == null) {
+                setupWebView()
+                withContext(Dispatchers.Default) {
+                    awaitWebViewReady()
+                }
             }
-            
-            try {
-                return withTimeout(25_000) { deferred.await() }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "JS evaluation timed out after 25s on attempt $attempt")
-                bridge.removeCallback(callbackId)
-                deferred.cancel()
-                lastException = Exception("JS evaluation timed out")
-                if (attempt < 3) {
-                    Log.d(TAG, "Re-initializing WebView due to timeout before attempt ${attempt + 1}")
-                    withContext(Dispatchers.Main) {
-                        setupWebView()
-                    }
-                    delay(500)
-                }
-            } catch (e: Exception) {
-                bridge.removeCallback(callbackId)
-                deferred.cancel()
-                lastException = e
-                if (attempt < 3) {
-                    Log.d(TAG, "JS evaluation error on attempt $attempt (${e.message}), recovering WebView...")
-                    withContext(Dispatchers.Main) {
-                        setupWebView()
-                    }
-                    delay(500)
-                } else {
-                    throw e
-                }
+            webView?.evaluateJavascript(wrappedJs, null)
+        }
+
+        return try {
+            withTimeout(25_000) { deferred.await() }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "JS evaluation timed out after 25s, resetting WebView for clean reload")
+            bridge.removeCallback(callbackId)
+            deferred.cancel()
+            withContext(Dispatchers.Main) {
+                setupWebView()
+            }
+            throw Exception("JS evaluation timed out", e)
+        } catch (e: Exception) {
+            bridge.removeCallback(callbackId)
+            deferred.cancel()
+            throw e
+        }
+    }
+
+    private suspend fun evalJsWithWebViewRecovery(
+        repoUrl: String,
+        providerValue: String,
+        requireEpisodes: Boolean = false,
+        jsCode: String
+    ): String {
+        return try {
+            evalJsAsync(jsCode)
+        } catch (e: Exception) {
+            if (!isCompatInjected) {
+                Log.w(TAG, "WebView reset during call for $providerValue; reloading scraper and retrying once")
+                loadScraperInternal(repoUrl, providerValue, requireEpisodes)
+                evalJsAsync(jsCode)
+            } else {
+                throw e
             }
         }
-        throw lastException ?: Exception("JS evaluation timed out after 3 attempts")
     }
 
     private suspend fun evalJsDirect(jsCode: String) {
@@ -431,41 +409,8 @@ class VegaProviderRunner(private val context: Context) {
         }
     }
 
-    fun resolveRepoUrl(input: String): String {
-        var trimmed = input.trim().removeSuffix("/")
-        if (trimmed.isBlank()) return ""
-
-        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            if (trimmed.startsWith("github.com/", ignoreCase = true) || trimmed.startsWith("raw.githubusercontent.com/", ignoreCase = true)) {
-                trimmed = "https://$trimmed"
-            }
-        }
-
-        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            val urlLower = trimmed.lowercase()
-            if (urlLower.startsWith("https://github.com/") || urlLower.startsWith("http://github.com/")) {
-                val prefixLength = if (urlLower.startsWith("https://")) "https://github.com/".length else "http://github.com/".length
-                val parts = trimmed.substring(prefixLength).split("/")
-                if (parts.size >= 2) {
-                    var author = parts[0]
-                    if (author.equals("vega", ignoreCase = true)) {
-                        author = "vega-org"
-                    }
-                    val repo = parts[1]
-                    val branch = if (parts.size >= 4 && parts[2] == "tree") parts[3] else "main"
-                    return "https://raw.githubusercontent.com/$author/$repo/refs/heads/$branch"
-                }
-            } else if (urlLower.startsWith("https://raw.githubusercontent.com/") || urlLower.startsWith("http://raw.githubusercontent.com/")) {
-                return trimmed.replace("raw.githubusercontent.com/vega/vega-providers", "raw.githubusercontent.com/vega-org/vega-providers")
-            }
-            return trimmed
-        }
-
-        // Treat as author (e.g. "@vega-org" or "vega-org" or "@himanshu8443")
-        val author = trimmed.removePrefix("@")
-        val cleanAuthor = if (author.equals("vega", ignoreCase = true)) "vega-org" else author
-        return "https://raw.githubusercontent.com/$cleanAuthor/vega-providers/refs/heads/main"
-    }
+    fun resolveRepoUrl(input: String): String =
+        com.samyak.player.net.VegaCookieUtils.resolveVegaRepoUrl(input)
 
     private fun cleanTypeScript(tsCode: String): String {
         var js = tsCode
@@ -541,12 +486,20 @@ class VegaProviderRunner(private val context: Context) {
     }
 
     private suspend fun fetchFile(fileUrl: String): String {
+        val now = System.currentTimeMillis()
+        val memCached = sharedFileCache[fileUrl]
+        if (memCached != null && (now - memCached.second) < MODULE_CACHE_TTL_MS && memCached.first.isNotBlank()) {
+            return memCached.first
+        }
+
         val cacheFile = getCacheFileForUrl(fileUrl)
-        val maxAgeMs = 6 * 60 * 60 * 1000L  // 6 hours — providers update frequently
-        if (cacheFile.exists() && cacheFile.length() > 0 && (System.currentTimeMillis() - cacheFile.lastModified() < maxAgeMs)) {
+        if (cacheFile.exists() && cacheFile.length() > 0 && (now - cacheFile.lastModified() < MODULE_CACHE_TTL_MS)) {
             try {
                 val cached = cacheFile.readText()
-                if (cached.isNotBlank()) return cached
+                if (cached.isNotBlank()) {
+                    sharedFileCache[fileUrl] = cached to cacheFile.lastModified()
+                    return cached
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read cache for $fileUrl: ${e.message}")
             }
@@ -559,12 +512,15 @@ class VegaProviderRunner(private val context: Context) {
                     if (!response.isSuccessful) {
                         if (cacheFile.exists() && cacheFile.length() > 0) {
                             Log.w(TAG, "Fetch $fileUrl returned ${response.code}, using disk cache fallback")
-                            return@withContext cacheFile.readText()
+                            return@withContext cacheFile.readText().also {
+                                if (it.isNotBlank()) sharedFileCache[fileUrl] = it to System.currentTimeMillis()
+                            }
                         }
                         throw Exception("Failed to fetch $fileUrl: code ${response.code}")
                     }
                     val body = response.body?.string() ?: ""
                     if (body.isNotBlank()) {
+                        sharedFileCache[fileUrl] = body to System.currentTimeMillis()
                         try {
                             cacheFile.writeText(body)
                         } catch (e: Exception) {
@@ -576,7 +532,9 @@ class VegaProviderRunner(private val context: Context) {
             } catch (e: Exception) {
                 if (cacheFile.exists() && cacheFile.length() > 0) {
                     Log.w(TAG, "Fetch $fileUrl failed (${e.message}), using disk cache fallback")
-                    return@withContext cacheFile.readText()
+                    return@withContext cacheFile.readText().also {
+                        if (it.isNotBlank()) sharedFileCache[fileUrl] = it to System.currentTimeMillis()
+                    }
                 }
                 throw e
             }
@@ -585,6 +543,7 @@ class VegaProviderRunner(private val context: Context) {
 
     private var isCompatInjected = false
 
+    @Suppress("unused")
     private fun getCompatJs(): String {
         return """
             // Helper parsing and query functions for cheerio polyfill
@@ -1457,30 +1416,48 @@ class VegaProviderRunner(private val context: Context) {
             }
         }
 
-        val compatJs = getCompatJs()
+        val compatJs = com.samyak.player.net.VegaCompatJs.buildCompatJs(CHROME_USER_AGENT, isTv = false)
         evalJsAsync(compatJs + "\nwindow.AndroidBridge.onResult('__CALLBACK_ID__', 'ok');")
         isCompatInjected = true
     }
 
-    internal fun buildRepoUrls(repoUrl: String): List<String> =
-        buildRepoUrlsFromResolved(resolveRepoUrl(repoUrl))
+    internal fun buildRepoUrls(repoUrl: String): List<String> {
+        val candidates = linkedSetOf<String>()
+        candidates.addAll(buildRepoUrlsFromResolved(resolveRepoUrl(repoUrl)))
+        for (active in activeVegaProviderUrls()) {
+            candidates.addAll(buildRepoUrlsFromResolved(resolveRepoUrl(active)))
+        }
+        return candidates.toList()
+    }
 
     private val loadedScrapers = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val missingEpisodesModules = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    private suspend fun loadScraperInternal(repoUrl: String, providerValue: String) {
+    private suspend fun loadScraperInternal(
+        repoUrl: String,
+        providerValue: String,
+        requireEpisodes: Boolean = false
+    ) {
         val resolvedRepo = resolveRepoUrl(repoUrl).ifBlank { resolveRepoUrl(firstActiveVegaRepoUrl()) }
         if (resolvedRepo.isBlank()) {
             Log.w(TAG, "No Vega repository URL configured for $providerValue")
             return
         }
+        val cacheKey = "${resolvedRepo}::${providerValue}"
         // BUG-002 fix: sanitize providerValue before embedding in JS to prevent code injection
-        val safeProviderValue = providerValue.replace("\\", "\\\\").replace("'", "\\'")
-        // Skip if already verified in JS memory with catalog or posts loaded
-        if (loadedScrapers.contains("${resolvedRepo}::${providerValue}")) {
+        val safeProviderValue = providerValue
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+        val checkEpisodes = requireEpisodes && !missingEpisodesModules.contains(cacheKey)
+        // Skip if already verified in JS memory with required modules loaded
+        if (loadedScrapers.contains(cacheKey)) {
             val isActuallyLoaded = try {
                 val check = evalJsAsync("""
                     const m = (typeof window.vegaModules !== 'undefined') ? window.vegaModules['$safeProviderValue'] : null;
-                    const isReady = !!m && (!!m['catalog'] || !!m['posts']) && !!m['stream'];
+                    const epLoaded = !${checkEpisodes} || !!m['episodes'];
+                    const isReady = !!m && (!!m['catalog'] || !!m['posts']) && !!m['stream'] && epLoaded;
                     window.AndroidBridge.onResult('__CALLBACK_ID__', isReady ? '1' : '0');
                 """.trimIndent())
                 check == "1"
@@ -1496,8 +1473,8 @@ class VegaProviderRunner(private val context: Context) {
                 """.trimIndent())
                 return
             } else {
-                Log.w(TAG, "Scraper $providerValue was in loadedScrapers but missing core modules from JS runtime. Reloading...")
-                loadedScrapers.remove("${resolvedRepo}::${providerValue}")
+                Log.w(TAG, "Scraper $providerValue missing required modules in JS runtime. Reloading...")
+                loadedScrapers.remove(cacheKey)
             }
         }
 
@@ -1509,35 +1486,55 @@ class VegaProviderRunner(private val context: Context) {
             window.providerContext.providerValue = '$safeProviderValue';
         """.trimIndent())
 
-        // Priority order of repositories (including jsDelivr mirrors) to fetch scraper modules
+        // Priority order of repositories (including jsDelivr mirrors) to fetch scraper modules in parallel
         val reposToTry = buildRepoUrls(resolvedRepo)
 
-        // Load provider scraper files from dist
         val modules = listOf("catalog", "posts", "meta", "stream", "episodes")
-        val loadedModules = mutableSetOf<String>()
-        for (module in modules) {
-            var js: String? = null
-            var lastErr: Exception? = null
-            for (repo in reposToTry) {
-                try {
-                    val fileUrl = "$repo/dist/$providerValue/$module.js"
-                    val content = fetchFile(fileUrl)
-                    if (content.isNotBlank()) {
-                        js = content
-                        break
+        val fetchedModules = coroutineScope {
+            modules.map { module ->
+                async(Dispatchers.IO) {
+                    var js: String? = null
+                    var lastErr: Exception? = null
+                    var anyNon404Failure = false
+                    for (repo in reposToTry) {
+                        try {
+                            val fileUrl = "$repo/dist/$providerValue/$module.js"
+                            val content = fetchFile(fileUrl)
+                            if (content.isNotBlank()) {
+                                js = content
+                                break
+                            }
+                        } catch (e: Exception) {
+                            lastErr = e
+                            if (e.message?.contains("code 404") != true) {
+                                anyNon404Failure = true
+                            }
+                        }
                     }
-                } catch (e: Exception) {
-                    lastErr = e
+                    Triple(module, js, Pair(lastErr, anyNon404Failure))
                 }
-            }
+            }.awaitAll()
+        }
 
+        val loadedModules = mutableSetOf<String>()
+        val batchJs = StringBuilder()
+        val pendingLoaded = mutableListOf<String>()
+        for ((module, rawJs, errInfo) in fetchedModules) {
+            val (lastErr, anyNon404Failure) = errInfo
+            var js = rawJs
             if (js == null) {
+                if (module == "episodes" && !anyNon404Failure) {
+                    missingEpisodesModules.add(cacheKey)
+                }
                 if (lastErr?.message?.contains("code 404") == true) {
                     Log.d(TAG, "Module $module not found for $providerValue (optional)")
                 } else {
                     Log.w(TAG, "Failed to load module $module for $providerValue: ${lastErr?.message}")
                 }
                 continue
+            }
+            if (module == "episodes") {
+                missingEpisodesModules.remove(cacheKey)
             }
 
             try {
@@ -1556,10 +1553,13 @@ class VegaProviderRunner(private val context: Context) {
                 if (providerValue.contains("netflixMirror", ignoreCase = true) || providerValue.contains("netmirror", ignoreCase = true)) {
                     js = patchNetmirrorJs(js)
                 }
-                if (providerValue.contains("torrentio", ignoreCase = true) ||
-                    providerValue.contains("everything", ignoreCase = true) ||
-                    js.contains("CINEMETA_BASE_URL", ignoreCase = true) ||
-                    js.contains("cinemeta", ignoreCase = true)) {
+                if (module == "meta" && (
+                    providerValue.contains("torrentio", ignoreCase = true) ||
+                        providerValue.contains("everything", ignoreCase = true) ||
+                        js.contains("CINEMETA_BASE_URL", ignoreCase = true) ||
+                        js.contains("cinemeta", ignoreCase = true)
+                    )
+                ) {
                     js = patchCinemetaMetaJs(js)
                 }
                 if (providerValue.equals("kissKh", ignoreCase = true) && module == "posts") {
@@ -1568,43 +1568,28 @@ class VegaProviderRunner(private val context: Context) {
                 if (providerValue.equals("movieBoxWeb", ignoreCase = true) && module == "stream") {
                     js = patchMovieBoxWebStreamJs(js)
                 }
-                // BUG-016 fix: use safeProviderValue (already sanitized above) in wrapper template
+                val escapedProviderValue = providerValue.replace("\\", "\\\\").replace("'", "\\'")
+                val escapedModule = module.replace("\\", "\\\\").replace("'", "\\'")
                 val base64Js = android.util.Base64.encodeToString(js.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-                val wrapper = """
-                    (function() {
-                        var exports = {};
-                        var module = { exports: exports };
-                        try {
-                            var rawBin = atob('$base64Js');
-                            var decodedJs;
-                            try {
-                                var bytes = new Uint8Array(rawBin.length);
-                                for (var bi = 0; bi < rawBin.length; bi++) bytes[bi] = rawBin.charCodeAt(bi);
-                                decodedJs = new TextDecoder('utf-8').decode(bytes);
-                            } catch (decErr) {
-                                decodedJs = rawBin;
-                            }
-                            (new Function('exports', 'module', decodedJs))(exports, module);
-                        } catch(e) {
-                            console.error("Error executing $module:", e);
-                        }
-                        if (!window.vegaModules) window.vegaModules = {};
-                        if (!window.vegaModules['$safeProviderValue']) window.vegaModules['$safeProviderValue'] = {};
-                        var moduleExports = module.exports;
-                        if (moduleExports && moduleExports.__esModule && moduleExports.default) {
-                            if (typeof moduleExports.default === 'object' && moduleExports.default !== null) {
-                                moduleExports = Object.assign({}, moduleExports, moduleExports.default);
-                            }
-                        }
-                        window.vegaModules['$safeProviderValue']['$module'] = moduleExports || {};
-                        window.AndroidBridge.onResult('__CALLBACK_ID__', 'ok');
-                    })();
-                """.trimIndent()
-                evalJsAsync(wrapper)
-                loadedModules.add(module)
-                Log.d(TAG, "Loaded module: $providerValue/$module")
+                batchJs.append("window.__vegaExecModule('")
+                    .append(escapedProviderValue)
+                    .append("', '")
+                    .append(escapedModule)
+                    .append("', '")
+                    .append(base64Js)
+                    .append("');\n")
+                pendingLoaded.add(module)
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to evaluate module $module: ${e.message}")
+                Log.w(TAG, "Failed to prepare module $module: ${e.message}")
+            }
+        }
+        if (batchJs.isNotEmpty()) {
+            try {
+                evalJsAsync(batchJs.toString() + "window.AndroidBridge.onResult('__CALLBACK_ID__', 'ok');")
+                loadedModules.addAll(pendingLoaded)
+                Log.d(TAG, "Loaded modules in parallel for $providerValue: $loadedModules")
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to evaluate module batch for $providerValue: ${e.message}")
             }
         }
         if ("catalog" in loadedModules || "posts" in loadedModules) {
@@ -1759,19 +1744,21 @@ class VegaProviderRunner(private val context: Context) {
         val jsCode = """
             (async function() {
                 try {
+                    window.providerGlobal = window.__vegaGetProviderGlobal('$providerValue');
+                    const localContext = window.__vegaMakeLocalContext('$providerValue');
                     let mod = (window.vegaModules && window.vegaModules['$providerValue']) ? window.vegaModules['$providerValue']['catalog'] : null;
                     mod = mod || {};
                     let catalogArr = [];
                     let genresArr = [];
                     if (typeof mod === 'function') {
-                        catalogArr = await mod();
+                        catalogArr = await mod({ providerContext: localContext, signal: window.__vegaCreateSignal() });
                     } else if (mod.catalog) {
-                        catalogArr = typeof mod.catalog === 'function' ? await mod.catalog() : mod.catalog;
+                        catalogArr = typeof mod.catalog === 'function' ? await mod.catalog({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.catalog;
                     } else if (mod.default) {
                         if (typeof mod.default === 'function') {
-                            catalogArr = await mod.default();
+                            catalogArr = await mod.default({ providerContext: localContext, signal: window.__vegaCreateSignal() });
                         } else if (mod.default.catalog) {
-                            catalogArr = typeof mod.default.catalog === 'function' ? await mod.default.catalog() : mod.default.catalog;
+                            catalogArr = typeof mod.default.catalog === 'function' ? await mod.default.catalog({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.default.catalog;
                         } else if (Array.isArray(mod.default)) {
                             catalogArr = mod.default;
                         }
@@ -1779,9 +1766,9 @@ class VegaProviderRunner(private val context: Context) {
                         catalogArr = mod;
                     }
                     if (mod.genres) {
-                        genresArr = typeof mod.genres === 'function' ? await mod.genres() : mod.genres;
+                        genresArr = typeof mod.genres === 'function' ? await mod.genres({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.genres;
                     } else if (mod.default && mod.default.genres) {
-                        genresArr = typeof mod.default.genres === 'function' ? await mod.default.genres() : mod.default.genres;
+                        genresArr = typeof mod.default.genres === 'function' ? await mod.default.genres({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.default.genres;
                     }
                     window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify({ catalog: catalogArr || [], genres: genresArr || [] }));
                 } catch(e) {
@@ -1791,7 +1778,7 @@ class VegaProviderRunner(private val context: Context) {
             })();
         """.trimIndent()
         
-        val jsonStr = evalJsAsync(jsCode)
+        val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
         val obj = JSONObject(jsonStr)
         val catalogArr = obj.optJSONArray("catalog") ?: JSONArray()
         val genresArr = obj.optJSONArray("genres") ?: JSONArray()
@@ -1884,8 +1871,9 @@ class VegaProviderRunner(private val context: Context) {
                         }
                     } catch(e) {}
                 }
-                const localContext = Object.assign({}, window.providerContext || {}, { providerValue: '$providerValue' });
-                const res = await fn({ filter: resolvedFilter, page: $page, provider: '$providerValue', providerValue: '$providerValue', providerContext: localContext });
+                window.providerGlobal = window.__vegaGetProviderGlobal('$providerValue');
+                const localContext = window.__vegaMakeLocalContext('$providerValue');
+                const res = await fn({ filter: resolvedFilter, page: $page, provider: '$providerValue', providerValue: '$providerValue', signal: window.__vegaCreateSignal(), providerContext: localContext });
                 window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(res || []));
             } catch(e) {
                 console.error("Error in getPosts:", e);
@@ -1893,7 +1881,7 @@ class VegaProviderRunner(private val context: Context) {
             }
         """.trimIndent()
         
-        val jsonStr = evalJsAsync(jsCode)
+        val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
         val arr = JSONArray(jsonStr)
         val posts = mutableListOf<VegaPost>()
         for (i in 0 until arr.length()) {
@@ -1934,11 +1922,12 @@ class VegaProviderRunner(private val context: Context) {
                     }
                 }
                 if (fn) {
-                    const localContext = Object.assign({}, window.providerContext || {}, { providerValue: '$providerValue' });
+                    window.providerGlobal = window.__vegaGetProviderGlobal('$providerValue');
+                    const localContext = window.__vegaMakeLocalContext('$providerValue');
                     const queryStr = $quotedQuery;
                     const args = isSearchPosts
-                        ? { searchQuery: queryStr, page: $page, providerValue: '$providerValue', signal: null, providerContext: localContext }
-                        : { filter: queryStr, page: $page, providerValue: '$providerValue', signal: null, providerContext: localContext };
+                        ? { searchQuery: queryStr, page: $page, providerValue: '$providerValue', signal: window.__vegaCreateSignal(), providerContext: localContext }
+                        : { filter: queryStr, page: $page, providerValue: '$providerValue', signal: window.__vegaCreateSignal(), providerContext: localContext };
                     const res = await fn(args);
                     window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(res || []));
                 } else {
@@ -1950,7 +1939,7 @@ class VegaProviderRunner(private val context: Context) {
             }
         """.trimIndent()
         
-        val jsonStr = evalJsAsync(jsCode)
+        val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
         val arr = JSONArray(jsonStr)
         val posts = mutableListOf<VegaPost>()
         for (i in 0 until arr.length()) {
@@ -1993,7 +1982,9 @@ class VegaProviderRunner(private val context: Context) {
                     window.AndroidBridge.onResult('__CALLBACK_ID__', '{}');
                     return;
                 }
-                const res = await fn({ link: '$safeLink', provider: '$providerValue', providerValue: '$providerValue', providerContext: (window.providerContext || {}) });
+                window.providerGlobal = window.__vegaGetProviderGlobal('$providerValue');
+                const localContext = window.__vegaMakeLocalContext('$providerValue');
+                const res = await fn({ link: '$safeLink', provider: '$providerValue', providerValue: '$providerValue', signal: window.__vegaCreateSignal(), providerContext: localContext });
                 window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(res || {}));
             } catch(e) {
                 console.error("Error in getMeta:", e);
@@ -2002,7 +1993,7 @@ class VegaProviderRunner(private val context: Context) {
         """.trimIndent()
         
         val jsonStr = try {
-            evalJsAsync(jsCode)
+            evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
         } catch (e: Exception) {
             val imdbMatch = Regex("tt\\d+").find(link)
             if (imdbMatch != null && (providerValue.contains("torrentio", ignoreCase = true) || providerValue.contains("everything", ignoreCase = true))) {
@@ -2041,76 +2032,13 @@ class VegaProviderRunner(private val context: Context) {
         val obj = JSONObject(jsonStr)
         
         val linkList = mutableListOf<VegaLink>()
-        if (obj.has("linkList")) {
+        if (obj.has("linkList") && !obj.isNull("linkList")) {
             val linkListArr = obj.getJSONArray("linkList")
-            for (i in 0 until linkListArr.length()) {
-                val item = linkListArr.getJSONObject(i)
-                val title = cleanTitle(item.optString("title", ""))
-                val episodesLink = (item.optString("episodesLink", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("link", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("url", "").takeIf { it.isNotEmpty() })
-                val itemImage = (item.optString("image", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("thumbnail", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("poster", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("poster_path", "").takeIf { it.isNotEmpty() })
-                val itemDuration = (item.optString("duration", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("runtime", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("time", "").takeIf { it.isNotEmpty() })
-                val itemDate = (item.optString("date", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("releaseDate", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("airDate", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("aired", "").takeIf { it.isNotEmpty() })
-                val itemEp = (item.optString("episodeNumber", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("episode", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("ep", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("number", "").takeIf { it.isNotEmpty() })
-                val itemSeason = (item.optString("seasonNumber", "").takeIf { it.isNotEmpty() }
-                    ?: item.optString("season", "").takeIf { it.isNotEmpty() })
-                
-                var directLinks: MutableList<VegaDirectLink>? = null
-                if (item.has("directLinks") && !item.isNull("directLinks")) {
-                    val dArr = item.getJSONArray("directLinks")
-                    directLinks = mutableListOf()
-                    for (j in 0 until dArr.length()) {
-                        val dObj = dArr.getJSONObject(j)
-                        val dImage = (dObj.optString("image", "").takeIf { it.isNotEmpty() }
-                            ?: dObj.optString("thumbnail", "").takeIf { it.isNotEmpty() }
-                            ?: itemImage)
-                        val dDuration = (dObj.optString("duration", "").takeIf { it.isNotEmpty() }
-                            ?: dObj.optString("runtime", "").takeIf { it.isNotEmpty() }
-                            ?: itemDuration)
-                        val dDate = (dObj.optString("date", "").takeIf { it.isNotEmpty() }
-                            ?: dObj.optString("releaseDate", "").takeIf { it.isNotEmpty() }
-                            ?: itemDate)
-                        val dEp = (dObj.optString("episodeNumber", "").takeIf { it.isNotEmpty() }
-                            ?: dObj.optString("episode", "").takeIf { it.isNotEmpty() }
-                            ?: itemEp)
-                        val dSeason = (dObj.optString("seasonNumber", "").takeIf { it.isNotEmpty() }
-                            ?: dObj.optString("season", "").takeIf { it.isNotEmpty() }
-                            ?: itemSeason)
-                        directLinks.add(VegaDirectLink(
-                            title = cleanTitle(dObj.optString("title", "")),
-                            link = dObj.optString("link", ""),
-                            type = dObj.optString("type", ""),
-                            image = dImage,
-                            duration = dDuration,
-                            date = dDate,
-                            episodeNumber = dEp,
-                            seasonNumber = dSeason
-                        ))
-                    }
-                }
-                linkList.add(VegaLink(
-                    title = title,
-                    episodesLink = episodesLink,
-                    directLinks = directLinks,
-                    image = itemImage,
-                    duration = itemDuration,
-                    date = itemDate,
-                    episodeNumber = itemEp,
-                    seasonNumber = itemSeason
-                ))
-            }
+            linkList.addAll(
+                com.samyak.player.net.VegaEpisodeHelper
+                    .parseMetaLinkListArray(linkListArr.toString(), ::cleanTitle)
+                    .map(::toAppVegaLink)
+            )
         }
         
         return VegaMeta(
@@ -2123,14 +2051,14 @@ class VegaProviderRunner(private val context: Context) {
         )
     }
 
-    suspend fun getStream(repoUrl: String, providerValue: String, link: String, type: String): List<VegaStream> = runnerMutex.withLock {
+    suspend fun getStream(repoUrl: String, providerValue: String, link: String, type: String): List<VegaStream> {
         // Direct playable media shortcut (.m3u8, .mp4, .mkv, .ts, etc.)
         val cleanL = link.trim().lowercase()
         val isDirectMedia = cleanL.endsWith(".m3u8") || cleanL.endsWith(".mp4") ||
             cleanL.endsWith(".mkv") || cleanL.endsWith(".ts") || cleanL.endsWith(".mpd") ||
             cleanL.contains(".m3u8?") || cleanL.contains(".mp4?") || cleanL.contains(".mkv?")
         if (isDirectMedia) {
-            return listOf(VegaStream("Direct Source", link.trim(), "mp4", "HD"))
+            return attachJarCookies(listOf(VegaStream("Direct Source", link.trim(), "mp4", "HD")))
         }
 
         // Check if link is a JSON string with a direct playable media URL inside
@@ -2139,17 +2067,22 @@ class VegaProviderRunner(private val context: Context) {
                 val json = JSONObject(link.trim())
                 val directUrl = json.optString("url", "").ifBlank { json.optString("link", "") }
                 if (directUrl.isNotBlank()) {
-                    val c = directUrl.trim().lowercase()
+                    val parsed = com.samyak.player.net.StreamUrlParser.splitUrlAndHeaders(directUrl)
+                    val cleanUrl = parsed.url
+                    val c = cleanUrl.lowercase()
                     if (c.endsWith(".m3u8") || c.endsWith(".mp4") || c.endsWith(".mkv") || c.endsWith(".mpd") ||
                         c.contains(".m3u8?") || c.contains(".mp4?") || c.contains(".mkv?")) {
                         val serverName = json.optString("title", json.optString("server", "Direct Server"))
-                        return listOf(VegaStream(serverName, directUrl.trim(), "mp4", "HD"))
+                        val mergedHeaders = LinkedHashMap<String, String>(parsed.headers)
+                        extractJsonHeaders(json.optJSONObject("headers")).forEach { (k, v) -> mergedHeaders[k] = v }
+                        return attachJarCookies(listOf(VegaStream(serverName, cleanUrl, "mp4", "HD", mergedHeaders.ifEmpty { null })))
                     }
                 }
             } catch (_: Exception) {}
         }
 
-        loadScraperInternal(repoUrl, providerValue)
+        val resolvedFromJs = runnerMutex.withLock {
+            loadScraperInternal(repoUrl, providerValue)
 
         // Helper to evaluate scraper stream module for a specific type
         suspend fun resolveWithJs(targetType: String): List<VegaStream> {
@@ -2177,40 +2110,21 @@ class VegaProviderRunner(private val context: Context) {
                     }
                     // Ensure providerValue is set for scrapers that read it
                     window.providerContext.providerValue = '$escapedPV';
+                    window.providerGlobal = window.__vegaGetProviderGlobal('$escapedPV');
                     const mod = (window.vegaModules && window.vegaModules['$escapedPV']) ? window.vegaModules['$escapedPV']['stream'] : null;
                     if (!mod) {
                         console.warn('Stream module not found for provider: $escapedPV');
                         window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
                         return;
                     }
-                    let fn = null;
-                    if (typeof mod === 'function') {
-                        fn = mod;
-                    } else if (typeof mod.getStream === 'function') {
-                        fn = mod.getStream;
-                    } else if (mod.default) {
-                        if (typeof mod.default === 'function') {
-                            fn = mod.default;
-                        } else if (typeof mod.default.getStream === 'function') {
-                            fn = mod.default.getStream;
-                        }
-                    } else {
-                        // Try to find any exported function as last resort
-                        const keys = Object.keys(mod);
-                        for (let k of keys) {
-                            if (typeof mod[k] === 'function' && k !== 'default') {
-                                fn = mod[k];
-                                break;
-                            }
-                        }
-                    }
+                    const fn = window.__vegaResolveExport(mod, ['getStream'], true);
                     if (!fn) {
                         console.warn('No getStream function found in stream module for: $escapedPV');
                         window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
                         return;
                     }
-                    const localContext = Object.assign({}, window.providerContext || {}, { providerValue: '$escapedPV' });
-                    const res = await fn({ link: '$safeLink', type: '$safeType', signal: null, providerContext: localContext });
+                    const localContext = window.__vegaMakeLocalContext('$escapedPV');
+                    const res = await fn({ link: '$safeLink', type: '$safeType', isDownload: false, signal: window.__vegaCreateSignal(), providerContext: localContext });
                     const resultArr = Array.isArray(res) ? res : (res ? [res] : []);
                     window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(resultArr));
                 } catch(e) {
@@ -2221,23 +2135,19 @@ class VegaProviderRunner(private val context: Context) {
             """.trimIndent()
             
             return try {
-                val jsonStr = evalJsAsync(jsCode)
+                val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
                 val arr = JSONArray(jsonStr)
                 val streams = mutableListOf<VegaStream>()
                 for (i in 0 until arr.length()) {
                     val item = arr.getJSONObject(i)
-                    val headersMap = mutableMapOf<String, String>()
-                    if (item.has("headers") && !item.isNull("headers")) {
-                        val hObj = item.getJSONObject("headers")
-                        for (key in hObj.keys()) {
-                            headersMap[key] = hObj.getString(key)
-                        }
-                    }
                     val sLink = item.optString("link", "")
                     if (sLink.isNotBlank()) {
+                        val parsed = com.samyak.player.net.StreamUrlParser.splitUrlAndHeaders(sLink)
+                        val headersMap = LinkedHashMap<String, String>(parsed.headers)
+                        extractJsonHeaders(item.optJSONObject("headers")).forEach { (k, v) -> headersMap[k] = v }
                         streams.add(VegaStream(
                             server = item.optString("server", ""),
-                            link = sLink,
+                            link = parsed.url,
                             type = item.optString("type", ""),
                             quality = item.optString("quality", ""),
                             headers = headersMap
@@ -2277,128 +2187,193 @@ class VegaProviderRunner(private val context: Context) {
                 Log.w(TAG, "Scraper retry failed: ${e.message}")
             }
         }
+            streams
+        }
 
         // Fallback: if scraper returned nothing and link is a genuine playable media stream (not an HTML webpage)
-        if (streams.isEmpty() && isPlayableMediaUrl(link) &&
+        val streams = if (resolvedFromJs.isEmpty() && isPlayableMediaUrl(link) &&
             !link.contains("pixeldrain", ignoreCase = true) && !link.contains("pdrain", ignoreCase = true)) {
             Log.d(TAG, "Scraper returned 0 streams, link is playable media: $link")
             val ext = link.substringBefore('?').substringBefore('#').substringAfterLast('.', "mp4").lowercase()
-            streams = listOf(VegaStream("Direct Source", link, ext, "HD"))
+            listOf(VegaStream("Direct Source", link, ext, "HD"))
+        } else {
+            resolvedFromJs
         }
 
-        return prioritizeStreams(streams)
+        val prioritized = prioritizeStreams(attachJarCookies(streams))
+        if (prioritized.size <= 1) return prioritized
+        return withContext(Dispatchers.IO) {
+            com.samyak.player.net.FastStreamSelector.rankFastest(
+                candidates = prioritized.mapIndexed { index, stream ->
+                    com.samyak.player.net.FastStreamSelector.Candidate(
+                        item = stream,
+                        url = stream.link,
+                        headers = stream.headers,
+                        basePriority = index
+                    )
+                },
+                httpClient = httpClient
+            )
+        }
     }
 
-    suspend fun getEpisodes(repoUrl: String, providerValue: String, url: String): List<VegaLink> = runnerMutex.withLock {
-        loadScraperInternal(repoUrl, providerValue)
-        val safeUrl = url.replace("\\", "\\\\").replace("'", "\\'")
-        val jsCode = """
-            try {
-                if (!window.providerContext) {
-                    window.providerContext = {};
+    private fun extractJsonHeaders(hObj: JSONObject?): Map<String, String> {
+        if (hObj == null) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        for (key in hObj.keys()) {
+            if (!hObj.isNull(key)) {
+                val value = hObj.optString(key, "").trim()
+                if (value.isNotEmpty()) {
+                    result[key] = value
                 }
-                const mod = (window.vegaModules && window.vegaModules['$providerValue']) ? window.vegaModules['$providerValue']['episodes'] : null;
-                if (mod) {
-                    let fn = null;
-                    if (typeof mod === 'function') {
-                        fn = mod;
-                    } else {
-                        if (typeof mod.getEpisodes === 'function') {
-                            fn = mod.getEpisodes;
-                        } else if (mod.default && typeof mod.default === 'function') {
-                            fn = mod.default;
-                        } else if (mod.default && typeof mod.default.getEpisodes === 'function') {
-                            fn = mod.default.getEpisodes;
+            }
+        }
+        return result
+    }
+
+    private fun attachJarCookies(streams: List<VegaStream>): List<VegaStream> {
+        if (streams.isEmpty()) return streams
+        val cm = try {
+            android.webkit.CookieManager.getInstance()
+        } catch (_: Exception) {
+            null
+        } ?: return streams
+
+        return streams.map { stream ->
+            val cleanLink = stream.link.trim()
+            val existingHeaders = stream.headers
+            val hasExplicitCookie = existingHeaders?.keys?.any { it.equals("Cookie", ignoreCase = true) } == true
+            val jarCookie = if (!hasExplicitCookie &&
+                (cleanLink.startsWith("http://", ignoreCase = true) || cleanLink.startsWith("https://", ignoreCase = true))
+            ) {
+                runCatching { cm.getCookie(cleanLink) }.getOrNull()?.trim()
+            } else {
+                null
+            }
+            if (jarCookie.isNullOrEmpty()) {
+                stream
+            } else {
+                val updated = LinkedHashMap<String, String>(existingHeaders?.size?.plus(1) ?: 1)
+                if (existingHeaders != null) updated.putAll(existingHeaders)
+                updated["Cookie"] = jarCookie
+                stream.copy(headers = updated)
+            }
+        }
+    }
+
+    private fun toAppVegaLink(parsed: com.samyak.player.net.VegaEpisodeHelper.ParsedVegaLink): VegaLink =
+        VegaLink(
+            title = parsed.title,
+            episodesLink = parsed.episodesLink,
+            directLinks = parsed.directLinks?.map { dl ->
+                VegaDirectLink(
+                    title = dl.title,
+                    link = dl.link,
+                    type = dl.type,
+                    image = dl.image,
+                    duration = dl.duration,
+                    date = dl.date,
+                    episodeNumber = dl.episodeNumber,
+                    seasonNumber = dl.seasonNumber
+                )
+            },
+            image = parsed.image,
+            duration = parsed.duration,
+            date = parsed.date,
+            episodeNumber = parsed.episodeNumber,
+            seasonNumber = parsed.seasonNumber
+        )
+
+    suspend fun getEpisodes(repoUrl: String, providerValue: String, url: String): List<VegaLink> = runnerMutex.withLock {
+        val cleanInputUrl = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(url) ?: return@withLock emptyList()
+
+        suspend fun runEpisodesJs(): List<VegaLink> {
+            val safeUrl = cleanInputUrl
+                .replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\r", "\\r")
+                .replace("\n", "\\n")
+            val escapedPV = providerValue
+                .replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\r", "\\r")
+                .replace("\n", "\\n")
+            val jsCode = """
+                try {
+                    if (!window.providerContext) {
+                        window.providerContext = {};
+                    }
+                    window.providerContext.providerValue = '$escapedPV';
+                    window.providerGlobal = window.__vegaGetProviderGlobal('$escapedPV');
+                    const localContext = window.__vegaMakeLocalContext('$escapedPV');
+                    const mod = (window.vegaModules && window.vegaModules['$escapedPV']) ? window.vegaModules['$escapedPV']['episodes'] : null;
+                    if (!mod) {
+                        window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
+                        return;
+                    }
+                    const fn = window.__vegaResolveExport(mod, ['getEpisodes', 'getEpisodeLinks'], true);
+                    if (!fn) {
+                        window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
+                        return;
+                    }
+                    let res = null;
+                    try {
+                        res = await fn({
+                            url: '$safeUrl',
+                            link: '$safeUrl',
+                            episodesLink: '$safeUrl',
+                            providerValue: '$escapedPV',
+                            signal: window.__vegaCreateSignal(),
+                            providerContext: localContext
+                        });
+                    } catch (objErr) {
+                        if (objErr instanceof TypeError) {
+                            res = await fn('$safeUrl', localContext);
+                        } else {
+                            throw objErr;
                         }
                     }
-                    if (fn) {
-                        const res = await fn({ url: '$safeUrl', providerContext: (window.providerContext || {}) });
-                        window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(res || []));
-                    } else {
-                        window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
+                    if (Array.isArray(res) && res.length === 0) {
+                        try {
+                            const positional = await fn('$safeUrl', localContext);
+                            if (Array.isArray(positional) && positional.length > 0) {
+                                res = positional;
+                            }
+                        } catch (_) {}
                     }
-                } else {
-                    window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
+                    window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(res || []));
+                } catch(e) {
+                    console.error("Error in getEpisodes:", e);
+                    window.AndroidBridge.onError('__CALLBACK_ID__', e.stack || e.message || e.toString());
                 }
-            } catch(e) {
-                console.error("Error in getEpisodes:", e);
-                window.AndroidBridge.onError('__CALLBACK_ID__', e.stack || e.message || e.toString());
-            }
-        """.trimIndent()
-        
-        val jsonStr = evalJsAsync(jsCode)
-        val arr = JSONArray(jsonStr)
-        val links = mutableListOf<VegaLink>()
-        for (i in 0 until arr.length()) {
-            val item = arr.getJSONObject(i)
-            val title = cleanTitle(item.optString("title", ""))
-            val episodesLink = (item.optString("episodesLink", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("link", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("url", "").takeIf { it.isNotEmpty() })
-            
-            val itemImage = (item.optString("image", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("thumbnail", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("poster", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("poster_path", "").takeIf { it.isNotEmpty() })
-            val itemDuration = (item.optString("duration", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("runtime", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("time", "").takeIf { it.isNotEmpty() })
-            val itemDate = (item.optString("date", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("releaseDate", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("airDate", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("aired", "").takeIf { it.isNotEmpty() })
-            val itemEp = (item.optString("episodeNumber", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("episode", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("ep", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("number", "").takeIf { it.isNotEmpty() })
-            val itemSeason = (item.optString("seasonNumber", "").takeIf { it.isNotEmpty() }
-                ?: item.optString("season", "").takeIf { it.isNotEmpty() })
-
-            var directLinks: MutableList<VegaDirectLink>? = null
-            if (item.has("directLinks") && !item.isNull("directLinks")) {
-                val dArr = item.getJSONArray("directLinks")
-                directLinks = mutableListOf()
-                for (j in 0 until dArr.length()) {
-                    val dObj = dArr.getJSONObject(j)
-                    val dImage = (dObj.optString("image", "").takeIf { it.isNotEmpty() }
-                        ?: dObj.optString("thumbnail", "").takeIf { it.isNotEmpty() }
-                        ?: itemImage)
-                    val dDuration = (dObj.optString("duration", "").takeIf { it.isNotEmpty() }
-                        ?: dObj.optString("runtime", "").takeIf { it.isNotEmpty() }
-                        ?: itemDuration)
-                    val dDate = (dObj.optString("date", "").takeIf { it.isNotEmpty() }
-                        ?: dObj.optString("releaseDate", "").takeIf { it.isNotEmpty() }
-                        ?: itemDate)
-                    val dEp = (dObj.optString("episodeNumber", "").takeIf { it.isNotEmpty() }
-                        ?: dObj.optString("episode", "").takeIf { it.isNotEmpty() }
-                        ?: itemEp)
-                    val dSeason = (dObj.optString("seasonNumber", "").takeIf { it.isNotEmpty() }
-                        ?: dObj.optString("season", "").takeIf { it.isNotEmpty() }
-                        ?: itemSeason)
-                    directLinks.add(VegaDirectLink(
-                        title = cleanTitle(dObj.optString("title", "")),
-                        link = dObj.optString("link", ""),
-                        type = dObj.optString("type", ""),
-                        image = dImage,
-                        duration = dDuration,
-                        date = dDate,
-                        episodeNumber = dEp,
-                        seasonNumber = dSeason
-                    ))
-                }
-            }
-            links.add(VegaLink(
-                title = title,
-                episodesLink = episodesLink,
-                directLinks = directLinks,
-                image = itemImage,
-                duration = itemDuration,
-                date = itemDate,
-                episodeNumber = itemEp,
-                seasonNumber = itemSeason
-            ))
+            """.trimIndent()
+            val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
+            return com.samyak.player.net.VegaEpisodeHelper
+                .parseEpisodeLinksJson(jsonStr, ::cleanTitle)
+                .map(::toAppVegaLink)
         }
-        return links
+
+        loadScraperInternal(repoUrl, providerValue, requireEpisodes = true)
+        var links = try {
+            runEpisodesJs()
+        } catch (e: Exception) {
+            Log.w(TAG, "First getEpisodes pass failed for $providerValue: ${e.message}")
+            emptyList()
+        }
+
+        // Retry once after evicting module cache if empty or failed
+        if (links.isEmpty()) {
+            val resolvedRepo = resolveRepoUrl(repoUrl).ifBlank { resolveRepoUrl(firstActiveVegaRepoUrl()) }
+            val cacheKey = "${resolvedRepo}::${providerValue}"
+            if (!missingEpisodesModules.contains(cacheKey)) {
+                Log.w(TAG, "No episodes returned for $providerValue, reloading scraper and retrying once...")
+                loadedScrapers.remove(cacheKey)
+                loadScraperInternal(repoUrl, providerValue, requireEpisodes = true)
+                links = runEpisodesJs()
+            }
+        }
+
+        return@withLock links
     }
 
     fun destroy() {
@@ -2538,202 +2513,58 @@ class VegaProviderRunner(private val context: Context) {
         }
 
         @JavascriptInterface
+        fun kvKeys(): String = com.samyak.player.net.IptvMineAndroidBridgeHelper.kvKeysJson(context)
+
+        @JavascriptInterface
         fun kvClear() {
             val prefs = context.getSharedPreferences("vega_kv_store", Context.MODE_PRIVATE)
             prefs.edit().clear().apply()
         }
 
         @JavascriptInterface
-        fun httpFetch(url: String, method: String, headersJson: String, bodyData: String?): String {
-            val requestBuilder = Request.Builder().url(url)
-            var contentTypeStr: String? = null
-            var followRedirects = true
-            
-            try {
-                val headers = JSONObject(headersJson)
-                for (key in headers.keys()) {
-                    val value = headers.getString(key)
-                    if (key.equals("content-type", ignoreCase = true)) {
-                        contentTypeStr = value
-                    } else if (key.equals("x-max-redirects", ignoreCase = true) || key.equals("x-axios-max-redirects", ignoreCase = true)) {
-                        if (value == "0") {
-                            followRedirects = false
-                        }
-                        continue
-                    }
-                    requestBuilder.header(key, value)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to parse headers JSON", e)
-            }
+        fun getCookies(url: String): String = com.samyak.player.net.IptvMineAndroidBridgeHelper.getCookiesJson(url)
 
-            val finalMediaType = (contentTypeStr ?: "application/json; charset=utf-8").toMediaTypeOrNull()
+        @JavascriptInterface
+        fun evictWafCookies(url: String) = com.samyak.player.net.IptvMineAndroidBridgeHelper.evictWafCookies(url)
 
-            when {
-                method.equals("POST", ignoreCase = true) -> {
-                    val requestBody = (bodyData ?: "").toRequestBody(finalMediaType)
-                    requestBuilder.post(requestBody)
-                }
-                method.equals("PUT", ignoreCase = true) -> {
-                    val requestBody = (bodyData ?: "").toRequestBody(finalMediaType)
-                    requestBuilder.put(requestBody)
-                }
-                method.equals("PATCH", ignoreCase = true) -> {
-                    val requestBody = (bodyData ?: "").toRequestBody(finalMediaType)
-                    requestBuilder.patch(requestBody)
-                }
-                method.equals("DELETE", ignoreCase = true) -> {
-                    if (bodyData != null) {
-                        requestBuilder.delete(bodyData.toRequestBody(finalMediaType))
-                    } else {
-                        requestBuilder.delete()
-                    }
-                }
-                method.equals("HEAD", ignoreCase = true) -> {
-                    requestBuilder.head()
-                }
-                else -> {
-                    requestBuilder.get()
+        @JavascriptInterface
+        fun httpFetch(url: String, method: String, headersJson: String, bodyData: String?): String =
+            com.samyak.player.net.IptvMineAndroidBridgeHelper.executeHttpFetch(
+                httpClient = httpClient,
+                url = url,
+                method = method,
+                headersJson = headersJson,
+                bodyData = bodyData
+            )
+
+        @JavascriptInterface
+        fun httpFetchAsync(reqId: String, url: String, method: String, headersJson: String, bodyData: String?) {
+            val targetWebView = webView
+            com.samyak.player.net.IptvMineAndroidBridgeHelper.executeHttpFetchAsync(
+                mainHandler = mainHandler,
+                httpClient = httpClient,
+                reqId = reqId,
+                url = url,
+                method = method,
+                headersJson = headersJson,
+                bodyData = bodyData
+            ) { script ->
+                if (webView === targetWebView) {
+                    targetWebView?.evaluateJavascript(script, null)
                 }
             }
-
-            val callClient = if (!followRedirects) {
-                httpClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
-            } else {
-                httpClient
-            }
-
-            fun executeHttp(req: Request): Pair<Int, JSONObject> {
-                return try {
-                    callClient.newCall(req).execute().use { response ->
-                        val responseBody = response.body?.string() ?: ""
-                        val responseHeaders = JSONObject()
-                        
-                        for (name in response.headers.names()) {
-                            val lowerName = name.lowercase()
-                            val values = response.headers.values(name)
-                            if (lowerName == "set-cookie") {
-                                val cookieArr = JSONArray()
-                                for (v in values) {
-                                    cookieArr.put(v)
-                                }
-                                responseHeaders.put("set-cookie", cookieArr)
-                                responseHeaders.put("Set-Cookie", cookieArr)
-                            } else {
-                                val singleVal = response.header(name)
-                                responseHeaders.put(lowerName, singleVal)
-                                responseHeaders.put(name, singleVal)
-                            }
-                        }
-                        
-                        val result = JSONObject()
-                        result.put("status", response.code)
-                        result.put("body", responseBody)
-                        result.put("headers", responseHeaders)
-                        result.put("url", response.request.url.toString())
-                        Pair(response.code, result)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "HTTP fetch error: $url: ${e.message}")
-                    val result = JSONObject()
-                    result.put("status", 500)
-                    result.put("body", "Error: ${e.message}")
-                    result.put("headers", JSONObject())
-                    result.put("url", url)
-                    Pair(500, result)
-                }
-            }
-
-            val baseReq = requestBuilder.build()
-            var (statusCode, resultJson) = executeHttp(baseReq)
-
-            // Auto-recovery for HTTP 403 / 431 / 429: stale CF clearance cookies or bloated headers
-            if (statusCode == 403 || statusCode == 431 || statusCode == 429) {
-                try {
-                    val cm = android.webkit.CookieManager.getInstance()
-                    cm.setCookie(url, "cf_clearance=; Max-Age=0; path=/")
-                    cm.setCookie(url, "__cf_bm=; Max-Age=0; path=/")
-                    cm.flush()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to evict stale cookies for $url: ${e.message}")
-                }
-                val retryReq = baseReq.newBuilder().removeHeader("Cookie").removeHeader("cookie").build()
-                val retry = executeHttp(retryReq)
-                if (retry.first in 200..399) {
-                    resultJson = retry.second
-                }
-            }
-
-            return resultJson.toString()
         }
 
         @JavascriptInterface
-        fun openWebView(url: String, optionsJson: String): String {
-            return try {
-                val options = try { JSONObject(optionsJson) } catch (_: Exception) { JSONObject() }
-                val reqBuilder = Request.Builder().url(url)
-                val cm = android.webkit.CookieManager.getInstance()
-                val cookie = try { cm.getCookie(url) ?: "" } catch (_: Exception) { "" }
-                if (cookie.isNotBlank()) {
-                    reqBuilder.header("Cookie", cookie)
-                }
-                reqBuilder.header("User-Agent", CHROME_USER_AGENT)
-                if (options.has("headers")) {
-                    val h = options.optJSONObject("headers")
-                    if (h != null) {
-                        for (k in h.keys()) {
-                            reqBuilder.header(k, h.getString(k))
-                        }
-                    }
-                }
-                val method = options.optString("method", "GET").uppercase()
-                val bodyStr = if (options.has("body")) options.optString("body") else null
-                if (method == "POST") {
-                    val reqBody = (bodyStr ?: "").toRequestBody("application/x-www-form-urlencoded".toMediaTypeOrNull())
-                    reqBuilder.post(reqBody)
-                } else {
-                    reqBuilder.get()
-                }
-                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    val finalUrl = resp.request.url.toString()
-                    val body = resp.body?.string() ?: ""
-                    for (header in resp.headers("Set-Cookie")) {
-                        try { cm.setCookie(finalUrl, header) } catch (_: Exception) {}
-                    }
-                    try { cm.flush() } catch (_: Exception) {}
-                    val finalCookie = try { cm.getCookie(finalUrl) ?: "" } catch (_: Exception) { "" }
-                    val cookieMap = JSONObject()
-                    if (finalCookie.isNotEmpty()) {
-                        finalCookie.split(";").forEach { part ->
-                            val eq = part.indexOf('=')
-                            if (eq > 0) {
-                                val k = part.substring(0, eq).trim()
-                                val v = part.substring(eq + 1).trim()
-                                cookieMap.put(k, v)
-                            }
-                        }
-                    }
-                    val resObj = JSONObject()
-                    resObj.put("data", body)
-                    resObj.put("cookies", finalCookie)
-                    resObj.put("cookie", finalCookie)
-                    resObj.put("cookieMap", cookieMap)
-                    resObj.put("userAgent", CHROME_USER_AGENT)
-                    resObj.put("url", finalUrl)
-                    resObj.toString()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "openWebView error for $url: ${e.message}")
-                val fallback = JSONObject()
-                fallback.put("data", "")
-                fallback.put("cookies", "")
-                fallback.put("cookie", "")
-                fallback.put("cookieMap", JSONObject())
-                fallback.put("userAgent", CHROME_USER_AGENT)
-                fallback.put("url", url)
-                fallback.toString()
-            }
-        }
+        fun openWebView(url: String, optionsJson: String): String =
+            com.samyak.player.net.IptvMineAndroidBridgeHelper.resolveOpenWebView(
+                context = context,
+                mainHandler = mainHandler,
+                httpClient = httpClient,
+                defaultUserAgent = CHROME_USER_AGENT,
+                url = url,
+                optionsJson = optionsJson
+            )
     }
 
     private fun patchVegaStreamJs(js: String): String {

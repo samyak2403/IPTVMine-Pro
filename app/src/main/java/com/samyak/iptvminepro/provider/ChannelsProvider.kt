@@ -592,20 +592,29 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         var logoUrl = DEFAULT_LOGO_URL
         var streamUrl: String? = null
         var category: String? = null
+        val pendingHeaders = LinkedHashMap<String, String>()
         
         var validUrlCount = 0
         var invalidUrlCount = 0
 
-        for (line in lines) {
+        for (rawLine in lines) {
+            val line = rawLine.trim()
             when {
                 line.startsWith("#EXTINF:") -> {
                     name = extractChannelName(line)
                     logoUrl = extractLogoUrl(line) ?: DEFAULT_LOGO_URL
                     category = extractCategory(line)
+                    pendingHeaders.clear()
                 }
-                line.trim().isNotEmpty() -> {
-                    if (isValidStreamUrl(line)) {
-                        streamUrl = line
+                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
+                    com.samyak.player.net.StreamUrlParser.parseExtVlcOptLine(line)?.let { (k, v) ->
+                        pendingHeaders[k] = v
+                    }
+                }
+                line.isNotEmpty() && !line.startsWith("#") -> {
+                    val baseUrl = com.samyak.player.net.StreamUrlParser.splitUrlAndHeaders(line).url
+                    if (isValidStreamUrl(baseUrl)) {
+                        streamUrl = com.samyak.player.net.StreamUrlParser.appendPipeHeaders(line, pendingHeaders)
                         validUrlCount++
                         
                         // Filter out adult content using ContentFilter
@@ -628,10 +637,11 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         name = null
                         logoUrl = DEFAULT_LOGO_URL
                         category = null
-                    } else if (line.startsWith("http")) {
+                    } else if (baseUrl.startsWith("http", ignoreCase = true)) {
                         invalidUrlCount++
                         Log.d(TAG, "Invalid stream URL rejected: ${line.take(50)}")
                     }
+                    pendingHeaders.clear()
                 }
             }
         }

@@ -131,7 +131,8 @@ fun MovieDetailScreen(
 
     // Episodes state
     var episodesMap by remember { mutableStateOf<Map<String, List<VegaLink>>>(emptyMap()) }
-    var loadingEpisodesLink by remember { mutableStateOf<String?>(null) }
+    var loadingEpisodesLinks by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var episodeErrorsMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     // Stream resolution state
     var streamsToSelect by remember { mutableStateOf<List<VegaStream>?>(null) }
@@ -166,17 +167,29 @@ fun MovieDetailScreen(
     }
 
     val loadEpisodes: (String) -> Unit = { epLink ->
-        scope.launch {
-            loadingEpisodesLink = epLink
-            try {
-                val eps = runner.getEpisodes(providerUrl, scraperValue, epLink)
-                episodesMap = episodesMap + (epLink to eps)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Toast.makeText(context, "Failed to load episodes: ${e.message}", Toast.LENGTH_SHORT).show()
-            } finally {
-                loadingEpisodesLink = null
+        val cleanEpLink = epLink.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        if (cleanEpLink != null && !loadingEpisodesLinks.contains(cleanEpLink)) {
+            scope.launch {
+                loadingEpisodesLinks = loadingEpisodesLinks + cleanEpLink
+                episodeErrorsMap = episodeErrorsMap - cleanEpLink
+                try {
+                    val eps = runner.getEpisodes(providerUrl, scraperValue, cleanEpLink)
+                    if (eps.isNotEmpty()) {
+                        episodesMap = episodesMap + (cleanEpLink to eps)
+                    } else {
+                        episodesMap = episodesMap - cleanEpLink
+                        episodeErrorsMap = episodeErrorsMap + (cleanEpLink to "No episodes found for this source.")
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    episodesMap = episodesMap - cleanEpLink
+                    val errMsg = e.message ?: "Failed to load episodes"
+                    episodeErrorsMap = episodeErrorsMap + (cleanEpLink to errMsg)
+                    Toast.makeText(context, "Failed to load episodes: $errMsg", Toast.LENGTH_SHORT).show()
+                } finally {
+                    loadingEpisodesLinks = loadingEpisodesLinks - cleanEpLink
+                }
             }
         }
     }
@@ -757,17 +770,18 @@ fun MovieDetailScreen(
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
+                                    val cleanEpLink = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(vegaLink.episodesLink)
                                     // Header of the link item
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                if (vegaLink.episodesLink != null) {
+                                                if (cleanEpLink != null) {
                                                     expandedLinks = if (isExpanded) {
                                                         expandedLinks - vegaLink.title
                                                     } else {
-                                                        if (!episodesMap.containsKey(vegaLink.episodesLink)) {
-                                                            loadEpisodes(vegaLink.episodesLink)
+                                                        if (!episodesMap.containsKey(cleanEpLink)) {
+                                                            loadEpisodes(cleanEpLink)
                                                         }
                                                         expandedLinks + vegaLink.title
                                                     }
@@ -791,7 +805,7 @@ fun MovieDetailScreen(
                                             modifier = Modifier.weight(1f)
                                         )
 
-                                        if (vegaLink.episodesLink != null || (vegaLink.directLinks != null && vegaLink.directLinks.isNotEmpty())) {
+                                        if (cleanEpLink != null || (vegaLink.directLinks != null && vegaLink.directLinks.isNotEmpty())) {
                                             Icon(
                                                 imageVector = Icons.Filled.ArrowDropDown,
                                                 contentDescription = if (isExpanded) "Collapse" else "Expand",
@@ -817,9 +831,13 @@ fun MovieDetailScreen(
                                                 .background(if (isBlackTheme) Color(0xFF08080A) else Color(0xFF111116))
                                                 .padding(10.dp)
                                         ) {
-                                            // 1. If it's a TV show with episode link
-                                            if (vegaLink.episodesLink != null) {
-                                                if (loadingEpisodesLink == vegaLink.episodesLink) {
+                                            val rawEpisodes = if (cleanEpLink != null) episodesMap[cleanEpLink] else null
+                                            val filteredEpisodes = rawEpisodes?.let { list ->
+                                                com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }
+                                            }
+                                            // 1. If it's a TV show with episode link (and not empty fallback to directLinks)
+                                            if (cleanEpLink != null && (loadingEpisodesLinks.contains(cleanEpLink) || !filteredEpisodes.isNullOrEmpty() || vegaLink.directLinks.isNullOrEmpty())) {
+                                                if (loadingEpisodesLinks.contains(cleanEpLink)) {
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
@@ -832,17 +850,32 @@ fun MovieDetailScreen(
                                                         )
                                                     }
                                                 } else {
-                                                    val episodes = episodesMap[vegaLink.episodesLink]?.filter { ep ->
-                                                        val titleLower = ep.title.lowercase()
-                                                        !titleLower.contains("note") &&
-                                                        !titleLower.contains("warning") &&
-                                                        !titleLower.contains("download") &&
-                                                        !titleLower.contains("join") &&
-                                                        !titleLower.contains("telegram") &&
-                                                        !titleLower.contains("click")
-                                                    }
+                                                    val episodes = filteredEpisodes
                                                     if (episodes.isNullOrEmpty()) {
-                                                        Text("No episodes loaded.", color = Color.Gray, fontSize = 13.sp)
+                                                        val errDetail = episodeErrorsMap[cleanEpLink]
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                text = errDetail ?: "No episodes loaded.",
+                                                                color = Color(0xFF9CA3AF),
+                                                                fontSize = 13.sp,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                            )
+                                                            OutlinedButton(
+                                                                onClick = { loadEpisodes(cleanEpLink) },
+                                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                                border = BorderStroke(1.dp, EpisodeTealText.copy(alpha = 0.6f))
+                                                            ) {
+                                                                Text("Retry", color = EpisodeTealText, fontSize = 12.sp)
+                                                            }
+                                                        }
                                                     } else {
                                                         val cleanSeasonTitle = TitleUtils.cleanTitle(vegaLink.title)
                                                         val episodePlaylist = buildEpisodePlaylist(episodes, cleanSeasonTitle, getResolveType)

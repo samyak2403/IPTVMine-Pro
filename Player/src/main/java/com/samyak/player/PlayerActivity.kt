@@ -53,6 +53,12 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.samyak.player.dns.DnsPreferenceManager
+import com.samyak.player.net.Http403RetryPlanner
+import com.samyak.player.net.HttpSecurityUtils
+import com.samyak.player.net.PlayerCookieJar
+import com.samyak.player.net.RangeFallbackHttpDataSource
+import com.samyak.player.net.SharedPlayerHttpClient
+import com.samyak.player.net.StreamUrlParser
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -77,13 +83,18 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var errorTextView: TextView
 
-    private val playerOkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .dns(DnsPreferenceManager.getDns(applicationContext))
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
+    private val playerCookieJar by lazy { PlayerCookieJar() }
+
+    private val playerOkHttpClient: OkHttpClient by lazy {
+        SharedPlayerHttpClient.newPlaybackClient(
+            dns = DnsPreferenceManager.getDns(applicationContext),
+            cookieJar = playerCookieJar
+        )
+    }
+
+    private val probeHttpClient: OkHttpClient by lazy {
+        playerOkHttpClient.newBuilder()
+            .callTimeout(5, TimeUnit.SECONDS)
             .build()
     }
 
@@ -172,6 +183,13 @@ class PlayerActivity : AppCompatActivity() {
     private var streamCandidates: ArrayList<StreamOption> = arrayListOf()
     private var currentStreamIndex = 0
     private var triedHeaderWorkaround = false
+    private val attemptedHeaderSignatures = HashSet<String>()
+    private var hasRefreshedCurrentStream = false
+    private var isRefreshingCurrentStream = false
+    private var prefetchedEpisodeIndex: Int = -1
+    private var prefetchedEpisodeLink: String? = null
+    private var prefetchedEpisodeStreams: ArrayList<StreamOption>? = null
+    private var isPrefetchingNextEpisode = false
     private var requestHeaders: Map<String, String> = emptyMap()
     private var requestUserAgent: String? = null
 
@@ -195,6 +213,7 @@ class PlayerActivity : AppCompatActivity() {
         private const val INCREMENT_MILLIS = 5000L
         private const val PROGRESS_BAR_UPDATE_INTERVAL_MS = 16
         private const val NEXT_EPISODE_OVERLAY_THRESHOLD_MS = 10_000L
+        private const val NEXT_EPISODE_PREFETCH_THRESHOLD_MS = 120_000L
         private const val THUMBNAIL_INTERVAL_MS = 10_000L
         private const val MAX_PREFETCH_FRAMES = 160L
         private const val PREVIEW_CAPTURE_WIDTH = 320
@@ -289,10 +308,66 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun extractIntentHeaders(intent: Intent?): HashMap<String, String> {
+        val headersMap = HashMap<String, String>()
+        intent?.getBundleExtra("channel_headers")?.let { b ->
+            for (k in b.keySet()) b.getString(k)?.let { headersMap[k] = it }
+        }
+        return headersMap
+    }
+
+    private fun writeIntentHeaders(targetIntent: Intent?, headers: Map<String, String>?) {
+        if (targetIntent == null) return
+        if (!headers.isNullOrEmpty()) {
+            val bundle = Bundle()
+            for ((k, v) in headers) bundle.putString(k, v)
+            targetIntent.putExtra("channel_headers", bundle)
+        } else {
+            targetIntent.removeExtra("channel_headers")
+        }
+    }
+
+    private fun mergeStreamUrlAndHeaders(
+        rawUrl: String,
+        baseHeaders: Map<String, String>?
+    ): Pair<String, HashMap<String, String>> {
+        val parsed = StreamUrlParser.splitUrlAndHeaders(rawUrl)
+        val merged = LinkedHashMap<String, String>()
+        val seenLower = HashMap<String, String>()
+        fun putCaseInsensitive(rawKey: String, rawValue: String) {
+            val pair = if (rawKey.equals("User-Agent", ignoreCase = true)) {
+                HttpSecurityUtils.sanitizeUserAgent(rawValue)?.let { "User-Agent" to it }
+            } else {
+                HttpSecurityUtils.sanitizeHeaderEntry(rawKey, rawValue)
+            } ?: return
+            if (pair.second.isEmpty()) return
+            val lower = pair.first.lowercase()
+            seenLower[lower]?.let { prev -> merged.remove(prev) }
+            seenLower[lower] = pair.first
+            merged[pair.first] = pair.second
+        }
+        baseHeaders?.forEach { (k, v) -> putCaseInsensitive(k, v) }
+        parsed.headers.forEach { (k, v) -> putCaseInsensitive(k, v) }
+        return normalizeUrl(parsed.url) to HashMap(merged)
+    }
+
+    private fun normalizeStreamOption(option: StreamOption): StreamOption {
+        val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(option.url, option.headers)
+        return StreamOption(cleanUrl, mergedHeaders)
+    }
+
     private fun parseIntentData(intent: Intent?) {
         channelName = intent?.getStringExtra("channel_name")
+        val initialHeaders = extractIntentHeaders(intent)
         val rawUrl = intent?.getStringExtra("channel_stream_url")
-        channelStreamUrl = rawUrl?.let { normalizeUrl(it) }
+        if (rawUrl != null) {
+            val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(rawUrl, initialHeaders)
+            channelStreamUrl = cleanUrl
+            intent?.putExtra("channel_stream_url", cleanUrl)
+            writeIntentHeaders(intent, mergedHeaders)
+        } else {
+            channelStreamUrl = null
+        }
 
         // Next-episode playlist + alternate stream mirrors.
         providerUrl = intent?.getStringExtra("provider_url")
@@ -303,13 +378,9 @@ class PlayerActivity : AppCompatActivity() {
         episodeList = eps ?: arrayListOf()
         @Suppress("UNCHECKED_CAST", "DEPRECATION")
         val fallbacks = intent?.getSerializableExtra("stream_fallbacks") as? ArrayList<StreamOption>
-        streamCandidates = fallbacks ?: arrayListOf()
+        streamCandidates = ArrayList((fallbacks ?: emptyList()).map(::normalizeStreamOption))
         if (streamCandidates.isEmpty() && !channelStreamUrl.isNullOrBlank()) {
-            val headersMap = HashMap<String, String>()
-            intent?.getBundleExtra("channel_headers")?.let { b ->
-                for (k in b.keySet()) b.getString(k)?.let { headersMap[k] = it }
-            }
-            streamCandidates.add(StreamOption(channelStreamUrl!!, headersMap))
+            streamCandidates.add(StreamOption(channelStreamUrl!!, extractIntentHeaders(intent)))
         }
 
         // Filter out Pixeldrain links so they are not used
@@ -318,9 +389,32 @@ class PlayerActivity : AppCompatActivity() {
         })
         if (filteredCandidates.isNotEmpty()) {
             streamCandidates = filteredCandidates
-            channelStreamUrl = streamCandidates[0].url
+            val matchedIndex = channelStreamUrl?.let { cur ->
+                filteredCandidates.indexOfFirst { it.url == cur }
+            } ?: -1
+            if (matchedIndex >= 0) {
+                currentStreamIndex = matchedIndex
+                if (extractIntentHeaders(intent).isEmpty() && !filteredCandidates[matchedIndex].headers.isNullOrEmpty()) {
+                    writeIntentHeaders(intent, filteredCandidates[matchedIndex].headers)
+                }
+            } else {
+                currentStreamIndex = 0
+                val first = streamCandidates[0]
+                channelStreamUrl = first.url
+                intent?.putExtra("channel_stream_url", first.url)
+                if (!first.headers.isNullOrEmpty()) {
+                    writeIntentHeaders(intent, first.headers)
+                }
+            }
+        } else {
+            currentStreamIndex = 0
         }
-        currentStreamIndex = 0
+        triedHeaderWorkaround = false
+        attemptedHeaderSignatures.clear()
+        hasRefreshedCurrentStream = false
+        isRefreshingCurrentStream = false
+        clearPrefetchedNextEpisode()
+        clearPrefetchedNextEpisode()
         playbackPosition = 0L
         hasRetriedPositionReset = false
     }
@@ -856,37 +950,20 @@ class PlayerActivity : AppCompatActivity() {
             val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
             isDataSavingEnabled = prefs.getBoolean("data_saving_enabled", false)
 
-            val headersBundle = intent?.getBundleExtra("channel_headers")
-            val headersMap = mutableMapOf<String, String>()
-            var userAgent: String? = null
-            if (headersBundle != null) {
-                for (key in headersBundle.keySet()) {
-                    val value = headersBundle.getString(key)
-                    if (value != null) {
-                        if (key.equals("user-agent", ignoreCase = true)) {
-                            userAgent = value
-                        } else {
-                            headersMap[key] = value
-                        }
-                    }
-                }
-            }
+            val rawHeaders = extractIntentHeaders(intent)
+            val (headersMap, effectiveUserAgent) = Http403RetryPlanner.canonicalize(rawHeaders, null)
 
-            val httpDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
-
-            if (userAgent != null) {
-                httpDataSourceFactory.setUserAgent(userAgent)
-            } else {
-                httpDataSourceFactory.setUserAgent(CHROME_USER_AGENT)
-            }
-
+            val upstreamHttpFactory = OkHttpDataSource.Factory(playerOkHttpClient)
+            upstreamHttpFactory.setUserAgent(effectiveUserAgent)
             if (headersMap.isNotEmpty()) {
-                httpDataSourceFactory.setDefaultRequestProperties(headersMap)
+                upstreamHttpFactory.setDefaultRequestProperties(headersMap)
             }
+            val httpDataSourceFactory = RangeFallbackHttpDataSource.Factory(upstreamHttpFactory)
 
-            // Persist for the background content probe and 403 header retry.
-            requestHeaders = headersMap.toMap()
-            requestUserAgent = userAgent
+            // Persist canonical headers for the background content probe and 403 header retry.
+            requestHeaders = headersMap
+            requestUserAgent = effectiveUserAgent
+            attemptedHeaderSignatures.add(Http403RetryPlanner.signatureOf(headersMap, effectiveUserAgent))
 
             // Setup track selector with data saving constraints and avoid selecting unsupported tracks
             trackSelector = DefaultTrackSelector(this).apply {
@@ -919,13 +996,13 @@ class PlayerActivity : AppCompatActivity() {
                     androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
                 )
 
-            // Buffer tuning for smoother playback on weak/variable connections.
+            // Buffer tuning matching Vega's snappy playback start & quick seek resume.
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    30_000,   // min buffer
-                    60_000,   // max buffer
-                    2_500,    // buffer required before playback starts
-                    5_000     // buffer required after a rebuffer
+                    15_000,   // min buffer
+                    45_000,   // max buffer
+                    1_200,    // fast playback start
+                    2_500     // quick rebuffer resume
                 )
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
@@ -1006,6 +1083,8 @@ class PlayerActivity : AppCompatActivity() {
                             // Stream is playing fine, clear any pending retry state
                             formatRetryIndex = -1
                             triedHeaderWorkaround = false
+                            attemptedHeaderSignatures.clear()
+                            hasRefreshedCurrentStream = false
                             hasRetriedPositionReset = false
                             // Now that the timeline is known, resolve real live status
                             // so VOD content keeps its seek bar and only true live
@@ -1221,6 +1300,9 @@ class PlayerActivity : AppCompatActivity() {
         val duration = p.duration
         val isVod = duration != C.TIME_UNSET && duration > 0 && !p.isCurrentMediaItemDynamic
         val remaining = if (isVod) duration - p.currentPosition else Long.MAX_VALUE
+        if (isVod && remaining in 1..NEXT_EPISODE_PREFETCH_THRESHOLD_MS && !isResolvingNextEpisode) {
+            prefetchNextEpisodeIfNeeded()
+        }
         val nearEnd = isVod && remaining in 1..NEXT_EPISODE_OVERLAY_THRESHOLD_MS
         val ended = p.playbackState == Player.STATE_ENDED
         // Strictly show only during the last 10 seconds (nearEnd) or when playback has ended.
@@ -1265,6 +1347,54 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearPrefetchedNextEpisode() {
+        prefetchedEpisodeIndex = -1
+        prefetchedEpisodeLink = null
+        prefetchedEpisodeStreams = null
+        isPrefetchingNextEpisode = false
+    }
+
+    private fun prefetchNextEpisodeIfNeeded() {
+        if (isPrefetchingNextEpisode || !hasNextEpisode()) return
+        val resolver = StreamResolverHolder.resolver ?: return
+        val nextIndex = currentEpisodeIndex + 1
+        val nextEpisode = episodeList.getOrNull(nextIndex) ?: return
+        if (prefetchedEpisodeIndex == nextIndex &&
+            prefetchedEpisodeLink == nextEpisode.link &&
+            !prefetchedEpisodeStreams.isNullOrEmpty()
+        ) {
+            return
+        }
+
+        isPrefetchingNextEpisode = true
+        resolver.resolve(
+            providerUrl ?: "",
+            scraperValue ?: "",
+            nextEpisode.link,
+            nextEpisode.type
+        ) { streams, _ ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                isPrefetchingNextEpisode = false
+                if (currentEpisodeIndex + 1 != nextIndex) return@runOnUiThread
+                val normalized = ArrayList(
+                    (streams ?: emptyList())
+                        .map(::normalizeStreamOption)
+                        .filterNot {
+                            it.url.contains("pixeldrain", ignoreCase = true) ||
+                                it.url.contains("pdrain", ignoreCase = true)
+                        }
+                )
+                if (normalized.isNotEmpty()) {
+                    prefetchedEpisodeIndex = nextIndex
+                    prefetchedEpisodeLink = nextEpisode.link
+                    prefetchedEpisodeStreams = normalized
+                    Log.d(TAG, "Prefetched ${normalized.size} stream(s) for ${nextEpisode.title}")
+                }
+            }
+        }
+    }
+
     private fun playNextEpisode() {
         if (isResolvingNextEpisode) return
         if (!hasNextEpisode()) {
@@ -1274,6 +1404,22 @@ class PlayerActivity : AppCompatActivity() {
         val resolver = StreamResolverHolder.resolver ?: return
         val nextIndex = currentEpisodeIndex + 1
         val nextEpisode = episodeList.getOrNull(nextIndex) ?: return
+
+        val cachedStreams = if (prefetchedEpisodeIndex == nextIndex && prefetchedEpisodeLink == nextEpisode.link) {
+            prefetchedEpisodeStreams?.takeIf { it.isNotEmpty() }
+        } else null
+        clearPrefetchedNextEpisode()
+
+        if (cachedStreams != null) {
+            hasAutoPlayedNextEpisode = true
+            nextEpisodeBtn.isEnabled = true
+            nextEpisodeOverlay.visibility = View.GONE
+            streamCandidates = ArrayList(cachedStreams)
+            currentStreamIndex = 0
+            val first = streamCandidates[0]
+            loadEpisodeInPlace(nextIndex, nextEpisode.title, first.url, first.headers)
+            return
+        }
 
         isResolvingNextEpisode = true
         hasAutoPlayedNextEpisode = true
@@ -1293,13 +1439,14 @@ class PlayerActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 isResolvingNextEpisode = false
                 nextEpisodeBtn.isEnabled = true
-                val first = streams?.firstOrNull()
+                val normalized = ArrayList((streams ?: emptyList()).map(::normalizeStreamOption))
+                val first = normalized.firstOrNull()
                 if (first == null || first.url.isBlank()) {
                     progressBar.visibility = View.GONE
                     Toast.makeText(this, error ?: "Couldn't load the next episode", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                streamCandidates = ArrayList(streams)
+                streamCandidates = normalized
                 currentStreamIndex = 0
                 loadEpisodeInPlace(nextIndex, nextEpisode.title, first.url, first.headers)
             }
@@ -1317,27 +1464,26 @@ class PlayerActivity : AppCompatActivity() {
         hasAutoPlayedNextEpisode = false
         currentEpisodeIndex = index
         channelName = title
-        channelStreamUrl = normalizeUrl(url)
+        val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(url, headers)
+        channelStreamUrl = cleanUrl
         playbackPosition = 0L
         hasRetriedPositionReset = false
         isPlayerReady = false
         formatRetryIndex = -1
         triedHeaderWorkaround = false
+        attemptedHeaderSignatures.clear()
+        hasRefreshedCurrentStream = false
+        isRefreshingCurrentStream = false
+        clearPrefetchedNextEpisode()
 
         intent.putExtra("channel_name", title)
-        intent.putExtra("channel_stream_url", url)
+        intent.putExtra("channel_stream_url", cleanUrl)
         intent.putExtra("episode_index", index)
         val baseMovieLink = intent.getStringExtra("movie_link")?.substringBefore('#')
         if (!baseMovieLink.isNullOrBlank()) {
             intent.putExtra("movie_link", "$baseMovieLink#${Uri.encode(title)}")
         }
-        if (headers != null && headers.isNotEmpty()) {
-            val bundle = Bundle()
-            for ((k, v) in headers) bundle.putString(k, v)
-            intent.putExtra("channel_headers", bundle)
-        } else {
-            intent.removeExtra("channel_headers")
-        }
+        writeIntentHeaders(intent, mergedHeaders)
 
         errorTextView.visibility = View.GONE
         playerView.visibility = View.VISIBLE
@@ -1529,7 +1675,7 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private enum class ProbeResult { HLS, DASH, TS, MP4, HTML, UNKNOWN }
+    private enum class ProbeResult { HLS, DASH, TS, MP4, HTML, FORBIDDEN, UNKNOWN }
 
     /**
      * Probes the stream URL on a background thread to determine its real content type,
@@ -1540,6 +1686,11 @@ class PlayerActivity : AppCompatActivity() {
     private fun probeAndPrepare(url: String, fallbackItem: MediaItem, startPosition: Long) {
         if (!url.startsWith("http://", ignoreCase = true) &&
             !url.startsWith("https://", ignoreCase = true)) {
+            prepareWithItem(fallbackItem, startPosition)
+            return
+        }
+        val mimeHint = fallbackItem.localConfiguration?.mimeType
+        if (mimeHint == "application/x-mpegURL" || mimeHint == "application/dash+xml") {
             prepareWithItem(fallbackItem, startPosition)
             return
         }
@@ -1555,6 +1706,12 @@ class PlayerActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 Log.d(TAG, "Content probe result: $result")
+                if (result == ProbeResult.FORBIDDEN) {
+                    Log.w(TAG, "Content probe hit HTTP 401/403. Running 403 recovery...")
+                    if (handle403Recovery()) return@runOnUiThread
+                    showError("Stream blocked by the server (403). Try another source.")
+                    return@runOnUiThread
+                }
                 if (result == ProbeResult.HTML) {
                     Log.w(TAG, "Content probe detected non-media / limit page. Trying next stream candidate...")
                     if (tryNextStreamCandidate()) return@runOnUiThread
@@ -1601,29 +1758,43 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun probeContent(url: String): ProbeResult {
-        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+        if (!com.samyak.player.net.HttpSecurityUtils.isAllowedHttpUrl(url)) {
             return ProbeResult.UNKNOWN
         }
         val reqBuilder = Request.Builder()
-            .url(url)
+            .url(url.trim())
             .header("Accept", "*/*")
             .header("Range", "bytes=0-8191")
-            .header("User-Agent", requestUserAgent ?: CHROME_USER_AGENT)
+            .header("User-Agent", com.samyak.player.net.HttpSecurityUtils.sanitizeUserAgent(requestUserAgent) ?: CHROME_USER_AGENT)
 
-        for ((k, v) in requestHeaders) {
+        for ((k, v) in com.samyak.player.net.HttpSecurityUtils.sanitizeHeaders(requestHeaders)) {
             try { reqBuilder.header(k, v) } catch (_: Exception) {}
         }
 
-        playerOkHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+        probeHttpClient.newCall(reqBuilder.build()).execute().use { response ->
             val status = response.code
             val contentType = (response.header("Content-Type") ?: "").lowercase()
+            val body = response.body
+            val contentLength = body?.contentLength() ?: -1L
             val buf = ByteArray(1024)
             val read = try {
-                response.body?.byteStream()?.use { readUpTo(it, buf) } ?: 0
+                body?.byteStream()?.use { stream ->
+                    val count = readUpTo(stream, buf)
+                    // Drain tiny bounded responses so OkHttp returns the warm socket to the pool.
+                    if (status == 206 || contentLength in 0..16_384L) {
+                        drainUpTo(stream, 8192)
+                    }
+                    count
+                } ?: 0
             } catch (e: Exception) { 0 }
             val head = if (read > 0) String(buf, 0, read, Charsets.ISO_8859_1) else ""
             val headTrim = head.trimStart()
             val headLower = headTrim.lowercase()
+
+            if (status == 401 || status == 403) {
+                Log.w(TAG, "Probe received HTTP $status (contentType=$contentType). Deferring to 403 recovery.")
+                return ProbeResult.FORBIDDEN
+            }
 
             when {
                 contentType.contains("mpegurl") || contentType.contains("vnd.apple.mpegurl") -> return ProbeResult.HLS
@@ -1675,6 +1846,17 @@ class PlayerActivity : AppCompatActivity() {
             total += r
         }
         return total
+    }
+
+    private fun drainUpTo(input: InputStream, maxBytes: Int) {
+        val scratch = ByteArray(1024)
+        var drained = 0
+        while (drained < maxBytes) {
+            val toRead = minOf(scratch.size, maxBytes - drained)
+            val r = input.read(scratch, 0, toRead)
+            if (r <= 0) break
+            drained += r
+        }
     }
 
     private fun detectAndCreateMediaItem(url: String): MediaItem {
@@ -1964,7 +2146,7 @@ class PlayerActivity : AppCompatActivity() {
             isRateLimit ||
             (httpCode in listOf(400, 404, 408, 410, 429, 500, 502, 503, 504, 509, 520, 521, 522, 523, 524))
 
-        if (isNetworkOrHostError || isHttpServerError) {
+        if (!forbiddenError && (isNetworkOrHostError || isHttpServerError)) {
             Log.w(TAG, "Stream failed with network/server error (${error.errorCodeName}: ${error.cause?.message}, HTTP $httpCode). Attempting next candidate...")
             if (tryNextStreamCandidate()) return
         }
@@ -1977,13 +2159,8 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
             forbiddenError -> {
-                if (!triedHeaderWorkaround) {
-                    Log.d(TAG, "403 Forbidden - retrying with Referer/Origin/browser headers")
-                    triedHeaderWorkaround = true
-                    retryWithEnhancedHeaders()
-                    return
-                }
-                if (tryNextStreamCandidate()) return
+                Log.d(TAG, "401/403 Forbidden - running multi-stage recovery")
+                if (handle403Recovery()) return
                 // Fall through to show the error below.
             }
             hlsParsingError -> {
@@ -2132,71 +2309,116 @@ class PlayerActivity : AppCompatActivity() {
         errorTextView.text = "Unable to play this stream. The source may be expired or unsupported. Try another quality or provider."
     }
 
+    private fun handle403Recovery(): Boolean {
+        if (retryWithEnhancedHeaders()) return true
+        if (tryNextStreamCandidate()) return true
+        if (tryRefreshCurrentStreamOn403()) return true
+        return false
+    }
+
     /** Falls back to the next stream mirror/quality for the current item. */
     private fun tryNextStreamCandidate(): Boolean {
         if (currentStreamIndex + 1 >= streamCandidates.size) return false
         currentStreamIndex++
-        triedHeaderWorkaround = false // give the new mirror its own header retry
+        triedHeaderWorkaround = false // give the new mirror its own header recovery sequence
+        attemptedHeaderSignatures.clear()
         val next = streamCandidates[currentStreamIndex]
         Log.d(TAG, "Falling back to stream ${currentStreamIndex + 1}/${streamCandidates.size}")
         Toast.makeText(this, "Trying another source...", Toast.LENGTH_SHORT).show()
-        applyStreamAndReload(next.url, next.headers)
+        applyStreamAndReload(next.url, next.headers, preserveRetryHistory = false)
         return true
     }
 
     /**
-     * Retries the current stream after a 403 by adding a Referer/Origin (derived from the
-     * stream host) and a browser User-Agent, which many CDNs require.
+     * Retries the current stream after a 401/403 using ordered header/UA/cookie strategies
+     * without repeating a header combination that has already failed.
      */
-    private fun retryWithEnhancedHeaders() {
+    private fun retryWithEnhancedHeaders(): Boolean {
         val url = channelStreamUrl
-        if (url.isNullOrBlank()) {
-            showError("Stream blocked by the server (403).")
-            return
+        if (url.isNullOrBlank()) return false
+
+        attemptedHeaderSignatures.add(Http403RetryPlanner.signatureOf(requestHeaders, requestUserAgent))
+        val attempt = Http403RetryPlanner.nextAttempt(
+            streamUrl = url,
+            pageUrl = intent?.getStringExtra("movie_link"),
+            currentHeaders = requestHeaders,
+            currentUserAgent = requestUserAgent,
+            attemptedSignatures = attemptedHeaderSignatures
+        ) ?: return false
+
+        attemptedHeaderSignatures.add(attempt.signature)
+        triedHeaderWorkaround = true
+        if (attempt.evictWafCookies) {
+            playerCookieJar.evictWafCookies(url)
         }
-        val enhanced = HashMap<String, String>()
-        intent.getBundleExtra("channel_headers")?.let { b ->
-            for (k in b.keySet()) b.getString(k)?.let { enhanced[k] = it }
-        }
-        try {
-            val uri = Uri.parse(url)
-            val scheme = uri.scheme ?: "https"
-            val host = uri.host
-            if (host != null) {
-                val origin = "$scheme://$host"
-                if (enhanced.keys.none { it.equals("Referer", ignoreCase = true) }) {
-                    enhanced["Referer"] = "$origin/"
+        val enhanced = HashMap<String, String>(attempt.headers.size + 1)
+        enhanced.putAll(attempt.headers)
+        enhanced["User-Agent"] = attempt.userAgent
+        applyStreamAndReload(url, enhanced, preserveRetryHistory = true)
+        return true
+    }
+
+    private fun tryRefreshCurrentStreamOn403(): Boolean {
+        if (hasRefreshedCurrentStream || isRefreshingCurrentStream) return false
+        val resolver = StreamResolverHolder.resolver ?: return false
+        val pUrl = providerUrl?.takeIf { it.isNotBlank() } ?: return false
+        val sVal = scraperValue?.takeIf { it.isNotBlank() } ?: return false
+        val currentEp = episodeList.getOrNull(currentEpisodeIndex) ?: return false
+
+        hasRefreshedCurrentStream = true
+        isRefreshingCurrentStream = true
+        progressBar.visibility = View.VISIBLE
+        errorTextView.visibility = View.GONE
+        Toast.makeText(this, "Refreshing expired stream link...", Toast.LENGTH_SHORT).show()
+
+        resolver.resolve(pUrl, sVal, currentEp.link, currentEp.type) { streams, _ ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                isRefreshingCurrentStream = false
+                val refreshed = ArrayList(
+                    (streams ?: emptyList())
+                        .map(::normalizeStreamOption)
+                        .filterNot {
+                            it.url.contains("pixeldrain", ignoreCase = true) ||
+                                it.url.contains("pdrain", ignoreCase = true)
+                        }
+                )
+                val first = refreshed.firstOrNull()
+                if (first == null || first.url.isBlank()) {
+                    progressBar.visibility = View.GONE
+                    showError("Stream blocked by the server (403). Try another source.")
+                    return@runOnUiThread
                 }
-                if (enhanced.keys.none { it.equals("Origin", ignoreCase = true) }) {
-                    enhanced["Origin"] = origin
-                }
+                streamCandidates = refreshed
+                currentStreamIndex = 0
+                triedHeaderWorkaround = false
+                attemptedHeaderSignatures.clear()
+                applyStreamAndReload(first.url, first.headers, preserveRetryHistory = false)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error building enhanced headers", e)
         }
-        if (enhanced.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-            enhanced["User-Agent"] = CHROME_USER_AGENT
-        }
-        applyStreamAndReload(url, enhanced)
+        return true
     }
 
     /** Swaps the player to a different stream URL (mirror/quality) without recreating it. */
-    private fun applyStreamAndReload(url: String, headers: Map<String, String>?) {
+    private fun applyStreamAndReload(
+        url: String,
+        headers: Map<String, String>?,
+        preserveRetryHistory: Boolean = false
+    ) {
         releasePlayer()
         isUserScrubbing = false
-        channelStreamUrl = normalizeUrl(url)
+        val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(url, headers)
+        channelStreamUrl = cleanUrl
         formatRetryIndex = -1
         playbackPosition = 0L
         hasRetriedPositionReset = false
         isPlayerReady = false
-        intent.putExtra("channel_stream_url", url)
-        if (headers != null && headers.isNotEmpty()) {
-            val bundle = Bundle()
-            for ((k, v) in headers) bundle.putString(k, v)
-            intent.putExtra("channel_headers", bundle)
-        } else {
-            intent.removeExtra("channel_headers")
+        if (!preserveRetryHistory) {
+            triedHeaderWorkaround = false
+            attemptedHeaderSignatures.clear()
         }
+        intent.putExtra("channel_stream_url", cleanUrl)
+        writeIntentHeaders(intent, mergedHeaders)
         errorTextView.visibility = View.GONE
         playerView.visibility = View.VISIBLE
         progressBar.visibility = View.VISIBLE
@@ -2751,6 +2973,7 @@ class PlayerActivity : AppCompatActivity() {
         try {
             stopProgressBarUpdates()
             releasePlayer()
+            playerCookieJar.clearSession()
             seekThumbnailProvider.release()
             hidePanelsHandler.removeCallbacksAndMessages(null)
             progressBarHandler?.removeCallbacksAndMessages(null)
