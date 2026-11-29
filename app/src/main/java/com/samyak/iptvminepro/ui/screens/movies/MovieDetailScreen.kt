@@ -59,6 +59,7 @@ import com.samyak.iptvminepro.ui.theme.ColorPrimary
 import com.samyak.iptvminepro.ui.theme.ColorPrimaryDark
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.utils.EpisodeBadgeMeta
+import com.samyak.iptvminepro.utils.EpisodeMetadata
 import com.samyak.iptvminepro.utils.EpisodeThumbnailResolver
 import com.samyak.iptvminepro.utils.TitleUtils
 import kotlinx.coroutines.launch
@@ -709,12 +710,12 @@ fun MovieDetailScreen(
                             } == true
                         }
 
-                    var episodeThumbnails by remember(cleanLink) {
-                        mutableStateOf<Map<Pair<Int, Int>, String>>(emptyMap())
+                    var episodeMetadata by remember(cleanLink) {
+                        mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
                     }
                     LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
                         if (isSeries) {
-                            episodeThumbnails = EpisodeThumbnailResolver.fetchEpisodeThumbnails(
+                            episodeMetadata = EpisodeThumbnailResolver.fetchEpisodeMetadata(
                                 imdbId = movieMeta.imdbId,
                                 seriesTitle = movieMeta.title
                             )
@@ -866,19 +867,20 @@ fun MovieDetailScreen(
                                                                     rawDuration = episodeLink.duration,
                                                                     fallbackQualitySource = firstDirect?.title ?: ""
                                                                 )
-                                                                val matchedEpisodeThumb = if (badgeMeta.seasonNumber != null && badgeMeta.episodeNumber != null) {
-                                                                    episodeThumbnails[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
+                                                                val matchedEpisodeMeta = if (badgeMeta.seasonNumber != null && badgeMeta.episodeNumber != null) {
+                                                                    episodeMetadata[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
                                                                 } else null
+                                                                val displayBadgeMeta = applyEpisodeMetadata(badgeMeta, matchedEpisodeMeta)
                                                                 val thumbUrl = resolveMediaImageUrl(
                                                                     episodeLink.image?.takeIf { it.isNotBlank() }
                                                                         ?: firstDirect?.image?.takeIf { it.isNotBlank() }
-                                                                        ?: matchedEpisodeThumb?.takeIf { it.isNotBlank() }
+                                                                        ?: matchedEpisodeMeta?.thumbnailUrl?.takeIf { it.isNotBlank() }
                                                                         ?: movieMeta.image,
                                                                     cleanLink
                                                                 )
 
                                                                 MobileEpisodeCard(
-                                                                    meta = badgeMeta,
+                                                                    meta = displayBadgeMeta,
                                                                     dateText = episodeLink.date,
                                                                     thumbnailUrl = thumbUrl,
                                                                     isBlackTheme = isBlackTheme,
@@ -983,19 +985,20 @@ fun MovieDetailScreen(
                                                                 rawEpisodeNumber = directLink.episodeNumber ?: vegaLink.episodeNumber,
                                                                 rawDuration = directLink.duration ?: vegaLink.duration
                                                             )
-                                                            val matchedEpisodeThumb = if (badgeMeta.seasonNumber != null && badgeMeta.episodeNumber != null) {
-                                                                episodeThumbnails[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
+                                                            val matchedEpisodeMeta = if (badgeMeta.seasonNumber != null && badgeMeta.episodeNumber != null) {
+                                                                episodeMetadata[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
                                                             } else null
+                                                            val displayBadgeMeta = applyEpisodeMetadata(badgeMeta, matchedEpisodeMeta)
                                                             val thumbUrl = resolveMediaImageUrl(
                                                                 directLink.image?.takeIf { it.isNotBlank() }
                                                                     ?: vegaLink.image?.takeIf { it.isNotBlank() }
-                                                                    ?: matchedEpisodeThumb?.takeIf { it.isNotBlank() }
+                                                                    ?: matchedEpisodeMeta?.thumbnailUrl?.takeIf { it.isNotBlank() }
                                                                     ?: movieMeta.image,
                                                                 cleanLink
                                                             )
 
                                                             MobileEpisodeCard(
-                                                                meta = badgeMeta,
+                                                                meta = displayBadgeMeta,
                                                                 dateText = directLink.date ?: vegaLink.date,
                                                                 thumbnailUrl = thumbUrl,
                                                                 isBlackTheme = isBlackTheme,
@@ -1278,6 +1281,15 @@ private val EmilEaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 private val EpisodeTealSoftBg = ColorPrimary.copy(alpha = 0.14f)
 private val EpisodeTealSoftBorder = ColorPrimary.copy(alpha = 0.34f)
 private val EpisodeTealText = Color(0xFF4FD1C5)
+
+private fun applyEpisodeMetadata(
+    badgeMeta: EpisodeBadgeMeta,
+    metadata: EpisodeMetadata?
+): EpisodeBadgeMeta {
+    val actualTitle = metadata?.title?.trim().orEmpty()
+    if (actualTitle.isBlank()) return badgeMeta
+    return badgeMeta.copy(displayTitle = actualTitle)
+}
 
 @Composable
 private fun MobileEpisodeCard(

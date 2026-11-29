@@ -122,4 +122,52 @@ class TitleUtilsAndStreamTest {
         assertTrue(urls.contains(sampleRepo))
         assertTrue(urls.contains("https://cdn.jsdelivr.net/gh/example-org/custom-providers@main"))
     }
+
+    @Test
+    fun testEpisodeMetadataExtractsActualTitlesAndThumbnails() {
+        val cinemetaJson = """
+            {
+              "meta": {
+                "videos": [
+                  {
+                    "name": "Final Call",
+                    "season": 1,
+                    "episode": 1,
+                    "thumbnail": "https://episodes.metahub.space/tt19854762/1/1/w780.jpg"
+                  },
+                  {
+                    "name": "3 Degrees",
+                    "season": 1,
+                    "number": 2,
+                    "thumbnail": "https://episodes.metahub.space/tt19854762/1/2/w780.jpg"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val cinemetaRoot = com.google.gson.JsonParser.parseString(cinemetaJson).asJsonObject
+        val parsedCinemeta = com.samyak.iptvminepro.utils.EpisodeThumbnailResolver.parseCinemetaEpisodes(cinemetaRoot)
+        assertEquals("Final Call", parsedCinemeta[1 to 1]?.title)
+        assertEquals("https://episodes.metahub.space/tt19854762/1/1/w780.jpg", parsedCinemeta[1 to 1]?.thumbnailUrl)
+        assertEquals("3 Degrees", parsedCinemeta[1 to 2]?.title)
+
+        val tvMazeJson = """
+            {
+              "_embedded": {
+                "episodes": [
+                  {
+                    "season": 1,
+                    "number": 3,
+                    "name": "Draw a Blank",
+                    "image": { "medium": "https://static.tvmaze.com/uploads/images/medium_landscape/123.jpg" }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val tvMazeRoot = com.google.gson.JsonParser.parseString(tvMazeJson).asJsonObject
+        val parsedTvMaze = com.samyak.iptvminepro.utils.EpisodeThumbnailResolver.parseTvMazeEpisodes(tvMazeRoot)
+        assertEquals("Draw a Blank", parsedTvMaze[1 to 3]?.title)
+        assertEquals("https://static.tvmaze.com/uploads/images/medium_landscape/123.jpg", parsedTvMaze[1 to 3]?.thumbnailUrl)
+    }
 }
