@@ -53,6 +53,7 @@ jobs:
               }
           }
           EOF
+          chmod +x gradlew
           ./gradlew :app:assembleRelease --init-script /tmp/abi-splits.init.gradle.kts --stacktrace
       - name: Rename APKs
         run: |
