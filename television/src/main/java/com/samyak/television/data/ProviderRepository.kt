@@ -2,6 +2,7 @@ package com.samyak.television.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.samyak.television.model.Provider
@@ -12,6 +13,7 @@ class ProviderRepository(context: Context) {
     private val gson = Gson()
 
     companion object {
+        private const val TAG = "ProviderRepository"
         private const val KEY_PROVIDERS = "saved_providers"
         private const val KEY_SELECTED_VEGA_PROVIDER_URL = "selected_vega_provider_url"
     }
@@ -27,8 +29,9 @@ class ProviderRepository(context: Context) {
         val json = prefs.getString(KEY_PROVIDERS, null) ?: return emptyList()
         val type = object : TypeToken<List<Provider>>() {}.type
         return try {
-            gson.fromJson(json, type)
+            gson.fromJson<List<Provider>>(json, type) ?: emptyList()
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize saved providers (${e.javaClass.simpleName})")
             emptyList()
         }
     }

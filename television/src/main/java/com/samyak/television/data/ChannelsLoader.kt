@@ -17,9 +17,19 @@ object ChannelsLoader {
         ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm",
         ".mpg", ".mpeg", ".3gp", ".ogv", ".rm", ".rmvb"
     )
-    private val BLOCKED_CONTENT_TYPES = setOf(
-        "video/", "audio/", "image/", "application/octet-stream"
+    private val PLAYLIST_CONTENT_TYPES = setOf(
+        "audio/x-mpegurl", "audio/mpegurl",
+        "application/x-mpegurl", "application/mpegurl",
+        "application/vnd.apple.mpegurl", "application/vnd.apple.mpegurl.audio",
+        "application/octet-stream"
     )
+
+    private fun isBlockedContentType(rawContentType: String?): Boolean {
+        val contentType = rawContentType?.lowercase()?.substringBefore(";")?.trim().orEmpty()
+        if (contentType in PLAYLIST_CONTENT_TYPES || contentType.contains("mpegurl")) return false
+        return contentType.startsWith("video/") || contentType.startsWith("audio/") ||
+            contentType.startsWith("image/")
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -53,14 +63,14 @@ object ChannelsLoader {
                     return emptyList()
                 }
 
-                // Validate Content-Type: reject video/audio/image responses
+                // Allow playlist MIME types before rejecting video/audio/image responses
                 val contentType = response.header("Content-Type")?.lowercase() ?: ""
-                if (BLOCKED_CONTENT_TYPES.any { contentType.startsWith(it) }) {
+                if (isBlockedContentType(contentType)) {
                     Log.w(TAG, "Rejected content type '$contentType' for URL: $url")
                     return emptyList()
                 }
 
-                // Validate Content-Length: reject responses larger than 10MB
+                // Validate Content-Length: reject responses larger than 100 MB
                 val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
                 if (contentLength > MAX_RESPONSE_SIZE) {
                     Log.w(TAG, "Rejected oversized response (${contentLength} bytes) for URL: $url")
@@ -137,10 +147,14 @@ object ChannelsLoader {
     }
 
     private fun extractChannelName(line: String): String? {
-        val commaIndex = line.lastIndexOf(",")
-        return if (commaIndex != -1 && commaIndex < line.length - 1) {
-            line.substring(commaIndex + 1).trim()
-        } else null
+        var inQuotes = false
+        for ((index, char) in line.withIndex()) {
+            if (char == '"') inQuotes = !inQuotes
+            if (char == ',' && !inQuotes) {
+                return line.substring(index + 1).trim().takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
     }
 
     private fun extractLogoUrl(line: String): String? {
