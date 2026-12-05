@@ -41,6 +41,19 @@
             android:textSize="16sp"
             android:textStyle="bold" />
 
+        <!-- Video Quality Button - Shows when multiple video qualities are available -->
+        <ImageButton
+            android:id="@+id/videoQualityBtn"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:background="?android:selectableItemBackground"
+            android:contentDescription="@string/video_quality"
+            android:focusable="true"
+            android:nextFocusDown="@+id/playPauseBtn"
+            android:src="@drawable/video_quality"
+            android:visibility="gone"
+            app:tint="@color/white" />
+
         <!-- Audio Track Button - Shows when multiple audio tracks available -->
         <ImageButton
             android:id="@+id/audioTrackBtn"

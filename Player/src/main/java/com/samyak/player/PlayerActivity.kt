@@ -141,6 +141,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var bottomController: LinearLayout
     private lateinit var audioTrackBtn: ImageButton
     private lateinit var subtitleBtn: ImageButton
+    private lateinit var videoQualityBtn: ImageButton
 
     private var channelName: String? = null
     private var channelStreamUrl: String? = null
@@ -535,6 +536,7 @@ class PlayerActivity : AppCompatActivity() {
         bottomController = playerView.findViewById(R.id.bottomController)
         audioTrackBtn = playerView.findViewById(R.id.audioTrackBtn)
         subtitleBtn = playerView.findViewById(R.id.subtitleBtn)
+        videoQualityBtn = playerView.findViewById(R.id.videoQualityBtn)
 
         // Enable the scrubber handle on the YouTube-style time bar (hidden by default)
         setupYouTubeTimeBar()
@@ -547,6 +549,9 @@ class PlayerActivity : AppCompatActivity() {
 
         // Setup subtitle button
         setupSubtitleButton()
+
+        // Setup video quality button
+        setupVideoQualityButton()
 
         // Hide unnecessary buttons on TV
         if (isTvMode) {
@@ -944,6 +949,207 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private data class VideoQualityOption(
+        val group: Tracks.Group,
+        val trackIndex: Int,
+        val height: Int,
+        val bitrate: Int,
+        val label: String
+    )
+
+    private fun setupVideoQualityButton() {
+        videoQualityBtn.setOnClickListener {
+            showVideoQualitySelector()
+        }
+    }
+
+    private fun updateVideoQualityButtonVisibility() {
+        val qualityCount = getAvailableVideoQualities().size
+        videoQualityBtn.visibility = if (qualityCount > 1) View.VISIBLE else View.GONE
+    }
+
+    private fun getAvailableVideoQualities(): List<VideoQualityOption> {
+        val rawTracks = mutableListOf<Triple<Tracks.Group, Int, androidx.media3.common.Format>>()
+        player?.currentTracks?.groups?.forEach { group ->
+            if (group.type == C.TRACK_TYPE_VIDEO) {
+                for (trackIndex in 0 until group.length) {
+                    if (group.isTrackSupported(trackIndex)) {
+                        rawTracks.add(Triple(group, trackIndex, group.getTrackFormat(trackIndex)))
+                    }
+                }
+            }
+        }
+        val heightCounts = rawTracks.groupingBy { it.third.height }.eachCount()
+        return rawTracks.mapIndexed { index, (group, trackIndex, format) ->
+            val height = format.height.coerceAtLeast(0)
+            val bitrate = format.bitrate.coerceAtLeast(0)
+            val hasDuplicateHeight = height > 0 && (heightCounts[height] ?: 0) > 1
+            val label = when {
+                height > 0 && hasDuplicateHeight && bitrate > 0 -> "${height}p (${formatBitrate(bitrate)})"
+                height > 0 -> "${height}p"
+                bitrate > 0 -> formatBitrate(bitrate)
+                else -> "Quality ${index + 1}"
+            }
+            VideoQualityOption(group, trackIndex, height, bitrate, label)
+        }.sortedWith(compareByDescending<VideoQualityOption> { it.height }.thenByDescending { it.bitrate })
+    }
+
+    private fun formatBitrate(bitrate: Int): String {
+        return if (bitrate >= 1_000_000) {
+            String.format(java.util.Locale.US, "%.1f Mbps", bitrate / 1_000_000.0)
+        } else {
+            "${bitrate / 1_000} kbps"
+        }
+    }
+
+    private fun getCurrentVideoQualityIndex(qualities: List<VideoQualityOption>): Int {
+        val overrides = trackSelector?.parameters?.overrides ?: return 0
+        val matchedIndex = qualities.indexOfFirst { option ->
+            overrides[option.group.mediaTrackGroup]?.trackIndices?.contains(option.trackIndex) == true
+        }
+        return if (matchedIndex >= 0) matchedIndex + 1 else 0
+    }
+
+    private fun showVideoQualitySelector() {
+        val qualities = getAvailableVideoQualities()
+        if (qualities.isEmpty()) {
+            Toast.makeText(this, "No video qualities available", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val currentIndex = getCurrentVideoQualityIndex(qualities)
+        val dialog = android.app.Dialog(this).apply {
+            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            setContentView(R.layout.dialog_quality_selector)
+            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            window?.setDimAmount(0.6f)
+        }
+
+        val metrics = resources.displayMetrics
+        val maxWidthPx = (420 * metrics.density).toInt()
+        val marginPx = (32 * metrics.density).toInt()
+        dialog.window?.setLayout(
+            minOf(maxWidthPx, metrics.widthPixels - marginPx),
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
+
+        dialog.findViewById<ImageButton>(R.id.qualityCloseBtn)?.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        val container = dialog.findViewById<LinearLayout>(R.id.qualityOptionsContainer) ?: return
+        val inflater = android.view.LayoutInflater.from(this)
+        var selectedRow: View? = null
+
+        fun addQualityRow(
+            optionIndex: Int,
+            title: String,
+            subtitle: String,
+            badgeText: String?,
+            iconRes: Int?
+        ) {
+            val row = inflater.inflate(R.layout.item_video_quality, container, false)
+            val iconView = row.findViewById<android.widget.ImageView>(R.id.qualityIcon)
+            val badgeView = row.findViewById<TextView>(R.id.qualityBadge)
+            val titleView = row.findViewById<TextView>(R.id.qualityTitle)
+            val subtitleView = row.findViewById<TextView>(R.id.qualitySubtitle)
+            val radioView = row.findViewById<android.widget.ImageView>(R.id.qualityRadio)
+
+            if (badgeText != null) {
+                badgeView.text = badgeText
+                badgeView.visibility = View.VISIBLE
+                iconView.visibility = View.GONE
+            } else if (iconRes != null) {
+                iconView.setImageResource(iconRes)
+                iconView.visibility = View.VISIBLE
+                badgeView.visibility = View.GONE
+            }
+
+            titleView.text = title
+            subtitleView.text = subtitle
+
+            val isSelected = optionIndex == currentIndex
+            row.isSelected = isSelected
+            radioView.setImageResource(
+                if (isSelected) R.drawable.ic_quality_radio_selected else R.drawable.ic_quality_radio_unselected
+            )
+            if (isSelected) selectedRow = row
+
+            row.setOnClickListener {
+                selectVideoQuality(optionIndex, qualities)
+                dialog.dismiss()
+            }
+            container.addView(row)
+        }
+
+        val activeAutoLabel = qualities.firstOrNull { it.group.isTrackSelected(it.trackIndex) }?.label
+        val autoSubtitle = if (activeAutoLabel != null) {
+            "Adjusts quality based on your internet speed • $activeAutoLabel"
+        } else {
+            "Adjusts quality based on your internet speed"
+        }
+        addQualityRow(
+            optionIndex = 0,
+            title = "Auto (Recommended)",
+            subtitle = autoSubtitle,
+            badgeText = null,
+            iconRes = R.drawable.ic_quality_auto
+        )
+
+        qualities.forEachIndexed { index, option ->
+            val badge = qualityBadgeFor(option.height)
+            val icon = if (badge == null) R.drawable.ic_quality_tv else null
+            addQualityRow(
+                optionIndex = index + 1,
+                title = option.label,
+                subtitle = qualitySubtitleFor(option.height, option.bitrate),
+                badgeText = badge,
+                iconRes = icon
+            )
+        }
+
+        dialog.show()
+        if (isTvMode) {
+            selectedRow?.requestFocus()
+        }
+    }
+
+    private fun qualityBadgeFor(height: Int): String? = when {
+        height >= 2160 -> "4K"
+        height >= 1080 -> "FHD"
+        height >= 720 -> "HD"
+        height >= 480 -> "SD"
+        else -> null
+    }
+
+    private fun qualitySubtitleFor(height: Int, bitrate: Int): String = when {
+        height >= 2160 -> "4K Ultra HD • Highest quality"
+        height >= 1080 -> "Full HD • Best quality (Higher data usage)"
+        height >= 720 -> "HD • Good balance of quality and data"
+        height >= 480 -> "Standard • Saves data"
+        height >= 360 -> "Lower quality • Uses less data"
+        height > 0 -> "Lowest quality • For slow connections"
+        bitrate > 0 -> "Bitrate • ${formatBitrate(bitrate)}"
+        else -> "Video stream"
+    }
+
+    private fun selectVideoQuality(which: Int, qualities: List<VideoQualityOption>) {
+        val selector = trackSelector ?: return
+        val builder = selector.buildUponParameters()
+        if (which == 0) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            selector.setParameters(builder)
+            Toast.makeText(this, getString(R.string.auto_quality_enabled), Toast.LENGTH_SHORT).show()
+        } else {
+            val selected = qualities.getOrNull(which - 1) ?: return
+            builder.setOverrideForType(
+                TrackSelectionOverride(selected.group.mediaTrackGroup, selected.trackIndex)
+            )
+            selector.setParameters(builder)
+            Toast.makeText(this, getString(R.string.quality_changed, selected.label), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun setupPlayer() {
         try {
             // Check data saving mode preference
@@ -1097,6 +1303,7 @@ class PlayerActivity : AppCompatActivity() {
                             updatePlayPauseButton(player?.isPlaying == true)
                             updateAudioTrackButtonVisibility()
                             updateSubtitleButtonVisibility()
+                            updateVideoQualityButtonVisibility()
                         }
                         Player.STATE_BUFFERING -> {
                             progressBar.visibility = View.VISIBLE
@@ -1132,6 +1339,7 @@ class PlayerActivity : AppCompatActivity() {
                 override fun onTracksChanged(tracks: Tracks) {
                     updateAudioTrackButtonVisibility()
                     updateSubtitleButtonVisibility()
+                    updateVideoQualityButtonVisibility()
                 }
 
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -2422,6 +2630,7 @@ class PlayerActivity : AppCompatActivity() {
         errorTextView.visibility = View.GONE
         playerView.visibility = View.VISIBLE
         progressBar.visibility = View.VISIBLE
+        if (::videoQualityBtn.isInitialized) videoQualityBtn.visibility = View.GONE
         setupPlayer()
     }
 
