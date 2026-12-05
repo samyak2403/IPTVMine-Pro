@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddProviderScreen(
-    onProviderAdded: () -> Unit,
+    onProviderAdded: (Provider) -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     editUrl: String? = null
 ) {
@@ -108,12 +108,15 @@ fun AddProviderScreen(
             )
             if (editUrl == null) {
                 repository.addProvider(provider)
+                if (resolvedType == ProviderType.VEGA) {
+                    repository.setSelectedVegaProviderUrl(provider.url)
+                }
                 Toast.makeText(context, msgProviderAdded, Toast.LENGTH_SHORT).show()
             } else {
                 repository.updateProviderWithUrl(editUrl, provider)
                 Toast.makeText(context, msgProviderUpdated, Toast.LENGTH_SHORT).show()
             }
-            onProviderAdded()
+            onProviderAdded(provider)
         } finally {
             isDetecting = false
         }

@@ -76,6 +76,8 @@
     <string name="tab_available">Available</string>
     <string name="btn_install">Install</string>
     <string name="btn_uninstall">Uninstall</string>
+    <string name="btn_skip">Skip</string>
+    <string name="btn_continue">Continue</string>
     <string name="section_about">About Us</string>
     <string name="setting_about_app">About App</string>
     <string name="setting_report_bug">Report a Bug</string>

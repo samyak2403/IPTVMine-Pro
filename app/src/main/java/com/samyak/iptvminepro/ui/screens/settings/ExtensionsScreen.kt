@@ -41,10 +41,19 @@ import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.provider.VegaProviderRunner
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExtensionsScreen(
     onNavigateBack: () -> Unit
+) {
+    ExtensionsScaffold(onNavigateBack = onNavigateBack)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ExtensionsScaffold(
+    onNavigateBack: () -> Unit,
+    topBarActions: @Composable RowScope.(installedCount: Int) -> Unit = {},
+    bottomBar: @Composable (installedCount: Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val providerRepository = remember { ProviderRepository(context) }
@@ -71,6 +80,7 @@ fun ExtensionsScreen(
     val installedExtensions = remember(allExtensions, installedExtensionsState) {
         allExtensions.filter { it.value in installedExtensionsState }
     }
+    val installedCount = installedExtensions.size
     val availableExtensions = remember(allExtensions) {
         allExtensions.filter { !it.disabled }
     }
@@ -139,6 +149,7 @@ fun ExtensionsScreen(
                             contentDescription = "Refresh Extensions"
                         )
                     }
+                    topBarActions(installedCount)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -147,7 +158,8 @@ fun ExtensionsScreen(
                     actionIconContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
-        }
+        },
+        bottomBar = { bottomBar(installedCount) }
     ) { paddingValues ->
         Column(
             modifier = Modifier

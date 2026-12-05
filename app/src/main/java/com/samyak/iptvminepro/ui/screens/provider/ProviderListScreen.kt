@@ -43,7 +43,7 @@ fun ProviderListScreen(
     val isLoading by viewModel.isLoading.observeAsState(false)
     if (editingProvider != null) {
         AddProviderScreen(
-            onProviderAdded = {
+            onProviderAdded = { _ ->
                 editingProvider = null
                 viewModel.fetchM3UFile(forceRefresh = true)
             },

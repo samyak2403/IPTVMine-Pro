@@ -110,6 +110,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.samyak.iptvminepro.ui.screens.settings.SettingsScreen
 import com.samyak.iptvminepro.ui.screens.provider.AddProviderScreen
 import com.samyak.iptvminepro.ui.screens.provider.ProviderListScreen
+import com.samyak.iptvminepro.ui.screens.provider.SetupExtensionsScreen
 import com.samyak.iptvminepro.ui.theme.IPTVMineProTheme
 import com.samyak.iptvminepro.ui.viewmodel.MoviesViewModel
 import com.samyak.iptvminepro.ui.viewmodel.HomeViewModel
@@ -199,6 +200,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object CategoryDetail : Screen("category_detail/{categoryName}", "Category Detail", { })
     object About : Screen("about", "About App", { })
     object Extensions : Screen("extensions", "Extensions", { })
+    object SetupExtensions : Screen("setup_extensions", "Extensions", { })
     object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Movie Detail", { })
     object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
     object MovieSearch : Screen("movie_search", "Movie Search", { })
@@ -241,6 +243,7 @@ fun MainApp() {
         currentRoute != Screen.Donate.route &&
         currentRoute != Screen.CategoryMovies.route &&
         currentRoute != Screen.Extensions.route &&
+        currentRoute != Screen.SetupExtensions.route &&
         currentRoute != Screen.MovieSearch.route &&
         currentRoute != Screen.Downloads.route &&
         currentRoute != Screen.BugReport.route &&
@@ -336,11 +339,11 @@ fun MainApp() {
     val moviesViewModel: MoviesViewModel = viewModel()
     val homeViewModel: HomeViewModel = viewModel()
     val movieSearchViewModel: MovieSearchViewModel = viewModel()
-    val startDestination = remember {
-        StartupTabPreferenceManager.resolveMobileStartRoute(
+    fun resolveStartRoute(providersList: List<com.samyak.iptvminepro.model.Provider> = repository.getProviders()): String {
+        return StartupTabPreferenceManager.resolveMobileStartRoute(
             startupTab = StartupTabPreferenceManager.getStartupTab(context),
-            hasAnyProvider = initialProviders.isNotEmpty(),
-            hasActiveIptvProvider = initialProviders.any { it.isActive && it.safeType == ProviderType.IPTV },
+            hasAnyProvider = providersList.isNotEmpty(),
+            hasActiveIptvProvider = providersList.any { it.isActive && it.safeType == ProviderType.IPTV },
             homeRoute = Screen.Home.route,
             televisionRoute = Screen.Television.route,
             moviesRoute = Screen.Movies.route,
@@ -348,6 +351,7 @@ fun MainApp() {
             addProviderRoute = Screen.AddProvider.route
         )
     }
+    val startDestination = remember { resolveStartRoute(initialProviders) }
 
     val isConnected by remember(context) {
         com.samyak.iptvminepro.utils.NetworkUtils.observeConnectivity(context)
@@ -544,6 +548,7 @@ fun MainApp() {
                 currentRoute != Screen.MovieDetail.route &&
                 currentRoute != Screen.CategoryMovies.route &&
                 currentRoute != Screen.Extensions.route &&
+                currentRoute != Screen.SetupExtensions.route &&
                 currentRoute != Screen.MovieSearch.route &&
                 currentRoute != Screen.VideoList.route
             ) {
@@ -739,6 +744,7 @@ fun MainApp() {
         val isFullScreenRoute = currentRoute == Screen.MovieDetail.route ||
             currentRoute == Screen.CategoryMovies.route ||
             currentRoute == Screen.Extensions.route ||
+            currentRoute == Screen.SetupExtensions.route ||
             currentRoute == Screen.MovieSearch.route ||
             currentRoute == Screen.VideoList.route
 
@@ -939,8 +945,30 @@ fun MainApp() {
                     }
                 )
             }
-            composable(Screen.Extensions.route) { 
-                ExtensionsScreen(onNavigateBack = { navController.popBackStack() }) 
+            composable(Screen.Extensions.route) {
+                ExtensionsScreen(onNavigateBack = { navController.popBackStack() })
+            }
+            composable(Screen.SetupExtensions.route) {
+                val navigateToStart: () -> Unit = {
+                    navController.navigate(resolveStartRoute()) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+                BackHandler(enabled = navController.previousBackStackEntry == null) {
+                    navigateToStart()
+                }
+                SetupExtensionsScreen(
+                    onNavigateBack = {
+                        if (navController.previousBackStackEntry != null) {
+                            navController.popBackStack()
+                        } else {
+                            navigateToStart()
+                        }
+                    },
+                    onContinue = navigateToStart,
+                    onSkip = navigateToStart
+                )
             }
             composable(Screen.Player.route) { PlayerScreen() }
             composable(Screen.ProviderList.route) {
@@ -959,21 +987,14 @@ fun MainApp() {
             }
             composable(Screen.AddProvider.route) {
                 AddProviderScreen(
-                    onProviderAdded = {
+                    onProviderAdded = { provider ->
                         channelsViewModel.fetchM3UFile(forceRefresh = true)
-                        if (navController.previousBackStackEntry == null) {
-                            val updatedProviders = repository.getProviders()
-                            val nextRoute = StartupTabPreferenceManager.resolveMobileStartRoute(
-                                startupTab = StartupTabPreferenceManager.getStartupTab(context),
-                                hasAnyProvider = updatedProviders.isNotEmpty(),
-                                hasActiveIptvProvider = updatedProviders.any { it.isActive && it.safeType == ProviderType.IPTV },
-                                homeRoute = Screen.Home.route,
-                                televisionRoute = Screen.Television.route,
-                                moviesRoute = Screen.Movies.route,
-                                categoryRoute = Screen.Category.route,
-                                addProviderRoute = Screen.AddProvider.route
-                            )
-                            navController.navigate(nextRoute) {
+                        if (provider.safeType == ProviderType.VEGA) {
+                            navController.navigate(Screen.SetupExtensions.route) {
+                                popUpTo(Screen.AddProvider.route) { inclusive = true }
+                            }
+                        } else if (navController.previousBackStackEntry == null) {
+                            navController.navigate(resolveStartRoute()) {
                                 popUpTo(Screen.AddProvider.route) { inclusive = true }
                             }
                         } else {
