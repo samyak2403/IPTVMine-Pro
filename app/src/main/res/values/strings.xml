@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">IPTVMine Pro</string>
+    <string name="app_name" translatable="false">IPTVMine Pro</string>
     <!-- About Screen -->
     <string name="about_app_logo_desc">App Logo</string>
     <string name="about_version">Version %1$s (%2$d)</string>
@@ -13,9 +13,9 @@
     <string name="label_provider_title">Provider Title</string>
     <string name="placeholder_provider_title">e.g. My IPTV List</string>
     <string name="label_playlist_url">Playlist URL (.m3u, .m3u8, .json)</string>
-    <string name="placeholder_url">http://...</string>
+    <string name="placeholder_url" translatable="false">http://...</string>
     <string name="label_user_agent">User Agent (Optional)</string>
-    <string name="placeholder_user_agent">IPTVmine/1.0</string>
+    <string name="placeholder_user_agent" translatable="false">IPTVmine/1.0</string>
     <string name="msg_required_fields">Title and URL are required</string>
     <string name="msg_provider_added">Provider added successfully!</string>
     <string name="msg_provider_updated">Provider updated successfully!</string>
@@ -126,7 +126,7 @@
     <string name="setting_donate">Support the Developer</string>
     <string name="donate_header_title">Support Development</string>
     <string name="donate_header_desc">IPTV Mine Pro is built and maintained with love. If you enjoy the app, consider supporting its development. Every contribution helps keep the project alive.</string>
-    <string name="donate_bmc_title">Buy Me a Coffee</string>
+    <string name="donate_bmc_title" translatable="false">Buy Me a Coffee</string>
     <string name="donate_bmc_desc">Show your support with a one-time contribution through Buy Me a Coffee.</string>
     <string name="btn_open_bmc">Buy me a coffee</string>
     <string name="donate_upi_title">UPI (India)</string>
