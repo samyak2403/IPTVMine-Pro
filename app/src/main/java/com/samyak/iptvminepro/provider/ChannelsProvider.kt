@@ -81,7 +81,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         // Exponential backoff: BASE * 2^(n-1), capped at MAX_BACKOFF_MS
         val delay = (BASE_BACKOFF_MS shl minOf(newCount - 1, 6)).coerceAtMost(MAX_BACKOFF_MS)
         sourceFailureStates[url] = FailureState(newCount, System.currentTimeMillis() + delay)
-        Log.w(TAG, "Source failed ($newCount consecutive) — backing off ${delay / 1000}s: $url")
+        Log.w(TAG, "Source failed ($newCount consecutive) — backing off ${delay / 1000}s")
     }
 
     /**
@@ -264,7 +264,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             for ((index, sourceUrl) in sourceUrlsSnapshot.withIndex()) {
                 var connection: HttpURLConnection? = null
                 try {
-                    Log.d(TAG, "Fetching source ${index + 1}/$totalSources: $sourceUrl")
+                    Log.d(TAG, "Fetching source ${index + 1}/$totalSources")
 
                     // Skip sources currently in failure backoff to avoid repeated connection
                     // attempts and wasted data. Preserve their last known channel count.
@@ -274,7 +274,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         val waitSec = backoffRemainingSeconds(sourceUrl, nowMs)
                         errorMessages.append("Source ${index + 1}: Temporarily skipped (failed ${failures}×, retry in ${waitSec}s).\n")
                         channelCounts[sourceUrl] = repository.getProviders().find { it.url == sourceUrl }?.channelCount ?: 0
-                        Log.d(TAG, "Skipping source ${index + 1} due to backoff (${waitSec}s left): $sourceUrl")
+                        Log.d(TAG, "Skipping source ${index + 1} due to backoff (${waitSec}s left)")
                         continue
                     }
 
@@ -300,12 +300,12 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         continue
                     }
 
-                    // BUG-021 fix: validate URL scheme to prevent local file read (SSRF)
+                    // Restrict source URLs to HTTP(S) schemes.
                     val scheme = URL(sourceUrl).protocol
                     if (scheme != "http" && scheme != "https") {
                         errorMessages.append("Source ${index + 1}: Rejected — unsupported URL scheme '$scheme'. Only http/https allowed.\n")
                         channelCounts[sourceUrl] = 0
-                        Log.w(TAG, "Rejected non-http URL scheme '$scheme' for source ${index + 1}: $sourceUrl")
+                        Log.w(TAG, "Rejected non-http URL scheme '$scheme' for source ${index + 1}")
                         continue
                     }
 
@@ -330,7 +330,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                             continue
                         }
 
-                        // Validate Content-Length: reject responses larger than 10MB
+                        // Validate Content-Length: reject responses larger than 100 MB
                         val contentLength = connection.contentLengthLong
                         if (contentLength > MAX_RESPONSE_SIZE) {
                             errorMessages.append("Source ${index + 1}: Rejected — response too large (${contentLength / 1024 / 1024}MB). Max allowed: ${MAX_RESPONSE_SIZE / 1024 / 1024}MB.\n")
@@ -380,22 +380,22 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     errorMessages.append("Source ${index + 1}: No internet connection or DNS error\n")
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "Network error for source ${index + 1}", e)
+                    Log.e(TAG, "Network error for source ${index + 1} (${e.javaClass.simpleName})")
                 } catch (e: java.net.SocketTimeoutException) {
                     errorMessages.append("Source ${index + 1}: Connection timeout\n")
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "Timeout for source ${index + 1}", e)
+                    Log.e(TAG, "Timeout for source ${index + 1} (${e.javaClass.simpleName})")
                 } catch (e: java.io.IOException) {
                     errorMessages.append("Source ${index + 1}: Network I/O error - ${e.message}\n")
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "I/O error for source ${index + 1}", e)
+                    Log.e(TAG, "I/O error for source ${index + 1} (${e.javaClass.simpleName})")
                 } catch (e: Exception) {
                     errorMessages.append("Source ${index + 1}: ${e.localizedMessage ?: e.message ?: "Unknown error"}\n")
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "Error fetching source ${index + 1}", e)
+                    Log.e(TAG, "Error fetching source ${index + 1} (${e.javaClass.simpleName})")
                 } finally {
                     connection?.disconnect()
                 }
@@ -485,7 +485,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         return@launch
                     }
 
-                    // Validate Content-Length: reject responses larger than 10MB
+                    // Validate Content-Length: reject responses larger than 100 MB
                     val contentLength = connection.contentLengthLong
                     if (contentLength > MAX_RESPONSE_SIZE) {
                         withContext(Dispatchers.Main) {
@@ -628,19 +628,19 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                                         category = category ?: "Uncategorized"
                                     )
                                 )
-                                Log.d(TAG, "Added channel: $name with URL: ${streamUrl.take(50)}")
+                                Log.d(TAG, "Added channel: $name")
                             } else {
                                 Log.d(TAG, "Blocked content: $name (Category: $category)")
                             }
                         }
-                        
-                        name = null
-                        logoUrl = DEFAULT_LOGO_URL
-                        category = null
                     } else if (baseUrl.startsWith("http", ignoreCase = true)) {
                         invalidUrlCount++
-                        Log.d(TAG, "Invalid stream URL rejected: ${line.take(50)}")
+                        Log.d(TAG, "Invalid stream URL rejected")
                     }
+                    // Consume metadata even when the entry URL is rejected.
+                    name = null
+                    logoUrl = DEFAULT_LOGO_URL
+                    category = null
                     pendingHeaders.clear()
                 }
             }
@@ -750,7 +750,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 Log.d(TAG, "Generic JSON parse produced ${channelsList.size} channels")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error parsing JSON content", e)
+            Log.e(TAG, "Error parsing JSON content (${e.javaClass.simpleName})")
         }
         return channelsList
     }
@@ -877,7 +877,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                             startTime = startTime
                         )
                     )
-                    Log.d(TAG, "Added event channel: $name with URL: ${streamUrl.take(50)}")
+                    Log.d(TAG, "Added event channel: $name")
                 } else {
                     Log.d(TAG, "Blocked event content: $name (Category: $category)")
                 }
@@ -886,15 +886,19 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     }
 
     private fun extractChannelName(line: String): String? {
-        val commaIndex = line.lastIndexOf(",")
-        return if (commaIndex != -1 && commaIndex < line.length - 1) {
-            line.substring(commaIndex + 1).trim()
-        } else null
+        var inQuotes = false
+        for ((index, char) in line.withIndex()) {
+            if (char == '"') inQuotes = !inQuotes
+            if (char == ',' && !inQuotes) {
+                return line.substring(index + 1).trim().takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
     }
 
     private fun extractLogoUrl(line: String): String? {
-        val parts = line.split("\"")
-        return parts.firstOrNull { isValidUrl(it) }
+        return Regex("""(?:^|\s)tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
+            .find(line)?.groupValues?.get(1)?.trim()
     }
 
     private fun extractCategory(line: String): String? {
@@ -932,18 +936,13 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     }
 
     private fun isValidStreamUrl(url: String): Boolean {
-        if (!isValidUrl(url)) return false
-
-        return url.contains(".m3u8") || url.contains(".mp4") || url.contains(".avi") || 
-               url.contains(".mkv") || url.contains(".ts") || url.contains(".mpd") ||
-               url.contains("stream") || url.contains("live") ||
-               (url.startsWith("http") && url.split(":").size >= 3)
+        return com.samyak.player.net.HttpSecurityUtils.isAllowedHttpUrl(url)
     }
 
     /**
      * Check if a URL points directly to a video file (not a playlist).
-     * These should be rejected as provider URLs since downloading them
-     * into memory causes OOM crashes and high data consumption.
+     * These become a single channel so the media is played directly,
+     * rather than downloaded into memory as a playlist.
      */
     private fun isDirectVideoUrl(url: String): Boolean {
         val lowerUrl = url.lowercase().split("?").first().split("#").first()
