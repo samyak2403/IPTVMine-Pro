@@ -822,6 +822,7 @@ fun ManageProvidersScreen(
     var title by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var providerType by remember { mutableStateOf(ProviderType.IPTV) }
+    val context = LocalContext.current
 
     Row(modifier = Modifier.fillMaxSize()) {
         // Left Column: List of existing providers
@@ -919,7 +920,6 @@ fun ManageProvidersScreen(
         }
 
         // Right Column: Add playlist form & TV settings
-        val context = LocalContext.current
         val focusManager = LocalFocusManager.current
         val startupTab by StartupTabPreferenceManager.observeStartupTab(context)
         Column(
