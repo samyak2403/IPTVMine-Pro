@@ -910,7 +910,7 @@ fun ManageProvidersScreen(
                                     Modifier
                                 }
                             ) {
-                                Text(text = context.getString(R.string.tv_delete))
+                                Text(text = androidx.compose.ui.res.stringResource(R.string.tv_delete))
                             }
                         }
                     }

@@ -5,7 +5,9 @@ import java.util.Locale
 data class EpisodeBadgeMeta(
     val displayTitle: String,
     val qualityBadge: String,
-    val bottomRightTag: String?
+    val bottomRightTag: String?,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null
 )
 
 object TitleUtils {
@@ -120,7 +122,9 @@ object TitleUtils {
         return EpisodeBadgeMeta(
             displayTitle = displayTitle,
             qualityBadge = qualityBadge,
-            bottomRightTag = bottomRightTag
+            bottomRightTag = bottomRightTag,
+            seasonNumber = seasonNum,
+            episodeNumber = episodeNum
         )
     }
 
