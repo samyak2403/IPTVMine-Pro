@@ -96,6 +96,7 @@ import com.samyak.iptvminepro.ui.screens.settings.ExtensionsScreen
 import com.samyak.iptvminepro.ui.screens.settings.SupportScreen
 import com.samyak.iptvminepro.ui.screens.settings.DonateScreen
 import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieSearchScreen
@@ -211,6 +212,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object Support : Screen("support", "Support", { })
     object Donate : Screen("donate", "Donate", { })
     object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
+    object DetailBackgroundSettings : Screen("detail_background_settings", "Detail Background", { })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -250,7 +252,8 @@ fun MainApp() {
         currentRoute != Screen.WatchHistory.route &&
         currentRoute != Screen.Legal.route &&
         currentRoute != Screen.VideoList.route &&
-        currentRoute != Screen.DnsSettings.route
+        currentRoute != Screen.DnsSettings.route &&
+        currentRoute != Screen.DetailBackgroundSettings.route
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != Screen.Television.route) {
@@ -591,6 +594,7 @@ fun MainApp() {
                                 Screen.Support.route -> "Support"
                                 Screen.Donate.route -> "Donate"
                                 Screen.DnsSettings.route -> "DNS over HTTPS"
+                                Screen.DetailBackgroundSettings.route -> "Detail Background"
                                 Screen.CategoryDetail.route -> categoryName ?: "Category"
                                 Screen.Downloads.route -> "Downloads"
                                 Screen.BugReport.route -> "Report Bug"
@@ -643,7 +647,8 @@ fun MainApp() {
                             currentRoute == Screen.BugReport.route ||
                             currentRoute == Screen.WatchHistory.route ||
                             currentRoute == Screen.Legal.route ||
-                            currentRoute == Screen.DnsSettings.route
+                            currentRoute == Screen.DnsSettings.route ||
+                            currentRoute == Screen.DetailBackgroundSettings.route
                         ) {
                             FilledIconButton(
                                 onClick = { navController.popBackStack() },
@@ -719,7 +724,8 @@ fun MainApp() {
                             currentRoute != Screen.BugReport.route &&
                             currentRoute != Screen.WatchHistory.route &&
                             currentRoute != Screen.Legal.route &&
-                            currentRoute != Screen.DnsSettings.route
+                            currentRoute != Screen.DnsSettings.route &&
+                            currentRoute != Screen.DetailBackgroundSettings.route
                         ) {
                             IconButton(onClick = { 
                                 navController.navigate(Screen.MovieSearch.route)
@@ -847,13 +853,17 @@ fun MainApp() {
                     onNavigateToLegal = { docType -> navController.navigate("legal?docType=$docType") },
                     onNavigateToSupport = { navController.navigate(Screen.Support.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
-                    onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) }
+                    onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) },
+                    onNavigateToDetailBackgroundSettings = { navController.navigate(Screen.DetailBackgroundSettings.route) }
                 ) 
             }
             composable(Screen.DnsSettings.route) {
                 DnsSettingsScreen(
                     onBack = { navController.popBackStack() }
                 )
+            }
+            composable(Screen.DetailBackgroundSettings.route) {
+                DetailBackgroundSettingsScreen()
             }
             composable(Screen.Support.route) {
                 SupportScreen(

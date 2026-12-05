@@ -144,5 +144,8 @@
     <string name="desc_tv_ui_mode">Switch between Mobile touch UI and Android TV D-pad UI</string>
     <string name="setting_startup_tab">Startup Tab</string>
     <string name="desc_startup_tab">Choose which tab opens when the app launches</string>
+    <string name="section_detail_screen">Details &amp; Trailer</string>
+    <string name="setting_detail_background">Detail Screen Background</string>
+    <string name="desc_detail_background">Choose Official Trailer or Image backdrop</string>
     <string name="title_select_startup_tab">Select Startup Tab</string>
 </resources>

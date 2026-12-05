@@ -1,6 +1,7 @@
 package com.samyak.iptvminepro.ui.screens.movies
 
 import android.app.Activity
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,7 +41,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,14 +74,19 @@ import com.samyak.iptvminepro.provider.VegaStreamFallbackEngine
 import com.samyak.player.PlayerActivity
 import com.samyak.player.EpisodeItem
 import com.samyak.player.StreamOption
+import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode
+import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundPreferenceManager
 import com.samyak.iptvminepro.ui.theme.ColorPrimary
 import com.samyak.iptvminepro.ui.theme.ColorPrimaryDark
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.utils.EpisodeBadgeMeta
 import com.samyak.iptvminepro.utils.EpisodeMetadata
 import com.samyak.iptvminepro.utils.EpisodeThumbnailResolver
+import com.samyak.iptvminepro.utils.ResolvedTrailer
 import com.samyak.iptvminepro.utils.TitleUtils
+import com.samyak.iptvminepro.utils.TrailerResolver
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -541,65 +565,46 @@ fun MovieDetailScreen(
                 extractImageReferer(resolvedImageUrl)
             }
 
+            val backgroundMode by DetailBackgroundPreferenceManager.observeMode(context)
+            var resolvedTrailer by remember(cleanLink) { mutableStateOf<ResolvedTrailer?>(null) }
+            var isTrailerMuted by remember(cleanLink) { mutableStateOf(true) }
+            var trailerPlaybackFailed by remember(cleanLink) { mutableStateOf(false) }
+
+            LaunchedEffect(movieMeta.imdbId, movieMeta.title, movieMeta.type, backgroundMode) {
+                if (backgroundMode == DetailBackgroundMode.TRAILER) {
+                    trailerPlaybackFailed = false
+                    if (resolvedTrailer == null) {
+                        resolvedTrailer = TrailerResolver.resolveTrailer(
+                            imdbId = movieMeta.imdbId,
+                            title = movieMeta.title,
+                            mediaType = movieMeta.type
+                        )
+                    }
+                }
+            }
+
+            val heroVisibleThresholdPx = with(LocalDensity.current) { 360.dp.toPx() }
+            val isHeroVisible by remember {
+                derivedStateOf { scrollState.value < heroVisibleThresholdPx }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
             ) {
-                // Top Backdrop – full cinematic hero image behind status bar
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(420.dp)   // Tall hero backdrop for cinematic look
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(resolvedImageUrl)
-                            .apply {
-                                addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-                                if (refererHeader != null) {
-                                    addHeader("Referer", refererHeader)
-                                }
-                            }
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    
-                    // Subtle gradient – mostly transparent at top, dark at bottom to blend into content
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Black.copy(alpha = 0.05f),   // Nearly invisible at very top
-                                        0.35f to Color.Black.copy(alpha = 0.10f),  // Light scrim in middle
-                                        0.72f to Color(0xFF0F0E13).copy(alpha = 0.55f),
-                                        1.0f to Color(0xFF0F0E13)                  // Fully opaque at bottom
-                                    )
-                                )
-                            )
-                    )
-
-                    // Back navigation button – statusBarsPadding keeps it below the clock/icons
-                    IconButton(
-                        onClick = { navController.popBackStack() },
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .statusBarsPadding()
-                            .padding(top = 4.dp, start = 12.dp)
-                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-                }
+                HeroBackdropWithTrailer(
+                    resolvedImageUrl = resolvedImageUrl,
+                    refererHeader = refererHeader,
+                    resolvedTrailer = resolvedTrailer,
+                    backgroundMode = backgroundMode,
+                    isMuted = isTrailerMuted,
+                    isHeroVisible = isHeroVisible,
+                    trailerPlaybackFailed = trailerPlaybackFailed,
+                    onToggleMute = { isTrailerMuted = !isTrailerMuted },
+                    onTrailerFailed = { trailerPlaybackFailed = true },
+                    onBackClick = { navController.popBackStack() }
+                )
 
 
                 // Info Section - overlaps upward into the hero backdrop
@@ -1773,4 +1778,234 @@ private fun buildEpisodePlaylist(
         }
     }
     return list
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun HeroBackdropWithTrailer(
+    resolvedImageUrl: String,
+    refererHeader: String?,
+    resolvedTrailer: ResolvedTrailer?,
+    backgroundMode: DetailBackgroundMode,
+    isMuted: Boolean,
+    isHeroVisible: Boolean,
+    trailerPlaybackFailed: Boolean,
+    onToggleMute: () -> Unit,
+    onTrailerFailed: () -> Unit,
+    onBackClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var isFirstFrameRendered by remember(resolvedTrailer) { mutableStateOf(false) }
+
+    val trailerHttpClient = remember {
+        OkHttpClient.Builder()
+            .followRedirects(true)
+            .build()
+    }
+
+    val exoPlayer = remember(resolvedTrailer, trailerPlaybackFailed) {
+        if (resolvedTrailer == null || trailerPlaybackFailed) {
+            null
+        } else {
+            val dataSourceFactory = OkHttpDataSource.Factory(trailerHttpClient)
+                .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+            val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(mediaSourceFactory)
+                .build()
+                .apply {
+                    repeatMode = Player.REPEAT_MODE_ONE
+                    videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                    volume = if (isMuted) 0f else 1f
+                    when (resolvedTrailer) {
+                        is ResolvedTrailer.Single -> {
+                            setMediaItem(MediaItem.fromUri(resolvedTrailer.url))
+                        }
+                        is ResolvedTrailer.Merged -> {
+                            val videoSource = mediaSourceFactory.createMediaSource(
+                                MediaItem.fromUri(resolvedTrailer.videoUrl)
+                            )
+                            val audioSource = mediaSourceFactory.createMediaSource(
+                                MediaItem.fromUri(resolvedTrailer.audioUrl)
+                            )
+                            setMediaSource(MergingMediaSource(videoSource, audioSource))
+                        }
+                    }
+                    prepare()
+                }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        if (exoPlayer == null) return@DisposableEffect onDispose {}
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                isFirstFrameRendered = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.w("MovieDetailScreen", "Trailer playback failed, falling back to image", error)
+                onTrailerFailed()
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    val shouldPlay = backgroundMode == DetailBackgroundMode.TRAILER &&
+        isResumed &&
+        isHeroVisible &&
+        !trailerPlaybackFailed
+
+    LaunchedEffect(exoPlayer, shouldPlay) {
+        exoPlayer?.let { player ->
+            player.playWhenReady = shouldPlay
+            if (shouldPlay) player.play() else player.pause()
+        }
+    }
+
+    LaunchedEffect(exoPlayer, isMuted) {
+        exoPlayer?.volume = if (isMuted) 0f else 1f
+    }
+
+    val showTrailerVideo = exoPlayer != null &&
+        backgroundMode == DetailBackgroundMode.TRAILER &&
+        !trailerPlaybackFailed
+
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (showTrailerVideo && isFirstFrameRendered) 1f else 0f,
+        animationSpec = tween(durationMillis = 350),
+        label = "trailerFade"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(420.dp)
+    ) {
+        // Static backdrop image: instant load, Image mode, and seamless fallback
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(resolvedImageUrl)
+                .apply {
+                    addHeader(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                    )
+                    if (refererHeader != null) {
+                        addHeader("Referer", refererHeader)
+                    }
+                }
+                .crossfade(true)
+                .build(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (showTrailerVideo && exoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        keepScreenOn = false
+                        player = exoPlayer
+                    }
+                },
+                update = { view ->
+                    if (view.player !== exoPlayer) {
+                        view.player = exoPlayer
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = videoAlpha }
+            )
+        }
+
+        // Subtle gradient – mostly transparent at top, dark at bottom to blend into content
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Black.copy(alpha = 0.05f),
+                            0.35f to Color.Black.copy(alpha = 0.10f),
+                            0.72f to Color(0xFF0F0E13).copy(alpha = 0.55f),
+                            1.0f to Color(0xFF0F0E13)
+                        )
+                    )
+                )
+        )
+
+        // Back navigation button
+        IconButton(
+            onClick = onBackClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(top = 4.dp, start = 12.dp)
+                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = Color.White
+            )
+        }
+
+        // Top-right speaker toggle (shown only when trailer is active)
+        if (backgroundMode == DetailBackgroundMode.TRAILER && resolvedTrailer != null && !trailerPlaybackFailed) {
+            IconButton(
+                onClick = onToggleMute,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 4.dp, end = 12.dp)
+                    .size(40.dp)
+                    .background(Color.Black.copy(alpha = 0.50f), CircleShape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = if (isMuted) {
+                        Icons.AutoMirrored.Filled.VolumeOff
+                    } else {
+                        Icons.AutoMirrored.Filled.VolumeUp
+                    },
+                    contentDescription = if (isMuted) "Unmute Trailer" else "Mute Trailer",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
 }

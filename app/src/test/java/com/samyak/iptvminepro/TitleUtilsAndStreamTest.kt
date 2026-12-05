@@ -170,4 +170,69 @@ class TitleUtilsAndStreamTest {
         assertEquals("Draw a Blank", parsedTvMaze[1 to 3]?.title)
         assertEquals("https://static.tvmaze.com/uploads/images/medium_landscape/123.jpg", parsedTvMaze[1 to 3]?.thumbnailUrl)
     }
+
+    @Test
+    fun testTrailerCandidateParsingAndPriority() {
+        val json = """
+            {
+              "meta": {
+                "trailerStreams": [
+                  { "title": "Teaser", "ytId": "teaser123" },
+                  { "title": "Official Trailer", "url": "https://cdn.example.com/trailer.mp4" },
+                  { "title": "Panchayat", "ytId": "AHMEtNAZTP4" }
+                ],
+                "trailers": [
+                  { "source": "AHMEtNAZTP4", "type": "Trailer" },
+                  { "source": "YLvE3XxZiwE", "type": "Trailer" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val root = com.google.gson.JsonParser.parseString(json).asJsonObject
+        val candidates = com.samyak.iptvminepro.utils.TrailerResolver.parseCinemetaTrailerCandidates(root)
+
+        // Direct playable Official Trailer URL comes first, deduplicating duplicate ytId
+        assertEquals(4, candidates.size)
+        val first = candidates[0] as com.samyak.iptvminepro.utils.TrailerCandidate.DirectUrl
+        assertEquals("https://cdn.example.com/trailer.mp4", first.url)
+
+        val ytIds = candidates.filterIsInstance<com.samyak.iptvminepro.utils.TrailerCandidate.YouTubeId>().map { it.id }
+        assertEquals(listOf("AHMEtNAZTP4", "YLvE3XxZiwE", "teaser123"), ytIds)
+
+        assertEquals(720, com.samyak.iptvminepro.utils.TrailerResolver.parseResolutionHeight("720p"))
+        assertEquals(1080, com.samyak.iptvminepro.utils.TrailerResolver.parseResolutionHeight("1080p60"))
+        assertEquals(0, com.samyak.iptvminepro.utils.TrailerResolver.parseResolutionHeight(null))
+    }
+
+    @Test
+    fun testDetailBackgroundModeDefaultsAndParsing() {
+        assertEquals(
+            com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode.TRAILER,
+            com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode.fromKey(null)
+        )
+        assertEquals(
+            com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode.TRAILER,
+            com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode.fromKey("official_trailer")
+        )
+        assertEquals(
+            com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode.IMAGE,
+            com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode.fromKey("image")
+        )
+    }
+
+    @Test
+    fun testPatchCinemetaMetaJsGuardsMetaAndAltType() {
+        val driveLikeJs = """
+            // uses cinemeta
+            function getMeta(type) {
+                if("series"===type){
+                    return "series";
+                }
+                return "movie";
+            }
+        """.trimIndent()
+        val patched = com.samyak.iptvminepro.provider.VegaProviderRunner.patchCinemetaMetaJs(driveLikeJs)
+        assertTrue(patched.contains("typeof meta !== \"undefined\" && meta"))
+        assertFalse(patched.contains("|| (meta &&"))
+    }
 }

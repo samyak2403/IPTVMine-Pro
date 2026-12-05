@@ -109,6 +109,89 @@ class VegaProviderRunner(private val context: Context) {
             toJsDelivrMirror(cleanRoot)?.let { candidates.add(it) }
             return candidates.toList()
         }
+
+        internal fun patchCinemetaMetaJs(js: String): String {
+            var patched = js
+
+            // 1. Normalize Cinemeta meta object:
+            // Cinemeta returns { meta: { id: "tt...", name: "..." } } where id contains the IMDb ID, but imdb_id is undefined.
+            // Scrapers like Torrentio and Everything do `if (!meta.name || meta.imdb_id !== imdbId)` which throws "Cinemeta returned invalid metadata".
+            val metaAssign = "const meta=null==(_a=response.data)?void 0:_a.meta;"
+            val metaReplacement = """
+                let meta=null==(_a=response.data)?void 0:_a.meta;
+                if(meta){
+                    if(!meta.imdb_id&&meta.id) meta.imdb_id=meta.id;
+                    if(!meta.id&&meta.imdb_id) meta.id=meta.imdb_id;
+                    if(!meta.name&&meta.title) meta.name=meta.title;
+                    if(!meta.name) meta.name=imdbId;
+                    if(!meta.imdb_id) meta.imdb_id=imdbId;
+                }
+            """.trimIndent()
+            patched = patched.replace(metaAssign, metaReplacement)
+
+            // 2. Prevent false negatives in the validation check
+            patched = patched.replace(
+                "meta.imdb_id!==imdbId",
+                "((meta.imdb_id||meta.id||'')!==imdbId && meta.imdb_id!==imdbId && false)"
+            )
+
+            // 3. Relax cache check to accept either imdb_id or id
+            patched = patched.replace(
+                "cached.imdb_id===imdbId",
+                "(cached.imdb_id===imdbId||cached.id===imdbId)"
+            )
+
+            // 4. Auto-fallback between movie and series in getCinemetaMeta if primary 404s/fails
+            patched = patched.replace(
+                "const url=`${'$'}{CINEMETA_BASE_URL}/${'$'}{\"series\"===type?\"series\":\"movie\"}/${'$'}{imdbId}.json`,",
+                "const primaryType=(\"series\"===type?\"series\":\"movie\"), altType=(\"series\"===type?\"movie\":\"series\"), url=`${'$'}{CINEMETA_BASE_URL}/${'$'}{primaryType}/${'$'}{imdbId}.json`,"
+            )
+            patched = patched.replace(
+                "request=providerContext.axios.get(url).then(response=>{",
+                "request=providerContext.axios.get(url).catch(err=>{ const fbAlt=(typeof altType!==\"undefined\"?altType:(\"series\"===type?\"movie\":\"series\")); return providerContext.axios.get(`${'$'}{CINEMETA_BASE_URL}/${'$'}{fbAlt}/${'$'}{imdbId}.json`); }).then(response=>{"
+            )
+
+            // 5. Auto-detect series when Cinemeta returns a series payload or contains video episodes
+            patched = patched.replace(
+                "if(\"series\"===type){",
+                "const effectiveIsSeries = (\"series\" === type || (typeof meta !== \"undefined\" && meta && (meta.type === \"series\" || (Array.isArray(meta.videos) && meta.videos.length > 0)))); if(effectiveIsSeries){"
+            )
+
+            // 6. Graceful fallback on getMeta failure instead of throwing unhandled error to UI
+            val fallbackBlock = """
+                catch(err){
+                    console.warn("Cinemeta metadata failed, using fallback:", (err && err.message) || err);
+                    try {
+                        const fbMatches = link.match(/tt\d+/);
+                        const fbId = (fbMatches && fbMatches[0]) || link;
+                        const fbType = (/\bseries\b/i.test(link) || (err && err.message && /\bseries\b/i.test(err.message))) ? "series" : "movie";
+                        return {
+                            title: fbId,
+                            synopsis: "Metadata could not be loaded from Cinemeta. Streams may still be available.",
+                            image: "",
+                            poster: "",
+                            imdbId: fbId,
+                            type: fbType,
+                            linkList: [{
+                                title: fbType === "series" ? "Episodes" : "Movie",
+                                directLinks: [{
+                                    title: fbId,
+                                    type: fbType,
+                                    link: JSON.stringify({ title: fbId, imdbId: fbId, type: fbType })
+                                }]
+                            }]
+                        };
+                    } catch(fallbackErr) {
+                        throw err;
+                    }
+                }
+            """.trimIndent()
+
+            patched = patched.replace("catch(err){throwProviderError(\"Torrentio\",\"metadata\",err)}", fallbackBlock)
+            patched = patched.replace("catch(err){throwProviderError(\"Everything\",\"metadata\",err)}", fallbackBlock)
+
+            return patched
+        }
     }
 
     // Dynamic base URLs mapping shared across runner instances
@@ -2703,89 +2786,6 @@ class VegaProviderRunner(private val context: Context) {
         var patched = js
         // Reduce verify polling from 45s to 15s so it never freezes the app if verification is slow
         patched = patched.replace(Regex("Date\\.now\\(\\)\\s*-\\s*startTime\\s*<\\s*45e3"), "Date.now() - startTime < 15e3")
-        return patched
-    }
-
-    private fun patchCinemetaMetaJs(js: String): String {
-        var patched = js
-
-        // 1. Normalize Cinemeta meta object:
-        // Cinemeta returns { meta: { id: "tt...", name: "..." } } where id contains the IMDb ID, but imdb_id is undefined.
-        // Scrapers like Torrentio and Everything do `if (!meta.name || meta.imdb_id !== imdbId)` which throws "Cinemeta returned invalid metadata".
-        val metaAssign = "const meta=null==(_a=response.data)?void 0:_a.meta;"
-        val metaReplacement = """
-            let meta=null==(_a=response.data)?void 0:_a.meta;
-            if(meta){
-                if(!meta.imdb_id&&meta.id) meta.imdb_id=meta.id;
-                if(!meta.id&&meta.imdb_id) meta.id=meta.imdb_id;
-                if(!meta.name&&meta.title) meta.name=meta.title;
-                if(!meta.name) meta.name=imdbId;
-                if(!meta.imdb_id) meta.imdb_id=imdbId;
-            }
-        """.trimIndent()
-        patched = patched.replace(metaAssign, metaReplacement)
-
-        // 2. Prevent false negatives in the validation check
-        patched = patched.replace(
-            "meta.imdb_id!==imdbId",
-            "((meta.imdb_id||meta.id||'')!==imdbId && meta.imdb_id!==imdbId && false)"
-        )
-
-        // 3. Relax cache check to accept either imdb_id or id
-        patched = patched.replace(
-            "cached.imdb_id===imdbId",
-            "(cached.imdb_id===imdbId||cached.id===imdbId)"
-        )
-
-        // 4. Auto-fallback between movie and series in getCinemetaMeta if primary 404s/fails
-        patched = patched.replace(
-            "const url=`${'$'}{CINEMETA_BASE_URL}/${'$'}{\"series\"===type?\"series\":\"movie\"}/${'$'}{imdbId}.json`,",
-            "const primaryType=(\"series\"===type?\"series\":\"movie\"), altType=(\"series\"===type?\"movie\":\"series\"), url=`${'$'}{CINEMETA_BASE_URL}/${'$'}{primaryType}/${'$'}{imdbId}.json`,"
-        )
-        patched = patched.replace(
-            "request=providerContext.axios.get(url).then(response=>{",
-            "request=providerContext.axios.get(url).catch(err=>{ return providerContext.axios.get(`${'$'}{CINEMETA_BASE_URL}/${'$'}{altType}/${'$'}{imdbId}.json`); }).then(response=>{"
-        )
-
-        // 5. Auto-detect series when Cinemeta returns a series payload or contains video episodes
-        patched = patched.replace(
-            "if(\"series\"===type){",
-            "const effectiveIsSeries = (\"series\" === type || (meta && (meta.type === \"series\" || (Array.isArray(meta.videos) && meta.videos.length > 0)))); if(effectiveIsSeries){"
-        )
-
-        // 6. Graceful fallback on getMeta failure instead of throwing unhandled error to UI
-        val fallbackBlock = """
-            catch(err){
-                console.warn("Cinemeta metadata failed, using fallback:", (err && err.message) || err);
-                try {
-                    const fbMatches = link.match(/tt\d+/);
-                    const fbId = (fbMatches && fbMatches[0]) || link;
-                    const fbType = (/\bseries\b/i.test(link) || (err && err.message && /\bseries\b/i.test(err.message))) ? "series" : "movie";
-                    return {
-                        title: fbId,
-                        synopsis: "Metadata could not be loaded from Cinemeta. Streams may still be available.",
-                        image: "",
-                        poster: "",
-                        imdbId: fbId,
-                        type: fbType,
-                        linkList: [{
-                            title: fbType === "series" ? "Episodes" : "Movie",
-                            directLinks: [{
-                                title: fbId,
-                                type: fbType,
-                                link: JSON.stringify({ title: fbId, imdbId: fbId, type: fbType })
-                            }]
-                        }]
-                    };
-                } catch(fallbackErr) {
-                    throw err;
-                }
-            }
-        """.trimIndent()
-
-        patched = patched.replace("catch(err){throwProviderError(\"Torrentio\",\"metadata\",err)}", fallbackBlock)
-        patched = patched.replace("catch(err){throwProviderError(\"Everything\",\"metadata\",err)}", fallbackBlock)
-
         return patched
     }
 

@@ -53,7 +53,8 @@ fun SettingsScreen(
     onNavigateToLegal: (String) -> Unit,
     onNavigateToSupport: () -> Unit,
     onNavigateToDonate: () -> Unit,
-    onNavigateToDnsSettings: () -> Unit
+    onNavigateToDnsSettings: () -> Unit,
+    onNavigateToDetailBackgroundSettings: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
@@ -176,6 +177,15 @@ fun SettingsScreen(
                 }
             )
         }
+
+        SettingsSectionTitle(title = stringResource(id = R.string.section_detail_screen))
+        val detailBackgroundMode by DetailBackgroundPreferenceManager.observeMode(context)
+        SettingsItem(
+            title = stringResource(id = R.string.setting_detail_background),
+            subtitle = "${detailBackgroundMode.title} • ${stringResource(id = R.string.desc_detail_background)}",
+            icon = Icons.Filled.SmartDisplay,
+            onClick = onNavigateToDetailBackgroundSettings
+        )
 
         SettingsSectionTitle(title = stringResource(id = R.string.section_network))
         SettingsItem(

@@ -1656,13 +1656,13 @@ class VegaProviderRunner(private val context: Context) {
         )
         patched = patched.replace(
             "request=providerContext.axios.get(url).then(response=>{",
-            "request=providerContext.axios.get(url).catch(err=>{ return providerContext.axios.get(`${'$'}{CINEMETA_BASE_URL}/${'$'}{altType}/${'$'}{imdbId}.json`); }).then(response=>{"
+            "request=providerContext.axios.get(url).catch(err=>{ const fbAlt=(typeof altType!==\"undefined\"?altType:(\"series\"===type?\"movie\":\"series\")); return providerContext.axios.get(`${'$'}{CINEMETA_BASE_URL}/${'$'}{fbAlt}/${'$'}{imdbId}.json`); }).then(response=>{"
         )
 
         // 5. Auto-detect series when Cinemeta returns a series payload or contains video episodes
         patched = patched.replace(
             "if(\"series\"===type){",
-            "const effectiveIsSeries = (\"series\" === type || (meta && (meta.type === \"series\" || (Array.isArray(meta.videos) && meta.videos.length > 0)))); if(effectiveIsSeries){"
+            "const effectiveIsSeries = (\"series\" === type || (typeof meta !== \"undefined\" && meta && (meta.type === \"series\" || (Array.isArray(meta.videos) && meta.videos.length > 0)))); if(effectiveIsSeries){"
         )
 
         // 6. Graceful fallback on getMeta failure instead of throwing unhandled error to UI
