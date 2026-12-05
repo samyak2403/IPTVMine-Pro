@@ -1568,6 +1568,9 @@ class VegaProviderRunner(private val context: Context) {
                 if (providerValue.equals("movieBoxWeb", ignoreCase = true) && module == "stream") {
                     js = patchMovieBoxWebStreamJs(js)
                 }
+                if (module == "meta") {
+                    js = com.samyak.player.net.VegaCookieUtils.patchCollectionMetaJs(js)
+                }
                 val escapedProviderValue = providerValue.replace("\\", "\\\\").replace("'", "\\'")
                 val escapedModule = module.replace("\\", "\\\\").replace("'", "\\'")
                 val base64Js = android.util.Base64.encodeToString(js.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)

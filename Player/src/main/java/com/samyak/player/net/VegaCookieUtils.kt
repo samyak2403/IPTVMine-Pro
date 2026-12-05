@@ -281,4 +281,316 @@ object VegaCookieUtils {
         val cleanAuthor = if (author.equals("vega", ignoreCase = true)) defaultAuthor else author
         return "https://raw.githubusercontent.com/$cleanAuthor/vega-providers/refs/heads/main"
     }
+
+    private const val COLLECTION_META_PATCH_MARKER = "__vegaFetchApiMeta"
+
+    /**
+     * Auto-enhances `meta.js` modules that define a collection/video `API_URL` so series seasons
+     * and video metadata resolve directly from the module's own `API_URL` endpoints without
+     * hardcoded hostnames or brittle web-page DOM scraping.
+     */
+    fun patchCollectionMetaJs(js: String): String {
+        if (js.isBlank() || js.contains(COLLECTION_META_PATCH_MARKER)) return js
+        val usesApiDetailMeta = js.contains("API_URL") &&
+            (js.contains("detail/video") || js.contains("no seasons available"))
+        if (!usesApiDetailMeta) return js
+
+        val querySuffix = Regex("""platform=[A-Za-z0-9._-]+(?:&[A-Za-z0-9._-]+=[A-Za-z0-9,._-]+)*""")
+            .find(js)?.value
+            ?: "platform=desktop&content-languages=hi,en&kids-mode-enabled=false"
+
+        val wrapper = """
+            ;(function() {
+                function __findOrigGetMeta() {
+                    if (typeof exports !== 'undefined' && exports && typeof exports.getMeta === 'function') return exports.getMeta;
+                    if (typeof module !== 'undefined' && module.exports) {
+                        if (typeof module.exports.getMeta === 'function') return module.exports.getMeta;
+                        if (module.exports.default) {
+                            if (typeof module.exports.default.getMeta === 'function') return module.exports.default.getMeta;
+                            if (typeof module.exports.default === 'function') return module.exports.default;
+                        }
+                        if (typeof module.exports === 'function') return module.exports;
+                    }
+                    return null;
+                }
+                var __origGetMeta = __findOrigGetMeta();
+                if (!__origGetMeta) return;
+
+                function __originOf(raw) {
+                    try {
+                        if (/^https?:\/\//i.test(raw)) return new URL(raw).origin;
+                    } catch (e) {}
+                    return (typeof MAIN_URL === "string" && /^https?:\/\//i.test(MAIN_URL))
+                        ? MAIN_URL.replace(/\/+$/, "")
+                        : "";
+                }
+
+                function __absUrl(raw, origin) {
+                    if (!raw) return "";
+                    if (/^https?:\/\//i.test(raw)) return raw;
+                    if (raw.indexOf("//") === 0) return "https:" + raw;
+                    if (!origin) return raw;
+                    return origin + (raw.charAt(0) === "/" ? raw : "/" + raw);
+                }
+
+                function __extractId(link, origin) {
+                    if (typeof contentId === "function") {
+                        try {
+                            var cid = contentId(link);
+                            if (cid) return cid;
+                        } catch (e) {}
+                    }
+                    try {
+                        var path = new URL(link, origin || "https://localhost").pathname;
+                        var hex = path.match(/([a-f\d]{32})(?:\/)?$/i);
+                        if (hex) return hex[1];
+                        var det = path.match(/\/detail\/(?:movie|episode|tvshow|show|season)\/([^\/]+)/i);
+                        if (det) return det[1];
+                    } catch (e) {
+                        var fb = String(link || "").match(/([a-f\d]{32})/i);
+                        if (fb) return fb[1];
+                    }
+                    return "";
+                }
+
+                function __resolveImg(value) {
+                    if (!value) return "";
+                    if (typeof imageUrl === "function") {
+                        try { return imageUrl(value); } catch (e) {}
+                    }
+                    if (/^https?:\/\//i.test(value)) return value;
+                    if (value.indexOf("//") === 0) return "https:" + value;
+                    return value;
+                }
+
+                function __toNames(values) {
+                    if (typeof names === "function") {
+                        try { return names(values); } catch (e) {}
+                    }
+                    if (!Array.isArray(values)) return [];
+                    return values.map(function(v) {
+                        return typeof v === "string" ? v : ((v && (v.name || v.title)) || "");
+                    }).filter(function(v) { return typeof v === "string" && !!v; });
+                }
+
+                function __pickImages(item) {
+                    var pics = [].concat(
+                        Array.isArray(item && item.titleContentImageInfo) ? item.titleContentImageInfo : [],
+                        Array.isArray(item && item.imageInfo) ? item.imageInfo : []
+                    );
+                    var banner = pics.find(function(p) { return p && ["banner_and_static_bg_desktop", "bigpic", "landscape"].indexOf(p.type) !== -1; });
+                    var portrait = pics.find(function(p) { return p && ["portrait_large", "portrait"].indexOf(p.type) !== -1; });
+                    var logo = pics.find(function(p) { return p && p.type === "title_desktop"; });
+                    return {
+                        image: __resolveImg((banner && banner.url) || (pics[0] && pics[0].url) || ""),
+                        poster: __resolveImg(portrait && portrait.url) || undefined,
+                        logo: __resolveImg(logo && logo.url) || undefined
+                    };
+                }
+
+                function __buildMeta(item, type, linkList, url) {
+                    var imgs = __pickImages(item);
+                    return {
+                        title: (item && item.title) || "",
+                        synopsis: (item && item.description) || "",
+                        image: imgs.image,
+                        poster: imgs.poster,
+                        logo: imgs.logo,
+                        imdbId: "",
+                        type: type,
+                        tags: __toNames(item && item.genres),
+                        cast: __toNames(item && item.contributors),
+                        rating: (item && item.rating != null) ? String(item.rating) : undefined,
+                        linkList: linkList,
+                        webUrl: url
+                    };
+                }
+
+                async function __vegaFetchApiMeta(args, allowMovieFallback) {
+                    var apiBase = (typeof API_URL === "string" && /^https?:\/\//i.test(API_URL))
+                        ? API_URL.replace(/\/+$/, "")
+                        : "";
+                    if (!apiBase) return null;
+
+                    var ctx = args && args.providerContext;
+                    if (!ctx || !ctx.axios) return null;
+                    var rawLink = String((args && args.link) || "");
+                    var origin = __originOf(rawLink);
+                    var url = __absUrl(rawLink, origin);
+                    var id = __extractId(url, origin);
+                    if (!id) return null;
+
+                    var reqHeaders = Object.assign({}, ctx.commonHeaders || {});
+                    if (origin) {
+                        reqHeaders.Referer = origin + "/";
+                        reqHeaders.Origin = origin;
+                    }
+                    var cfg = { headers: reqHeaders, signal: args && args.signal, timeout: 20000 };
+                    var end = "$querySuffix";
+
+                    var isExplicitMovie = /\/(?:movie|episode)\//i.test(url);
+                    if (!isExplicitMovie) {
+                        var item = null;
+                        var seasons = [];
+                        var seen = {};
+                        function addSeason(sId, sTitle) {
+                            if (!sId) return;
+                            var key = String(sId);
+                            if (seen[key]) return;
+                            seen[key] = true;
+                            seasons.push({ title: sTitle || ("Season " + (seasons.length + 1)), episodesLink: key });
+                        }
+
+                        try {
+                            var colResp = await ctx.axios.get(apiBase + "/detail/collection?type=tvshow&id=" + encodeURIComponent(id) + "&" + end, cfg);
+                            var colData = (colResp && colResp.data && colResp.data.data) || (colResp && colResp.data);
+                            if (colData && colData.title) {
+                                item = colData;
+                                var tabs = Array.isArray(colData.tabs) ? colData.tabs : [];
+                                for (var ti = 0; ti < tabs.length; ti++) {
+                                    var containers = Array.isArray(tabs[ti] && tabs[ti].containers) ? tabs[ti].containers : [];
+                                    for (var ci = 0; ci < containers.length; ci++) {
+                                        var s = containers[ci];
+                                        if (s && s.type === "season" && s.id) {
+                                            addSeason(s.id, s.title || ("Season " + (s.sequence || (seasons.length + 1))));
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (e) {}
+
+                        if (!seasons.length) {
+                            try {
+                                var sResp = await ctx.axios.get(apiBase + "/detail/tab/tvshowseasons?type=tvshow&id=" + encodeURIComponent(id) + "&" + end, cfg);
+                                var sData = (sResp && sResp.data && sResp.data.data) || (sResp && sResp.data);
+                                var sItems = (sData && Array.isArray(sData.items)) ? sData.items : [];
+                                for (var si = 0; si < sItems.length; si++) {
+                                    var it = sItems[si];
+                                    if (it && it.id) {
+                                        addSeason(it.id, it.title || it.name || ("Season " + (seasons.length + 1)));
+                                    }
+                                }
+                            } catch (e) {}
+                        }
+
+                        if (!seasons.length && /\/season\//i.test(url)) {
+                            try {
+                                var epResp = await ctx.axios.get(apiBase + "/detail/tab/tvshowepisodes?type=season&id=" + encodeURIComponent(id) + "&sortOrder=0&device-density=2&userid=&" + end, cfg);
+                                var epData = (epResp && epResp.data && epResp.data.data) || (epResp && epResp.data);
+                                if (epData && Array.isArray(epData.items) && epData.items.length > 0) {
+                                    addSeason(id, "Season 1");
+                                }
+                            } catch (e) {}
+                        }
+
+                        if (seasons.length > 0) {
+                            if (!item) {
+                                try {
+                                    var path = new URL(url, origin || "https://localhost").pathname;
+                                    var apiHost = new URL(apiBase).host.replace(/^api\./i, "");
+                                    var seoResp = await ctx.axios.get("https://seo." + apiHost + "/v1/api/seo/get-url-details?url=" + encodeURIComponent(path) + "&" + end, cfg);
+                                    var seoData = seoResp && seoResp.data && seoResp.data.data;
+                                    if (seoData && !seoData.deleted) {
+                                        item = Object.assign({}, seoData, seoData.source || {}, {
+                                            title: (seoData.source && seoData.source.title) || seoData.display_title || seoData.title,
+                                            imageInfo: (seoData.source && seoData.source.thumbnail_url) ? [{ type: "landscape", url: seoData.source.thumbnail_url }] : []
+                                        });
+                                    }
+                                } catch (e) {}
+                            }
+                            if (item && item.title) {
+                                return __buildMeta(item, "series", seasons, url);
+                            }
+                        }
+                    }
+
+                    if (allowMovieFallback || isExplicitMovie) {
+                        try {
+                            var videoType = /\/episode\//i.test(url) ? "episode" : "movie";
+                            var vResp = await ctx.axios.get(apiBase + "/detail/video?type=" + videoType + "&id=" + encodeURIComponent(id) + "&" + end, cfg);
+                            var vItem = (vResp && vResp.data && vResp.data.data) || (vResp && vResp.data);
+                            if (vItem && vItem.title) {
+                                return __buildMeta(vItem, "movie", [{ title: "Movie", directLinks: [{ title: "Full Movie", link: url, type: "movie" }] }], url);
+                            }
+                        } catch (e) {}
+                    }
+                    return null;
+                }
+
+                var __wrappedGetMeta = async function(args) {
+                    var rawLink = String((args && args.link) || "");
+                    if (/\/(?:tvshow|show|season|movie|episode)\//i.test(rawLink)) {
+                        try {
+                            var fastApiMeta = await __vegaFetchApiMeta(args, true);
+                            if (fastApiMeta && fastApiMeta.linkList && fastApiMeta.linkList.length > 0) {
+                                return fastApiMeta;
+                            }
+                        } catch (e) {}
+                    }
+                    try {
+                        return await __origGetMeta.apply(this, arguments);
+                    } catch (origErr) {
+                        if (args && args.signal && args.signal.aborted) throw origErr;
+                        try {
+                            var fallbackMeta = await __vegaFetchApiMeta(args, true);
+                            if (fallbackMeta && fallbackMeta.linkList && fallbackMeta.linkList.length > 0) {
+                                return fallbackMeta;
+                            }
+                        } catch (fallbackErr) {}
+                        throw origErr;
+                    }
+                };
+
+                function __assignMeta(target, fn) {
+                    if (!target || (typeof target !== 'object' && typeof target !== 'function')) return false;
+                    try {
+                        var desc = Object.getOwnPropertyDescriptor(target, 'getMeta');
+                        if (!desc || desc.writable || desc.set) {
+                            target.getMeta = fn;
+                            return true;
+                        }
+                        if (desc.configurable) {
+                            Object.defineProperty(target, 'getMeta', { value: fn, writable: true, configurable: true, enumerable: true });
+                            return true;
+                        }
+                    } catch (e) {}
+                    return false;
+                }
+
+                var assigned = false;
+                if (typeof exports !== 'undefined' && exports && typeof exports.getMeta === 'function') {
+                    assigned = __assignMeta(exports, __wrappedGetMeta) || assigned;
+                }
+                if (typeof module !== 'undefined' && module.exports) {
+                    if (typeof module.exports === 'function') {
+                        module.exports = __wrappedGetMeta;
+                        assigned = true;
+                    } else {
+                        if (typeof module.exports.getMeta === 'function') {
+                            if (!__assignMeta(module.exports, __wrappedGetMeta)) {
+                                module.exports = Object.assign({}, module.exports, { getMeta: __wrappedGetMeta });
+                            }
+                            assigned = true;
+                        }
+                        if (module.exports.default) {
+                            if (typeof module.exports.default === 'function') {
+                                module.exports.default = __wrappedGetMeta;
+                                assigned = true;
+                            } else if (typeof module.exports.default.getMeta === 'function') {
+                                if (!__assignMeta(module.exports.default, __wrappedGetMeta)) {
+                                    module.exports.default = Object.assign({}, module.exports.default, { getMeta: __wrappedGetMeta });
+                                }
+                                assigned = true;
+                            }
+                        }
+                        if (!assigned) {
+                            __assignMeta(module.exports, __wrappedGetMeta);
+                        }
+                    }
+                }
+            })();
+        """.trimIndent()
+
+        return "$js\n$wrapper"
+    }
 }

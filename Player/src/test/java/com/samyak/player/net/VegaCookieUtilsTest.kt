@@ -107,4 +107,22 @@ class VegaCookieUtilsTest {
         assertNull(parsed.waitForCookie)
         assertFalse(parsed.force)
     }
+
+    @Test
+    fun `patchCollectionMetaJs auto-enhances API_URL meta modules once without hardcoded hosts`() {
+        assertEquals("", VegaCookieUtils.patchCollectionMetaJs(""))
+        assertEquals("   ", VegaCookieUtils.patchCollectionMetaJs("   "))
+
+        val unrelated = "exports.getMeta = async function() { return {}; };"
+        assertEquals(unrelated, VegaCookieUtils.patchCollectionMetaJs(unrelated))
+
+        val sample = "var API_URL='https://api.example.com/v1/web'; /* detail/video */ exports.getMeta = async function() { throw new Error('no seasons available for this show'); };"
+        val patched = VegaCookieUtils.patchCollectionMetaJs(sample)
+        assertTrue(patched.startsWith(sample))
+        assertTrue(patched.contains("detail/collection?type=tvshow"))
+        assertTrue(patched.contains("detail/tab/tvshowseasons"))
+        assertTrue(patched.contains("__vegaFetchApiMeta"))
+        assertFalse(patched.contains("mxplayer.in"))
+        assertEquals(patched, VegaCookieUtils.patchCollectionMetaJs(patched))
+    }
 }
