@@ -97,7 +97,7 @@ fun CategoryMoviesScreen(
                 } catch (e: Exception) {
                     Log.e("TVCategoryMovies", "Error loading category movies", e)
                     if (!isNextPage) {
-                        Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.tv_error, e.message), Toast.LENGTH_SHORT).show()
                     }
                 } finally {
                     isLoading = false
@@ -148,11 +148,11 @@ fun CategoryMoviesScreen(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_back),
-                        contentDescription = "Back",
+                        contentDescription = context.getString(R.string.tv_back),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Back", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(context.getString(R.string.tv_back), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -206,7 +206,7 @@ fun CategoryMoviesScreen(
                 } else if (movies.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "No content found in this category",
+                            text = context.getString(R.string.tv_no_content_found_in_this_category),
                             color = OttTextSecondary,
                             fontSize = 15.sp
                         )

@@ -66,14 +66,14 @@ fun SupportScreen(
             ) {
                 Column {
                     Text(
-                        text = "How can we help?",
+                        text = context.getString(R.string.i18n_how_can_we_help),
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "We are dedicated to providing the best IPTV experience. Get in touch with our team or report issues below.",
+                        text = context.getString(R.string.i18n_we_are_dedicated_to_providing_the_best_iptv_experience),
                         fontSize = 14.sp,
                         color = Color.White.copy(alpha = 0.9f),
                         lineHeight = 20.sp
@@ -89,7 +89,7 @@ fun SupportScreen(
                 .padding(start = 4.dp, bottom = 12.dp)
         ) {
             Text(
-                text = "COMMUNITY & CHANNELS",
+                text = context.getString(R.string.i18n_community_channels),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
@@ -115,7 +115,7 @@ fun SupportScreen(
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/iptvmine_support"))
                             context.startActivity(intent)
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Could not open Telegram. Please ensure a browser or Telegram is installed.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, context.getString(R.string.i18n_could_not_open_telegram_please_ensure_a_browser_or), Toast.LENGTH_LONG).show()
                         }
                     }
                     .padding(16.dp)
@@ -126,7 +126,7 @@ fun SupportScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_telegram),
-                        contentDescription = "Telegram Logo",
+                        contentDescription = context.getString(R.string.i18n_telegram_logo),
                         modifier = Modifier.size(40.dp)
                     )
                     Spacer(modifier = Modifier.width(16.dp))
@@ -165,7 +165,7 @@ fun SupportScreen(
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/iptvmine_support"))
                             context.startActivity(intent)
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Could not open Telegram. Please ensure a browser or Telegram is installed.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, context.getString(R.string.i18n_could_not_open_telegram_please_ensure_a_browser_or), Toast.LENGTH_LONG).show()
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -207,7 +207,7 @@ fun SupportScreen(
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/atKgyZCTb"))
                             context.startActivity(intent)
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Could not open Discord. Please ensure a browser or Discord is installed.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, context.getString(R.string.i18n_could_not_open_discord_please_ensure_a_browser_or), Toast.LENGTH_LONG).show()
                         }
                     }
                     .padding(16.dp)
@@ -218,7 +218,7 @@ fun SupportScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_discord),
-                        contentDescription = "Discord Logo",
+                        contentDescription = context.getString(R.string.i18n_discord_logo),
                         modifier = Modifier.size(40.dp)
                     )
                     Spacer(modifier = Modifier.width(16.dp))
@@ -257,7 +257,7 @@ fun SupportScreen(
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/atKgyZCTb"))
                             context.startActivity(intent)
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Could not open Discord. Please ensure a browser or Discord is installed.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, context.getString(R.string.i18n_could_not_open_discord_please_ensure_a_browser_or), Toast.LENGTH_LONG).show()
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -288,7 +288,7 @@ fun SupportScreen(
                 .padding(start = 4.dp, bottom = 12.dp)
         ) {
             Text(
-                text = "TROUBLESHOOTING",
+                text = context.getString(R.string.i18n_troubleshooting),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
@@ -318,7 +318,7 @@ fun SupportScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.BugReport,
-                        contentDescription = "Bug Report Icon",
+                        contentDescription = context.getString(R.string.i18n_bug_report_icon),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(40.dp)
                     )

@@ -254,6 +254,7 @@ private fun MovieCategoriesContent(
     onSelectScraper: (VegaProvider) -> Unit,
     onMovieCategoryClick: (VegaCatalog, Provider, VegaProvider) -> Unit
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     if (vegaProviders.isEmpty()) {
         Column(
             modifier = Modifier
@@ -271,7 +272,7 @@ private fun MovieCategoriesContent(
                     .padding(bottom = 16.dp)
             )
             Text(
-                text = "No Movie Providers Configured",
+                text = i18nContext.getString(R.string.i18n_no_movie_providers_configured),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -306,7 +307,7 @@ private fun MovieCategoriesContent(
                     .padding(bottom = 16.dp)
             )
             Text(
-                text = "No Extensions Installed",
+                text = i18nContext.getString(R.string.i18n_no_extensions_installed_2),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -492,6 +493,7 @@ fun MovieCategoryCard(
     name: String,
     onClick: () -> Unit
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (isFocused) 1.05f else 1.0f, label = "MovieCategoryScale")
 
@@ -586,7 +588,7 @@ fun MovieCategoryCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Movies",
+                            text = i18nContext.getString(R.string.tab_movies),
                             color = primaryColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -708,7 +710,7 @@ fun CategoryCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = if (count == 1) stringResource(id = R.string.item_count_single) else stringResource(id = R.string.item_count_plural, count),
+                            text = androidx.compose.ui.res.pluralStringResource(R.plurals.category_item_count, count, count),
                             color = primaryColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -717,7 +719,7 @@ fun CategoryCard(
                 }
 
                 Text(
-                    text = name,
+                    text = if (name == com.samyak.iptvminepro.model.Channel.DEFAULT_CATEGORY) androidx.compose.ui.res.stringResource(R.string.i18n_uncategorized) else name,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isBlackTheme) Color.White else Color(0xFF212121),

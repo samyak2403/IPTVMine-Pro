@@ -81,15 +81,15 @@ fun AddProviderScreen(
                 providerType = result.providerType
                 val detectedLabel = when (result.sourceKind) {
                     ProviderDetectionEngine.SourceKind.VOD_SCRAPER_MAP ->
-                        "VOD Scraper JSON detected (${result.scraperEntries.size} scrapers)"
+                        context.resources.getQuantityString(R.plurals.detected_vod_scrapers, result.scraperEntries.size, result.scraperEntries.size)
                     ProviderDetectionEngine.SourceKind.VOD_MANIFEST ->
-                        "VOD Extension Repo detected (${result.manifestEntries.size} extensions)"
+                        context.resources.getQuantityString(R.plurals.detected_vod_extensions, result.manifestEntries.size, result.manifestEntries.size)
                     ProviderDetectionEngine.SourceKind.IPTV_JSON ->
-                        "IPTV Channel JSON detected"
+                        context.getString(R.string.i18n_iptv_channel_json_detected)
                     ProviderDetectionEngine.SourceKind.IPTV_M3U ->
-                        "IPTV M3U Playlist detected"
+                        context.getString(R.string.i18n_iptv_m3u_playlist_detected)
                     ProviderDetectionEngine.SourceKind.DIRECT_VIDEO ->
-                        "Direct Video Stream detected"
+                        context.getString(R.string.i18n_direct_video_stream_detected)
                     ProviderDetectionEngine.SourceKind.UNKNOWN -> null
                 }
                 if (detectedLabel != null) {
@@ -123,10 +123,10 @@ fun AddProviderScreen(
         val raw = result.contents ?: return@rememberLauncherForActivityResult
         val parsed = ProviderDetectionEngine.parseProviderQrPayload(raw)
         if (parsed == null) {
-            Toast.makeText(context, "QR code does not contain a valid provider URL", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.i18n_qr_code_does_not_contain_a_valid_provider_url), Toast.LENGTH_SHORT).show()
             return@rememberLauncherForActivityResult
         }
-        val finalTitle = title.trim().ifBlank { parsed.title }
+        val finalTitle = title.trim().ifBlank { parsed.title.ifBlank { context.getString(parsed.titleFallbackRes) } }
         val finalUa = parsed.userAgent ?: userAgent
         title = finalTitle
         url = parsed.url
@@ -154,7 +154,7 @@ fun AddProviderScreen(
         if (granted) {
             startQrScan()
         } else {
-            Toast.makeText(context, "Camera permission is required to scan QR codes", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.i18n_camera_permission_is_required_to_scan_qr_codes), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -208,7 +208,7 @@ fun AddProviderScreen(
                 providerType = ProviderDetectionEngine.detectQuick(url.trim(), it)
             },
             label = { Text(stringResource(id = R.string.label_provider_title)) },
-            placeholder = { Text(if (providerType == ProviderType.IPTV) stringResource(id = R.string.placeholder_provider_title) else "e.g. Vega-Org Scraper") },
+            placeholder = { Text(if (providerType == ProviderType.IPTV) stringResource(id = R.string.placeholder_provider_title) else context.getString(R.string.i18n_e_g_vega_org_scraper)) },
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
             singleLine = true
         )
@@ -223,15 +223,15 @@ fun AddProviderScreen(
                 Text(
                     when (providerType) {
                         ProviderType.IPTV -> stringResource(id = R.string.label_playlist_url)
-                        ProviderType.VIDEO -> "Video URL (.mp4, .mkv, ...)"
-                        else -> "Provider URL or identifier"
+                        ProviderType.VIDEO -> context.getString(R.string.i18n_video_url_mp4_mkv)
+                        else -> context.getString(R.string.i18n_provider_url_or_identifier)
                     }
                 ) 
             },
             placeholder = {
                 Text(
                     when (providerType) {
-                        ProviderType.VEGA -> "@vega-org or URL"
+                        ProviderType.VEGA -> context.getString(R.string.i18n_vega_org_or_url)
                         ProviderType.VIDEO -> "http://.../video.mp4"
                         else -> stringResource(id = R.string.placeholder_url)
                     }
@@ -241,7 +241,7 @@ fun AddProviderScreen(
                 IconButton(enabled = !isDetecting, onClick = ::onScanQrClicked) {
                     Icon(
                         imageVector = Icons.Default.QrCodeScanner,
-                        contentDescription = "Scan QR Code"
+                        contentDescription = context.getString(R.string.i18n_scan_qr_code)
                     )
                 }
             },
@@ -295,7 +295,7 @@ fun AddProviderScreen(
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Scan QR Code", fontSize = 16.sp)
+            Text(context.getString(R.string.i18n_scan_qr_code), fontSize = 16.sp)
         }
         }
     }

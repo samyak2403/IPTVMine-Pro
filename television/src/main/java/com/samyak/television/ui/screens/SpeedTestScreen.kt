@@ -26,6 +26,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import com.samyak.television.R
 import com.samyak.television.ui.components.OttSpecs
 import com.samyak.television.ui.theme.*
 import kotlinx.coroutines.delay
@@ -48,6 +49,7 @@ enum class SpeedTestPhase {
 fun SpeedTestScreen(
     primaryFocusRequester: FocusRequester? = null
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
     var testPhase by remember { mutableStateOf(SpeedTestPhase.IDLE) }
@@ -159,7 +161,7 @@ fun SpeedTestScreen(
                     .padding(end = 16.dp)
             ) {
                 Text(
-                    text = "Internet Speed Test",
+                    text = i18nContext.getString(R.string.tv_internet_speed_test),
                     fontSize = if (isCompactHeight) 20.sp else 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -172,9 +174,9 @@ fun SpeedTestScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MetricCard(
-                    title = "Download",
+                    title = i18nContext.getString(R.string.tv_download),
                     unit = "Mbps",
-                    value = downloadSpeedVal?.let { String.format(Locale.US, "%.2f", it) } ?: if (testPhase == SpeedTestPhase.DOWNLOAD) String.format(Locale.US, "%.2f", currentSpeed) else "--",
+                    value = downloadSpeedVal?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: if (testPhase == SpeedTestPhase.DOWNLOAD) String.format(Locale.getDefault(), "%.2f", currentSpeed) else "--",
                     iconColor = cyanColor,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -198,9 +200,9 @@ fun SpeedTestScreen(
                 }
 
                 MetricCard(
-                    title = "Upload",
+                    title = i18nContext.getString(R.string.tv_upload),
                     unit = "Mbps",
-                    value = uploadSpeedVal?.let { String.format(Locale.US, "%.2f", it) } ?: if (testPhase == SpeedTestPhase.UPLOAD) String.format(Locale.US, "%.2f", currentSpeed) else "--",
+                    value = uploadSpeedVal?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: if (testPhase == SpeedTestPhase.UPLOAD) String.format(Locale.getDefault(), "%.2f", currentSpeed) else "--",
                     iconColor = purpleColor,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -224,7 +226,7 @@ fun SpeedTestScreen(
                 }
 
                 MetricCard(
-                    title = "Ping",
+                    title = i18nContext.getString(R.string.tv_ping),
                     unit = "ms",
                     value = pingVal?.toString() ?: "--",
                     iconColor = greenColor,
@@ -262,7 +264,7 @@ fun SpeedTestScreen(
                 }
 
                 MetricCard(
-                    title = "Jitter",
+                    title = i18nContext.getString(R.string.tv_jitter),
                     unit = "ms",
                     value = jitterVal?.toString() ?: "--",
                     iconColor = orangeColor,
@@ -310,14 +312,14 @@ fun SpeedTestScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (testPhase == SpeedTestPhase.UPLOAD) "Upload Stability Graph" else "Download Stability Graph",
+                            text = if (testPhase == SpeedTestPhase.UPLOAD) i18nContext.getString(R.string.tv_upload_stability_graph) else i18nContext.getString(R.string.tv_download_stability_graph),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.LightGray
                         )
                         if (speedPoints.isNotEmpty()) {
                             Text(
-                                text = "Current: ${String.format(Locale.US, "%.1f", speedPoints.last())} Mbps",
+                                text = i18nContext.getString(R.string.tv_current_mbps, String.format(Locale.getDefault(), "%.1f", speedPoints.last())),
                                 fontSize = 12.sp,
                                 color = lineChartColor,
                                 fontWeight = FontWeight.Bold
@@ -542,7 +544,7 @@ fun SpeedTestScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (testPhase == SpeedTestPhase.IDLE) "0.00" else String.format(Locale.US, "%.2f", currentSpeed),
+                        text = if (testPhase == SpeedTestPhase.IDLE) "0.00" else String.format(Locale.getDefault(), "%.2f", currentSpeed),
                         fontSize = gaugeSpeedFont,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -578,11 +580,11 @@ fun SpeedTestScreen(
 
                         Text(
                             text = when (testPhase) {
-                                SpeedTestPhase.PING -> "Testing Ping..."
-                                SpeedTestPhase.DOWNLOAD -> "Download"
-                                SpeedTestPhase.UPLOAD -> "Upload"
-                                SpeedTestPhase.FINISHED -> "Completed"
-                                else -> "Ready"
+                                SpeedTestPhase.PING -> i18nContext.getString(R.string.tv_testing_ping)
+                                SpeedTestPhase.DOWNLOAD -> i18nContext.getString(R.string.tv_download)
+                                SpeedTestPhase.UPLOAD -> i18nContext.getString(R.string.tv_upload)
+                                SpeedTestPhase.FINISHED -> i18nContext.getString(R.string.tv_completed)
+                                else -> i18nContext.getString(R.string.tv_ready)
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -620,9 +622,9 @@ fun SpeedTestScreen(
                 ) {
                     Text(
                         text = when (testPhase) {
-                            SpeedTestPhase.IDLE -> "Start Speed Test"
-                            SpeedTestPhase.FINISHED -> "Test Again"
-                            else -> "Testing..."
+                            SpeedTestPhase.IDLE -> i18nContext.getString(R.string.tv_start_speed_test)
+                            SpeedTestPhase.FINISHED -> i18nContext.getString(R.string.tv_test_again)
+                            else -> i18nContext.getString(R.string.tv_testing)
                         },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold

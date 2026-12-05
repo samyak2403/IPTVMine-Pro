@@ -69,8 +69,8 @@ class TitleUtilsAndStreamTest {
         )
         assertEquals("Episode-05", stickMeta.displayTitle)
         assertEquals("2160p", stickMeta.qualityBadge)
-        assertEquals("S02", stickMeta.seasonLabel)
-        assertEquals("EP 05", stickMeta.episodeLabel)
+        assertEquals(2, stickMeta.seasonNumber)
+        assertEquals(5, stickMeta.episodeNumber)
         assertEquals(2, stickMeta.seasonNumber)
         assertEquals(5, stickMeta.episodeNumber)
         assertEquals("6.39 GB", stickMeta.bottomRightTag)
@@ -84,8 +84,8 @@ class TitleUtilsAndStreamTest {
         )
         assertEquals("The Sunset Journey", structuredMeta.displayTitle)
         assertEquals("HD", structuredMeta.qualityBadge)
-        assertEquals("S01", structuredMeta.seasonLabel)
-        assertEquals("EP 04", structuredMeta.episodeLabel)
+        assertEquals(1, structuredMeta.seasonNumber)
+        assertEquals(4, structuredMeta.episodeNumber)
         assertEquals("42:18", structuredMeta.bottomRightTag)
     }
 

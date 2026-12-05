@@ -5,8 +5,6 @@ import java.util.Locale
 data class EpisodeBadgeMeta(
     val displayTitle: String,
     val qualityBadge: String,
-    val seasonLabel: String?,
-    val episodeLabel: String?,
     val bottomRightTag: String?,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null
@@ -100,15 +98,11 @@ object TitleUtils {
             ?.let { digitsRegex.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
             ?: seasonRegex.find(cleanEp)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: seasonRegex.find(cleanSeason)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val seasonLabel = seasonNum?.let { String.format(Locale.US, "S%02d", it) }
 
         val episodeNum = rawEpisodeNumber
             ?.let { digitsRegex.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
             ?: seEpRegex.find(cleanEp)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: episodeRegex.find(cleanEp)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val episodeLabel = episodeNum?.let {
-            if (it < 100) String.format(Locale.US, "EP %02d", it) else "EP $it"
-        }
 
         val sizeInEp = sizeRegex.find(cleanEp)?.groupValues?.getOrNull(1)
         val extractedSize = sizeInEp ?: sizeRegex.find(cleanFallback)?.groupValues?.getOrNull(1)
@@ -128,8 +122,6 @@ object TitleUtils {
         return EpisodeBadgeMeta(
             displayTitle = displayTitle,
             qualityBadge = qualityBadge,
-            seasonLabel = seasonLabel,
-            episodeLabel = episodeLabel,
             bottomRightTag = bottomRightTag,
             seasonNumber = seasonNum,
             episodeNumber = episodeNum

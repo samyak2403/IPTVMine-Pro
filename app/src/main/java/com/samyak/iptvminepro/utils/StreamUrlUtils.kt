@@ -1,5 +1,7 @@
 package com.samyak.iptvminepro.utils
 
+import com.samyak.iptvminepro.R
+import com.samyak.player.UiText
 import android.util.Log
 import com.samyak.player.net.HttpSecurityUtils
 import kotlinx.coroutines.Dispatchers
@@ -15,24 +17,24 @@ object StreamUrlUtils {
     private const val TAG = "StreamUrlUtils"
 
     interface StreamUrlCallback {
-        fun onResult(isValid: Boolean, message: String)
+        fun onResult(isValid: Boolean, message: UiText)
     }
 
     /**
      * Validate if a stream URL is accessible (suspend function for coroutines)
      */
-    suspend fun validateStreamUrl(url: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    suspend fun validateStreamUrl(url: String): Pair<Boolean, UiText> = withContext(Dispatchers.IO) {
         if (url.isEmpty()) {
-            return@withContext Pair(false, "URL is empty")
+            return@withContext Pair(false, UiText(R.string.stream_validation_empty_url))
         }
         if (!HttpSecurityUtils.isAllowedHttpUrl(url)) {
-            return@withContext Pair(false, "Unsupported URL scheme")
+            return@withContext Pair(false, UiText(R.string.stream_validation_unsupported_scheme))
         }
 
         try {
             val streamUrl = URL(url.trim())
             val connection = streamUrl.openConnection() as? HttpURLConnection
-                ?: return@withContext Pair(false, "Unsupported connection")
+                ?: return@withContext Pair(false, UiText(R.string.stream_validation_unsupported_connection))
             connection.requestMethod = "HEAD"
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
@@ -42,16 +44,16 @@ object StreamUrlUtils {
             connection.disconnect()
 
             if (responseCode == HttpURLConnection.HTTP_OK) {
-                Pair(true, "Stream URL is valid")
+                Pair(true, UiText(R.string.stream_validation_valid))
             } else {
-                Pair(false, "HTTP $responseCode")
+                Pair(false, UiText(R.string.stream_validation_http, listOf(responseCode)))
             }
         } catch (e: IOException) {
             Log.e(TAG, "Error validating stream URL: $url", e)
-            Pair(false, "Network error: ${e.message}")
+            Pair(false, UiText(R.string.stream_validation_network_error, listOf(e.message)))
         } catch (e: Exception) {
             Log.e(TAG, "Invalid stream URL: $url", e)
-            Pair(false, "Invalid URL: ${e.message}")
+            Pair(false, UiText(R.string.stream_validation_invalid_url, listOf(e.message)))
         }
     }
 
@@ -60,11 +62,11 @@ object StreamUrlUtils {
      */
     fun validateStreamUrlWithCallback(url: String, callback: StreamUrlCallback) {
         if (url.isEmpty()) {
-            callback.onResult(false, "URL is empty")
+            callback.onResult(false, UiText(R.string.stream_validation_empty_url))
             return
         }
         if (!HttpSecurityUtils.isAllowedHttpUrl(url)) {
-            callback.onResult(false, "Unsupported URL scheme")
+            callback.onResult(false, UiText(R.string.stream_validation_unsupported_scheme))
             return
         }
 
@@ -73,7 +75,7 @@ object StreamUrlUtils {
                 val streamUrl = URL(url.trim())
                 val connection = streamUrl.openConnection() as? HttpURLConnection
                     ?: run {
-                        callback.onResult(false, "Unsupported connection")
+                        callback.onResult(false, UiText(R.string.stream_validation_unsupported_connection))
                         return@Thread
                     }
                 connection.requestMethod = "HEAD"
@@ -85,16 +87,16 @@ object StreamUrlUtils {
                 connection.disconnect()
 
                 if (responseCode == HttpURLConnection.HTTP_OK) {
-                    callback.onResult(true, "Stream URL is valid")
+                    callback.onResult(true, UiText(R.string.stream_validation_valid))
                 } else {
-                    callback.onResult(false, "HTTP $responseCode")
+                    callback.onResult(false, UiText(R.string.stream_validation_http, listOf(responseCode)))
                 }
             } catch (e: IOException) {
                 Log.e(TAG, "Error validating stream URL: $url", e)
-                callback.onResult(false, "Network error: ${e.message}")
+                callback.onResult(false, UiText(R.string.stream_validation_network_error, listOf(e.message)))
             } catch (e: Exception) {
                 Log.e(TAG, "Invalid stream URL: $url", e)
-                callback.onResult(false, "Invalid URL: ${e.message}")
+                callback.onResult(false, UiText(R.string.stream_validation_invalid_url, listOf(e.message)))
             }
         }.start()
     }

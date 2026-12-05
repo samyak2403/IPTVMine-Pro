@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.journeyapps.barcodescanner.CaptureManager
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.ui.theme.IPTVMineProTheme
 
 class QrScannerActivity : ComponentActivity() {
@@ -81,12 +82,12 @@ class QrScannerActivity : ComponentActivity() {
                     containerColor = Color.White,
                     topBar = {
                         TopAppBar(
-                            title = { Text("Scan QR Code") },
+                            title = { Text(context.getString(R.string.i18n_scan_qr_code)) },
                             navigationIcon = {
                                 IconButton(onClick = { finish() }) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back"
+                                        contentDescription = context.getString(R.string.desc_back)
                                     )
                                 }
                             },
@@ -102,7 +103,7 @@ class QrScannerActivity : ComponentActivity() {
                                 ) {
                                     Icon(
                                         imageVector = if (torchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
-                                        contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash"
+                                        contentDescription = if (torchEnabled) context.getString(R.string.i18n_turn_off_flash) else context.getString(R.string.i18n_turn_on_flash)
                                     )
                                 }
                             },
@@ -155,7 +156,7 @@ class QrScannerActivity : ComponentActivity() {
                             Spacer(modifier = Modifier.height(24.dp))
 
                             Text(
-                                text = "Align Provider QR Code Inside Frame",
+                                text = context.getString(R.string.i18n_align_provider_qr_code_inside_frame),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF111827),
@@ -165,7 +166,7 @@ class QrScannerActivity : ComponentActivity() {
                             Spacer(modifier = Modifier.height(8.dp))
 
                             Text(
-                                text = "Supports IPTV (.m3u, LiveTV.json) and VOD Scraper (.json) links. Your provider will be detected and added automatically.",
+                                text = context.getString(R.string.i18n_supports_iptv_m3u_livetv_json_and_vod_scraper_json),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF4B5563),
                                 textAlign = TextAlign.Center
@@ -178,7 +179,7 @@ class QrScannerActivity : ComponentActivity() {
                                 .fillMaxWidth()
                                 .height(48.dp)
                         ) {
-                            Text("Cancel")
+                            Text(context.getString(R.string.i18n_cancel))
                         }
                     }
                 }

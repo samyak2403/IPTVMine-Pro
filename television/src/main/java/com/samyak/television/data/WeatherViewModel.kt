@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.samyak.television.R
 import com.samyak.television.model.GeocodingResponse
 import com.samyak.television.model.WeatherResponse
 import com.samyak.television.model.CurrentWeather
@@ -103,7 +104,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     fun searchCity(query: String) {
         val key = _apiKey.value
         if (key.isBlank()) {
-            _searchError.value = "Please configure an API Key first"
+            _searchError.value = getApplication<android.app.Application>().getString(R.string.tv_please_configure_an_api_key_first)
             return
         }
         if (query.isBlank()) {
@@ -123,7 +124,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                         val errorBody = response.body?.string() ?: ""
                         Log.e(TAG, "Search city failed: $errorBody")
                         withContext(Dispatchers.Main) {
-                            _searchError.value = "Search failed: Code ${response.code}"
+                            _searchError.value = getApplication<android.app.Application>().getString(R.string.tv_search_failed_code, response.code)
                             _searchResults.value = emptyList()
                         }
                     } else {
@@ -133,7 +134,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                         withContext(Dispatchers.Main) {
                             _searchResults.value = list
                             if (list.isEmpty()) {
-                                _searchError.value = "No cities found"
+                                _searchError.value = getApplication<android.app.Application>().getString(R.string.tv_no_cities_found)
                             }
                         }
                     }
@@ -141,7 +142,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: Exception) {
                 Log.e(TAG, "Search city exception", e)
                 withContext(Dispatchers.Main) {
-                    _searchError.value = "Error: ${e.localizedMessage ?: "Unknown connection error"}"
+                    _searchError.value = getApplication<android.app.Application>().getString(R.string.tv_error, e.localizedMessage ?: getApplication<android.app.Application>().getString(R.string.tv_unknown_connection))
                 }
             } finally {
                 withContext(Dispatchers.Main) {
@@ -154,7 +155,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     fun fetchWeather() {
         val key = _apiKey.value
         if (key.isBlank()) {
-            _weatherState.value = WeatherState.Error("API Key is missing. Please configure it.")
+            _weatherState.value = WeatherState.Error(getApplication<android.app.Application>().getString(R.string.tv_api_key_is_missing_please_configure_it))
             return
         }
 
@@ -198,7 +199,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
                     withContext(Dispatchers.Main) {
                         _weatherState.value = WeatherState.Error(
-                            "API Error: Current=$codeW, Forecast=$codeF\n${if (errW.isNotBlank()) errW else errF}"
+                            getApplication<android.app.Application>().getString(R.string.tv_api_error_current_forecast, codeW, codeF, if (errW.isNotBlank()) errW else errF)
                         )
                     }
                 } else {
@@ -208,7 +209,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     if (jsonWeather.isNullOrBlank() || jsonForecast.isNullOrBlank()) {
                         Log.e(TAG, "Empty response body: weather=${jsonWeather?.length}, forecast=${jsonForecast?.length}")
                         withContext(Dispatchers.Main) {
-                            _weatherState.value = WeatherState.Error("Empty response from weather server. Please try again.")
+                            _weatherState.value = WeatherState.Error(getApplication<android.app.Application>().getString(R.string.tv_empty_response_from_weather_server_please_try_again))
                         }
                         return@launch
                     }
@@ -225,7 +226,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: Exception) {
                 Log.e(TAG, "Fetch weather exception", e)
                 withContext(Dispatchers.Main) {
-                    _weatherState.value = WeatherState.Error("Connection Error: ${e.localizedMessage ?: "Failed to connect to weather server"}")
+                    _weatherState.value = WeatherState.Error(getApplication<android.app.Application>().getString(R.string.tv_connection_error, e.localizedMessage ?: getApplication<android.app.Application>().getString(R.string.tv_weather_connect_failed)))
                 }
             }
         }

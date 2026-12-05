@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.*
 import com.samyak.iptvminepro.ui.components.MovieCard
 import com.samyak.iptvminepro.ui.viewmodel.MoviesViewModel
@@ -106,21 +107,21 @@ fun MoviesScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Movie,
-                        contentDescription = "No Movies",
+                        contentDescription = context.getString(R.string.i18n_no_movies),
                         tint = Color(0xFF6B7280),
                         modifier = Modifier
                             .size(100.dp)
                             .padding(bottom = 16.dp)
                     )
                     Text(
-                        text = "VOD Movies & Series",
+                        text = context.getString(R.string.i18n_vod_movies_series),
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                     Text(
-                        text = "Please add a Vega Movies provider in Settings to browse and play movies and web series.",
+                        text = context.getString(R.string.i18n_please_add_a_vega_movies_provider_in_settings_to),
                         fontSize = 15.sp,
                         color = Color(0xFF6B7280),
                         textAlign = TextAlign.Center,
@@ -142,7 +143,7 @@ fun MoviesScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text(selectedProvider?.title ?: "Select Provider")
+                        Text(selectedProvider?.title ?: context.getString(R.string.i18n_select_provider))
                     }
                     DropdownMenu(
                         expanded = dropdownExpanded,
@@ -239,9 +240,9 @@ fun MoviesScreen(
                         ) {
                             Text(
                                 text = if (scrapers.isEmpty())
-                                    "No extensions installed. Please install an extension from Settings."
+                                    context.getString(R.string.i18n_no_extensions_installed_please_install_an_extension_from_settings)
                                 else
-                                    "No movies or shows found",
+                                    context.getString(R.string.i18n_no_movies_or_shows_found),
                                 color = Color(0xFF6B7280),
                                 fontSize = 16.sp,
                                 textAlign = TextAlign.Center
@@ -254,7 +255,7 @@ fun MoviesScreen(
                                     ),
                                     border = BorderStroke(1.dp, Color(0xFF26A69A))
                                 ) {
-                                    Text("Retry")
+                                    Text(context.getString(R.string.btn_retry))
                                 }
                             }
                         }

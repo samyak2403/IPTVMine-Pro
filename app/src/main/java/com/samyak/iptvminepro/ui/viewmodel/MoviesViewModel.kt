@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.*
 import com.samyak.iptvminepro.provider.ExtensionRepository
 import com.samyak.iptvminepro.provider.MovieCacheStore
@@ -366,7 +367,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
             throw e
         } catch (e: Exception) {
             Log.e("MoviesViewModel", "Error loading scrapers", e)
-            _error.value = e.message ?: "Failed to load extensions"
+            _error.value = e.message ?: context.getString(R.string.i18n_failed_to_load_extensions)
             if (_scrapers.value.isEmpty()) {
                 _scrapers.value = emptyList()
                 _selectedScraper.value = null
@@ -420,7 +421,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
                 throw e
             } catch (e: Exception) {
                 Log.e("MoviesViewModel", "Error loading catalog/movies: ${e.message}", e)
-                _error.value = e.message ?: "Failed to load ${scraper.display_name}"
+                _error.value = e.message ?: context.getString(R.string.i18n_failed_to_load, scraper.display_name)
                 if (_categories.value.isEmpty()) {
                     _categories.value = emptyList()
                     _selectedCategory.value = null

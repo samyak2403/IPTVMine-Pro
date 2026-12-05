@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.network.DnsMode
 import com.samyak.iptvminepro.network.DnsPreferenceManager
 import kotlinx.coroutines.launch
@@ -56,9 +57,9 @@ fun DnsSettingsScreen(
             isTesting = false
             testSuccess = success
             testResult = when {
-                latency == -1L -> "Please enter a valid DoH URL"
-                success -> "Resolving in ${latency}ms"
-                else -> "Failed to reach resolver"
+                latency == -1L -> context.getString(R.string.i18n_please_enter_a_valid_doh_url)
+                success -> context.getString(R.string.i18n_resolving_in_ms, latency)
+                else -> context.getString(R.string.i18n_failed_to_reach_resolver)
             }
         }
     }
@@ -99,14 +100,14 @@ fun DnsSettingsScreen(
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text(
-                            text = "Encrypted DNS Protection",
+                            text = context.getString(R.string.i18n_encrypted_dns_protection),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "DNS over HTTPS (DoH) encrypts all domain name lookups with TLS. This stops ISPs and local networks from tracking your activity, prevents DNS poisoning, and unblocks restricted media providers.",
+                            text = context.getString(R.string.i18n_dns_over_https_doh_encrypts_all_domain_name_lookups),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
                             lineHeight = 18.sp
@@ -134,14 +135,14 @@ fun DnsSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Active Resolver",
+                            text = context.getString(R.string.i18n_active_resolver),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = currentMode.title,
+                            text = context.getString(currentMode.titleRes),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (currentMode == DnsMode.OFF) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -188,14 +189,14 @@ fun DnsSettingsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = "Test", fontSize = 13.sp)
+                            Text(text = context.getString(R.string.i18n_test), fontSize = 13.sp)
                         }
                     }
                 }
             }
 
             Text(
-                text = "SELECT DNS RESOLVER",
+                text = context.getString(R.string.i18n_select_dns_resolver),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
@@ -214,7 +215,7 @@ fun DnsSettingsScreen(
                             currentMode = mode
                             DnsPreferenceManager.setMode(context, mode)
                             Toast
-                                .makeText(context, "DNS set to ${mode.title}", Toast.LENGTH_SHORT)
+                                .makeText(context, context.getString(R.string.i18n_dns_set_to, context.getString(mode.titleRes)), Toast.LENGTH_SHORT)
                                 .show()
                             runTest(mode, if (mode == DnsMode.CUSTOM) customUrl else null)
                         }
@@ -250,7 +251,7 @@ fun DnsSettingsScreen(
                                 onClick = {
                                     currentMode = mode
                                     DnsPreferenceManager.setMode(context, mode)
-                                    Toast.makeText(context, "DNS set to ${mode.title}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.i18n_dns_set_to, context.getString(mode.titleRes)), Toast.LENGTH_SHORT).show()
                                     runTest(mode, if (mode == DnsMode.CUSTOM) customUrl else null)
                                 },
                                 colors = RadioButtonDefaults.colors(
@@ -264,12 +265,12 @@ fun DnsSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = mode.title,
+                                        text = context.getString(mode.titleRes),
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    if (mode.badge.isNotEmpty()) {
+                                    if (context.getString(mode.badgeRes).isNotEmpty()) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
                                             color = if (isSelected) {
@@ -284,7 +285,7 @@ fun DnsSettingsScreen(
                                             }
                                         ) {
                                             Text(
-                                                text = mode.badge,
+                                                text = context.getString(mode.badgeRes),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -294,7 +295,7 @@ fun DnsSettingsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = mode.subtitle,
+                                    text = context.getString(mode.subtitleRes),
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     lineHeight = 17.sp
@@ -313,7 +314,7 @@ fun DnsSettingsScreen(
                                     OutlinedTextField(
                                         value = customUrl,
                                         onValueChange = { customUrl = it },
-                                        label = { Text("DoH Endpoint URL") },
+                                        label = { Text(context.getString(R.string.i18n_doh_endpoint_url)) },
                                         placeholder = { Text("https://example.com/dns-query") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(
@@ -339,12 +340,12 @@ fun DnsSettingsScreen(
                                             onClick = {
                                                 keyboardController?.hide()
                                                 DnsPreferenceManager.setCustomUrl(context, customUrl)
-                                                Toast.makeText(context, "Custom DoH URL saved", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, context.getString(R.string.i18n_custom_doh_url_saved), Toast.LENGTH_SHORT).show()
                                                 runTest(DnsMode.CUSTOM, customUrl)
                                             },
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
-                                            Text("Save & Apply")
+                                            Text(context.getString(R.string.i18n_save_apply))
                                         }
                                     }
                                 }

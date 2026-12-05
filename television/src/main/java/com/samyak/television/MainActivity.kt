@@ -73,6 +73,7 @@ import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.*
 import coil.compose.AsyncImage
+import com.samyak.television.R
 import com.samyak.television.data.ProviderRepository
 import com.samyak.television.data.StartupTabPreferenceManager
 import com.samyak.television.data.TelevisionViewModel
@@ -361,7 +362,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.Filled.Home,
                         unselectedIcon = Icons.Outlined.Home,
-                        label = "Home",
+                        label = context.getString(R.string.tv_home),
                         isSelected = activeScreenIndex == 1,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -372,7 +373,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.Filled.Sensors,
                         unselectedIcon = Icons.Outlined.Sensors,
-                        label = "Live TV",
+                        label = context.getString(R.string.tv_live_tv),
                         isSelected = activeScreenIndex == 0,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -383,7 +384,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.Filled.Search,
                         unselectedIcon = Icons.Outlined.Search,
-                        label = "Search",
+                        label = context.getString(R.string.tv_search),
                         isSelected = activeScreenIndex == 2,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -394,7 +395,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.Filled.GridView,
                         unselectedIcon = Icons.Outlined.GridView,
-                        label = "Extensions",
+                        label = context.getString(R.string.tv_extensions),
                         isSelected = activeScreenIndex == 3,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -405,7 +406,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.AutoMirrored.Filled.PlaylistPlay,
                         unselectedIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                        label = "Playlists",
+                        label = context.getString(R.string.tv_playlists),
                         isSelected = activeScreenIndex == 4,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -416,7 +417,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.Filled.Speed,
                         unselectedIcon = Icons.Outlined.Speed,
-                        label = "Speed Test",
+                        label = context.getString(R.string.tv_speed_test),
                         isSelected = activeScreenIndex == 5,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -427,7 +428,7 @@ fun TelevisionApp(
                     SidebarItem(
                         selectedIcon = Icons.Filled.Cloud,
                         unselectedIcon = Icons.Outlined.Cloud,
-                        label = "Weather",
+                        label = context.getString(R.string.tv_weather),
                         isSelected = activeScreenIndex == 7,
                         buttonSize = itemButtonSize,
                         iconSize = iconSize,
@@ -437,7 +438,7 @@ fun TelevisionApp(
                     )
 
                     if (onSwitchToMobile != null) {
-                        val mobileLabel = if (isConnected) "Mobile UI" else "Mobile (Offline)"
+                        val mobileLabel = if (isConnected) context.getString(R.string.tv_mobile_ui) else context.getString(R.string.tv_mobile_offline)
                         SidebarItem(
                             selectedIcon = Icons.Filled.PhoneAndroid,
                             unselectedIcon = Icons.Outlined.PhoneAndroid,
@@ -602,6 +603,7 @@ fun LiveTvScreen(
     onChannelClick: (Channel) -> Unit,
     primaryFocusRequester: FocusRequester? = null
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val ottInsets = rememberOttSafeInsets()
     val filteredChannels = remember(channels, selectedCategory) {
         if (selectedCategory == "All") {
@@ -640,7 +642,7 @@ fun LiveTvScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Live Now",
+                    text = i18nContext.getString(R.string.tv_live_now),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OttLiveRed
@@ -671,7 +673,7 @@ fun LiveTvScreen(
                             .onFocusChanged { isFocused = it.isFocused }
                     ) {
                         Text(
-                            text = categoryName,
+                            text = if (categoryName == "All") i18nContext.getString(R.string.tv_category_all) else if (categoryName == Channel.DEFAULT_CATEGORY) i18nContext.getString(R.string.tv_uncategorized) else categoryName,
                             fontSize = 13.sp,
                             fontWeight = if (isCatSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
                             color = if (isFocused) OttBgPrimary else if (isCatSelected) OttAmberStreaming else OttWhite.copy(alpha = 0.85f),
@@ -712,7 +714,7 @@ fun LiveTvScreen(
                 }
                 filteredChannels.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(text = "No TV channels found", color = OttTextSecondary, fontSize = 14.sp)
+                        Text(text = i18nContext.getString(R.string.tv_no_tv_channels_found), color = OttTextSecondary, fontSize = 14.sp)
                     }
                 }
                 else -> {
@@ -830,7 +832,7 @@ fun ManageProvidersScreen(
                 .padding(end = 24.dp)
         ) {
             Text(
-                text = "Configured Providers",
+                text = context.getString(R.string.tv_configured_providers),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = OttWhite,
@@ -908,7 +910,7 @@ fun ManageProvidersScreen(
                                     Modifier
                                 }
                             ) {
-                                Text(text = "Delete")
+                                Text(text = context.getString(R.string.tv_delete))
                             }
                         }
                     }
@@ -928,7 +930,7 @@ fun ManageProvidersScreen(
                 .padding(start = 16.dp)
         ) {
             Text(
-                text = "Add Provider Source",
+                text = context.getString(R.string.tv_add_provider_source),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = OttWhite,
@@ -966,7 +968,7 @@ fun ManageProvidersScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "IPTV Playlist (M3U)",
+                            context.getString(R.string.tv_iptv_playlist_m3u),
                             fontSize = 12.sp,
                             color = if (providerType == ProviderType.IPTV) OttBgPrimary else OttWhite,
                             fontWeight = FontWeight.Bold
@@ -991,7 +993,7 @@ fun ManageProvidersScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "Vega Provider",
+                            context.getString(R.string.tv_vega_provider),
                             fontSize = 12.sp,
                             color = if (providerType == ProviderType.VEGA) OttBgPrimary else OttWhite,
                             fontWeight = FontWeight.Bold
@@ -1003,7 +1005,7 @@ fun ManageProvidersScreen(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Provider Name", color = OttTextSecondary) },
+                label = { Text(context.getString(R.string.tv_provider_name), color = OttTextSecondary) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = OttWhite,
@@ -1035,7 +1037,7 @@ fun ManageProvidersScreen(
                 onValueChange = { url = it },
                 label = {
                     Text(
-                        if (providerType == ProviderType.IPTV) "M3U URL" else "Vega URL or ID (e.g. @vega-org)",
+                        if (providerType == ProviderType.IPTV) "M3U URL" else context.getString(R.string.tv_vega_url_or_id_e_g_vega_org),
                         color = OttTextSecondary
                     )
                 },
@@ -1085,7 +1087,7 @@ fun ManageProvidersScreen(
                 shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "Add Provider", fontWeight = FontWeight.Bold)
+                Text(text = context.getString(R.string.tv_add_provider), fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1105,12 +1107,12 @@ fun ManageProvidersScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Home,
-                    contentDescription = "Startup Tab",
+                    contentDescription = context.getString(R.string.tv_startup_tab),
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Startup Tab: ${StartupTabPreferenceManager.tvLabelFor(startupTab)}",
+                    text = context.getString(R.string.tv_startup_tab_2, context.getString(StartupTabPreferenceManager.tvLabelResFor(startupTab))),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1131,11 +1133,11 @@ fun ManageProvidersScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PhoneAndroid,
-                        contentDescription = "Switch to Mobile UI",
+                        contentDescription = context.getString(R.string.tv_switch_to_mobile_ui),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "Switch to Mobile UI")
+                    Text(text = context.getString(R.string.tv_switch_to_mobile_ui))
                 }
             }
         }

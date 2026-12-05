@@ -131,10 +131,10 @@ class DownloadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Downloads",
+                getString(R.string.setting_downloads),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Notifications for movie downloads"
+                description = getString(R.string.i18n_notifications_for_movie_downloads)
                 setShowBadge(false)
             }
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -157,17 +157,17 @@ class DownloadService : Service() {
         val activeTasks = tasks.filter { it.status == DownloadStatus.DOWNLOADING }
         val pendingTasks = tasks.filter { it.status == DownloadStatus.PENDING }
 
-        val title = "Downloading Movies"
+        val title = getString(R.string.i18n_downloading_movies)
         val contentText = when {
             activeTasks.isNotEmpty() -> {
                 val task = activeTasks[0]
                 val pct = (task.progress * 100).toInt()
                 val totalCount = activeTasks.size + pendingTasks.size
-                if (totalCount > 1) "${task.title} ($pct%) + ${totalCount - 1} more"
+                if (totalCount > 1) resources.getQuantityString(R.plurals.notification_download_more, totalCount - 1, task.title, pct, totalCount - 1)
                 else "${task.title} ($pct%)"
             }
-            pendingTasks.isNotEmpty() -> "Waiting in queue..."
-            else -> "Downloads active"
+            pendingTasks.isNotEmpty() -> getString(R.string.i18n_waiting_in_queue)
+            else -> getString(R.string.i18n_downloads_active)
         }
 
         val progress = if (activeTasks.isNotEmpty()) (activeTasks[0].progress * 100).toInt() else 0

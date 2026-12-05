@@ -83,7 +83,7 @@ fun ChannelCard(channel: Channel, onClick: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = channel.category,
+                text = if (channel.category == Channel.DEFAULT_CATEGORY) androidx.compose.ui.res.stringResource(com.samyak.iptvminepro.R.string.i18n_uncategorized) else channel.category,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 fontSize = 12.sp,
                 maxLines = 1,

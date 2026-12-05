@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.samyak.television.R
 import com.samyak.television.model.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +51,7 @@ class TelevisionViewModel(application: Application) : AndroidViewModel(applicati
             for (provider in providers) {
                 if (provider.isActive && provider.safeType == com.samyak.television.model.ProviderType.IPTV) {
                     Log.d(TAG, "Loading channels from provider: ${provider.title}")
-                    val list = ChannelsLoader.fetchChannels(provider.url, provider.title)
+                    val list = ChannelsLoader.fetchChannels(getApplication(), provider.url, provider.title)
                     allChannels.addAll(list)
                 }
             }
@@ -65,7 +66,7 @@ class TelevisionViewModel(application: Application) : AndroidViewModel(applicati
                 _categories.value = categoryList
                 _isLoading.value = false
                 if (allChannels.isEmpty()) {
-                    _errorMessage.value = "No channels loaded. Check your Internet connection and playlist URL."
+                    _errorMessage.value = getApplication<android.app.Application>().getString(R.string.tv_no_channels_loaded_check_your_internet_connection_and_playlist)
                 }
                 Log.d(TAG, "Loaded ${allChannels.size} channels total, categories: ${categoryList.size}")
             }

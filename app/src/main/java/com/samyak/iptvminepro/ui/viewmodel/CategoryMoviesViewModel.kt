@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.provider.VegaProviderRunner
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,7 +127,7 @@ class CategoryMoviesViewModel(
             } catch (e: Exception) {
                 Log.e("CategoryMoviesViewModel", "Error loading movies", e)
                 if (!isNextPage) {
-                    _errorMessage.value = "Error fetching content: ${e.message}"
+                    _errorMessage.value = context.getString(R.string.i18n_error_fetching_content, e.message)
                 }
             } finally {
                 _isLoading.value = false

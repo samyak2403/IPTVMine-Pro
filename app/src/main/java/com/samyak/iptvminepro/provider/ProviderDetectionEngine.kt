@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.ProviderType
 import com.samyak.iptvminepro.model.VegaProvider
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,10 @@ object ProviderDetectionEngine {
         val title: String,
         val url: String,
         val userAgent: String? = null
-    )
+    ) {
+        @get:androidx.annotation.StringRes
+        val titleFallbackRes: Int get() = R.string.provider_default_name
+    }
 
     private val VIDEO_EXTENSIONS = setOf(
         ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm",
@@ -138,7 +142,7 @@ object ProviderDetectionEngine {
 
     fun deriveProviderTitle(rawUrl: String): String {
         val trimmed = rawUrl.trim().removeSuffix("/")
-        if (trimmed.startsWith("@")) return trimmed.removePrefix("@").ifBlank { "Provider" }
+        if (trimmed.startsWith("@")) return trimmed.removePrefix("@").ifBlank { "" }
         val withoutQuery = trimmed.substringBefore("?").substringBefore("#")
         val afterScheme = withoutQuery.substringAfter("://", withoutQuery)
         val segments = afterScheme.split('/').filter { it.isNotBlank() }
@@ -155,7 +159,7 @@ object ProviderDetectionEngine {
             }
         }
         val host = segments.firstOrNull()?.removePrefix("www.")
-        return host?.ifBlank { null } ?: "Provider"
+        return host?.ifBlank { null } ?: ""
     }
 
     private fun isProviderCandidateUrl(value: String): Boolean {

@@ -1,5 +1,6 @@
 package com.samyak.television.data
 
+import com.samyak.television.R
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
@@ -10,11 +11,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class StartupTab(val key: String, val label: String) {
-    HOME("HOME", "Home"),
-    LIVE_TV("LIVE_TV", "Live TV"),
-    MOVIES("MOVIES", "Movies"),
-    CATEGORIES("CATEGORIES", "Categories");
+enum class StartupTab(val key: String, @androidx.annotation.StringRes val labelRes: Int) {
+    HOME("HOME", R.string.tv_home),
+    LIVE_TV("LIVE_TV", R.string.tv_live_tv),
+    MOVIES("MOVIES", R.string.tv_movies),
+    CATEGORIES("CATEGORIES", R.string.tv_categories);
 
     companion object {
         fun fromKey(key: String?): StartupTab {
@@ -109,11 +110,12 @@ object StartupTabPreferenceManager {
         }
     }
 
-    fun tvLabelFor(tab: StartupTab): String {
+    @androidx.annotation.StringRes
+    fun tvLabelResFor(tab: StartupTab): Int {
         return when (tab) {
-            StartupTab.HOME -> "Auto (Smart Default)"
-            StartupTab.LIVE_TV, StartupTab.CATEGORIES -> "Live TV"
-            StartupTab.MOVIES -> "Movies & Shows"
+            StartupTab.HOME -> R.string.tv_auto_smart_default
+            StartupTab.LIVE_TV, StartupTab.CATEGORIES -> R.string.tv_live_tv
+            StartupTab.MOVIES -> R.string.tv_movies_shows
         }
     }
 

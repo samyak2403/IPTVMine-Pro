@@ -37,13 +37,14 @@ fun TelevisionScreen(
     onChannelClick: (com.samyak.iptvminepro.model.Channel) -> Unit,
     onAddProviderClick: (() -> Unit)? = null
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val channels by viewModel.filteredChannels.observeAsState(emptyList())
     val allChannels by viewModel.channels.observeAsState(emptyList())
     val categories by viewModel.categories.observeAsState(emptyList())
     val isLoading by viewModel.isLoading.observeAsState(false)
     val errorMessage by viewModel.error.observeAsState(null)
 
-    var selectedCategory by remember { mutableStateOf("All") }
+    var selectedCategory by remember { mutableStateOf(i18nContext.getString(R.string.category_all)) }
 
     LaunchedEffect(Unit) {
         viewModel.loadIfNeeded()
@@ -73,7 +74,7 @@ fun TelevisionScreen(
                     FilterChip(
                         selected = isSelected,
                         onClick = { selectedCategory = category },
-                        label = { Text(category) },
+                        label = { Text(if (category == "All") i18nContext.getString(R.string.category_all) else if (category == com.samyak.iptvminepro.model.Channel.DEFAULT_CATEGORY) i18nContext.getString(R.string.i18n_uncategorized) else category) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -111,13 +112,13 @@ fun TelevisionScreen(
                 ) {
                     androidx.compose.foundation.Image(
                         painter = androidx.compose.ui.res.painterResource(id = R.drawable.undraw_files_missing_ntwe),
-                        contentDescription = "Error",
+                        contentDescription = i18nContext.getString(R.string.desc_error),
                         modifier = Modifier
                             .size(150.dp)
                             .padding(bottom = 16.dp)
                     )
                     Text(
-                        text = errorMessage ?: "Unknown Error occurred",
+                        text = errorMessage ?: i18nContext.getString(R.string.i18n_unknown_error_occurred_2),
                         color = MaterialTheme.colorScheme.error,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         fontSize = 14.sp
@@ -133,7 +134,7 @@ fun TelevisionScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Add Provider")
+                            Text(i18nContext.getString(R.string.desc_add_provider))
                         }
                     }
                 }
@@ -146,13 +147,13 @@ fun TelevisionScreen(
                 ) {
                     androidx.compose.foundation.Image(
                         painter = androidx.compose.ui.res.painterResource(id = R.drawable.undraw_files_missing_ntwe),
-                        contentDescription = "No channels",
+                        contentDescription = i18nContext.getString(R.string.i18n_no_channels),
                         modifier = Modifier
                             .size(150.dp)
                             .padding(bottom = 16.dp)
                     )
                     Text(
-                        text = "No TV channels found",
+                        text = i18nContext.getString(R.string.i18n_no_tv_channels_found),
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         fontSize = 16.sp
@@ -168,7 +169,7 @@ fun TelevisionScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Add Provider")
+                            Text(i18nContext.getString(R.string.desc_add_provider))
                         }
                     }
                 }

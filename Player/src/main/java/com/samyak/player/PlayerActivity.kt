@@ -434,7 +434,7 @@ class PlayerActivity : AppCompatActivity() {
 
         if (channelStreamUrl.isNullOrBlank()) {
             Log.e(TAG, "No valid channel stream url received in onNewIntent")
-            showError("Invalid stream link: empty or blank")
+            showError(getString(R.string.i18n_invalid_stream_link_empty_or_blank))
             return
         }
 
@@ -465,7 +465,7 @@ class PlayerActivity : AppCompatActivity() {
 
         if (channelStreamUrl.isNullOrBlank()) {
             Log.e(TAG, "No valid channel stream url received")
-            showError("Invalid stream link: empty or blank")
+            showError(getString(R.string.i18n_invalid_stream_link_empty_or_blank))
             return
         }
 
@@ -741,14 +741,14 @@ class PlayerActivity : AppCompatActivity() {
             if (group.type == C.TRACK_TYPE_AUDIO) {
                 for (trackIndex in 0 until group.length) {
                     val format = group.getTrackFormat(trackIndex)
-                    val language = format.language ?: "Unknown"
+                    val language = format.language.orEmpty()
                     val label = format.label ?: ""
                     val channels = when (format.channelCount) {
-                        1 -> "Mono"
-                        2 -> "Stereo"
+                        1 -> getString(R.string.i18n_mono)
+                        2 -> getString(R.string.i18n_stereo)
                         6 -> "5.1"
                         8 -> "7.1"
-                        else -> "${format.channelCount}ch"
+                        else -> getString(R.string.i18n_ch, format.channelCount)
                     }
                     val trackName = buildString {
                         if (label.isNotEmpty()) {
@@ -768,6 +768,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun getLanguageName(languageCode: String): String {
+        if (languageCode.isBlank() || languageCode == "und") return getString(R.string.player_unknown_language)
         return try {
             java.util.Locale(languageCode).displayLanguage
         } catch (e: Exception) {
@@ -778,7 +779,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showAudioTrackSelector() {
         val audioTracks = getAvailableAudioTracks()
         if (audioTracks.isEmpty()) {
-            Toast.makeText(this, "No audio tracks available", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.i18n_no_audio_tracks_available), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -786,12 +787,12 @@ class PlayerActivity : AppCompatActivity() {
         val currentTrackIndex = getCurrentAudioTrackIndex()
 
         android.app.AlertDialog.Builder(this)
-            .setTitle("Select Audio Track")
+            .setTitle(getString(R.string.i18n_select_audio_track))
             .setSingleChoiceItems(trackNames, currentTrackIndex) { dialog, which ->
                 selectAudioTrack(which)
                 dialog.dismiss()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.cancel), null)
             .show()
     }
 
@@ -823,8 +824,8 @@ class PlayerActivity : AppCompatActivity() {
                                         TrackSelectionOverride(group.mediaTrackGroup, i)
                                     )
                             )
-                            val trackName = getAvailableAudioTracks().getOrNull(trackIndex)?.second ?: "Track ${trackIndex + 1}"
-                            Toast.makeText(this, "Audio: $trackName", Toast.LENGTH_SHORT).show()
+                            val trackName = getAvailableAudioTracks().getOrNull(trackIndex)?.second ?: getString(R.string.i18n_track, trackIndex + 1)
+                            Toast.makeText(this, getString(R.string.i18n_audio, trackName), Toast.LENGTH_SHORT).show()
                             return
                         }
                         currentIndex++
@@ -855,7 +856,7 @@ class PlayerActivity : AppCompatActivity() {
             if (group.type == C.TRACK_TYPE_TEXT) {
                 for (trackIndex in 0 until group.length) {
                     val format = group.getTrackFormat(trackIndex)
-                    val language = format.language ?: "Unknown"
+                    val language = format.language.orEmpty()
                     val label = format.label ?: ""
                     val trackName = buildString {
                         if (label.isNotEmpty()) {
@@ -893,23 +894,23 @@ class PlayerActivity : AppCompatActivity() {
     private fun showSubtitleTrackSelector() {
         val subtitleTracks = getAvailableSubtitleTracks()
         if (subtitleTracks.isEmpty()) {
-            Toast.makeText(this, "No subtitles available", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.i18n_no_subtitles_available), Toast.LENGTH_SHORT).show()
             return
         }
 
         val options = mutableListOf<String>()
-        options.add("Off")
+        options.add(getString(R.string.i18n_off))
         options.addAll(subtitleTracks.map { it.second })
 
         val currentTrackIndex = getCurrentSubtitleTrackIndex()
 
         android.app.AlertDialog.Builder(this)
-            .setTitle("Select Subtitles")
+            .setTitle(getString(R.string.i18n_select_subtitles))
             .setSingleChoiceItems(options.toTypedArray(), currentTrackIndex) { dialog, which ->
                 selectSubtitleTrack(which - 1)
                 dialog.dismiss()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.cancel), null)
             .show()
     }
 
@@ -920,7 +921,7 @@ class PlayerActivity : AppCompatActivity() {
                 // "Off" selected
                 builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 trackSelector?.setParameters(builder)
-                Toast.makeText(this, "Subtitles: Off", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.i18n_subtitles_off), Toast.LENGTH_SHORT).show()
             } else {
                 var currentIndex = 0
                 exoPlayer.currentTracks.groups.forEachIndexed { groupIndex, group ->
@@ -932,8 +933,8 @@ class PlayerActivity : AppCompatActivity() {
                                         TrackSelectionOverride(group.mediaTrackGroup, i)
                                     )
                                 trackSelector?.setParameters(builder)
-                                val trackName = getAvailableSubtitleTracks().getOrNull(trackIndex)?.second ?: "Track ${trackIndex + 1}"
-                                Toast.makeText(this, "Subtitles: $trackName", Toast.LENGTH_SHORT).show()
+                                val trackName = getAvailableSubtitleTracks().getOrNull(trackIndex)?.second ?: getString(R.string.i18n_track, trackIndex + 1)
+                                Toast.makeText(this, getString(R.string.i18n_subtitles, trackName), Toast.LENGTH_SHORT).show()
                                 return
                             }
                             currentIndex++
@@ -1165,7 +1166,7 @@ class PlayerActivity : AppCompatActivity() {
 
         } catch (e: Exception) {
             Log.e(TAG, "Error setting up player", e)
-            showError("Error setting up player: ${e.message}")
+            showError(getString(R.string.i18n_error_setting_up_player, e.message))
         }
     }
 
@@ -1320,7 +1321,7 @@ class PlayerActivity : AppCompatActivity() {
                     nextEpisodeFillProgress.progress = (progressRatio * 1000).toInt()
 
                     val secondsLeft = ((remaining + 999L) / 1000L).coerceIn(1L, 10L)
-                    nextEpisodeText.text = "${getString(R.string.next_episode_btn)} (${secondsLeft}s)"
+                    nextEpisodeText.text = getString(R.string.i18n_s, getString(R.string.next_episode_btn), secondsLeft)
 
                     // Trigger automatic next episode playback when the 10s countdown completes
                     if (remaining <= 350L && !hasAutoPlayedNextEpisode && p.isPlaying) {
@@ -1398,7 +1399,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun playNextEpisode() {
         if (isResolvingNextEpisode) return
         if (!hasNextEpisode()) {
-            Toast.makeText(this, "No next episode available", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.i18n_no_next_episode_available), Toast.LENGTH_SHORT).show()
             return
         }
         val resolver = StreamResolverHolder.resolver ?: return
@@ -1427,7 +1428,7 @@ class PlayerActivity : AppCompatActivity() {
         nextEpisodeOverlay.visibility = View.GONE
         progressBar.visibility = View.VISIBLE
         errorTextView.visibility = View.GONE
-        Toast.makeText(this, "Loading ${nextEpisode.title}...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.i18n_loading, nextEpisode.title), Toast.LENGTH_SHORT).show()
 
         resolver.resolve(
             providerUrl ?: "",
@@ -1443,7 +1444,7 @@ class PlayerActivity : AppCompatActivity() {
                 val first = normalized.firstOrNull()
                 if (first == null || first.url.isBlank()) {
                     progressBar.visibility = View.GONE
-                    Toast.makeText(this, error ?: "Couldn't load the next episode", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, error ?: getString(R.string.i18n_couldn_t_load_the_next_episode), Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 streamCandidates = normalized
@@ -1493,7 +1494,7 @@ class PlayerActivity : AppCompatActivity() {
 
         setupPlayer()
         updateNextEpisodeButtonVisibility()
-        Toast.makeText(this, "Playing $title", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.i18n_playing, title), Toast.LENGTH_SHORT).show()
     }
 
     private fun updateLiveIndicator() {
@@ -1506,7 +1507,7 @@ class PlayerActivity : AppCompatActivity() {
                         val duration = player.duration
 
                         if (duration > 0 && duration - currentPosition < 10000) {
-                            exoLiveText.text = "LIVE"
+                            exoLiveText.text = getString(R.string.i18n_live)
                             exoLiveText.setBackgroundResource(R.drawable.live_indicator_background)
                         } else {
                             val behindLiveMs = duration - currentPosition
@@ -1517,7 +1518,7 @@ class PlayerActivity : AppCompatActivity() {
                             )
                         }
                     } else {
-                        exoLiveText.text = "LIVE"
+                        exoLiveText.text = getString(R.string.i18n_live)
                         exoLiveText.setBackgroundResource(R.drawable.live_indicator_background)
                         exoLiveText.setTextColor(
                             ContextCompat.getColor(this, android.R.color.white)
@@ -1532,9 +1533,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun formatTimeBehindLive(millis: Long): String {
         return if (millis < 60000) {
-            "${millis / 1000}s behind"
+            getString(R.string.i18n_s_behind, millis / 1000)
         } else {
-            "${millis / 60000}m behind"
+            getString(R.string.i18n_m_behind, millis / 60000)
         }
     }
 
@@ -1581,7 +1582,7 @@ class PlayerActivity : AppCompatActivity() {
             playPauseBtn.setImageResource(R.drawable.pause_icon)
         } catch (e: Exception) {
             Log.e(TAG, "Error playing stream", e)
-            showError("Error playing stream: ${e.message}")
+            showError(getString(R.string.i18n_error_playing_stream, e.message))
         }
     }
 
@@ -1611,11 +1612,11 @@ class PlayerActivity : AppCompatActivity() {
             updateScaleMode()
 
             val scaleModeName = when (currentScaleMode) {
-                SCALE_MODE_FILL -> "Fill"
-                SCALE_MODE_ZOOM -> "Zoom"
-                else -> "Fit"
+                SCALE_MODE_FILL -> getString(R.string.i18n_fill)
+                SCALE_MODE_ZOOM -> getString(R.string.i18n_zoom)
+                else -> getString(R.string.i18n_fit)
             }
-            Toast.makeText(this, "Scale Mode: $scaleModeName", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.i18n_scale_mode, scaleModeName), Toast.LENGTH_SHORT).show()
         }
 
         fullScreenBtn.setOnLongClickListener {
@@ -1709,13 +1710,13 @@ class PlayerActivity : AppCompatActivity() {
                 if (result == ProbeResult.FORBIDDEN) {
                     Log.w(TAG, "Content probe hit HTTP 401/403. Running 403 recovery...")
                     if (handle403Recovery()) return@runOnUiThread
-                    showError("Stream blocked by the server (403). Try another source.")
+                    showError(getString(R.string.i18n_stream_blocked_by_the_server_403_try_another_source))
                     return@runOnUiThread
                 }
                 if (result == ProbeResult.HTML) {
                     Log.w(TAG, "Content probe detected non-media / limit page. Trying next stream candidate...")
                     if (tryNextStreamCandidate()) return@runOnUiThread
-                    showError("This link is not a playable video. The server returned an error, daily limit reached, or stream expired. Try another source.")
+                    showError(getString(R.string.i18n_this_link_is_not_a_playable_video_the_server))
                     return@runOnUiThread
                 }
 
@@ -1948,7 +1949,7 @@ class PlayerActivity : AppCompatActivity() {
         player?.pause()
 
         val streamUrl = channelStreamUrl
-        errorTextView.text = "This video uses a format (10-bit HEVC) that your device can't play in the built-in player."
+        errorTextView.text = getString(R.string.i18n_this_video_uses_a_format_10_bit_hevc_that)
         errorTextView.visibility = View.VISIBLE
         playerView.visibility = View.GONE
         errorTextView.setOnClickListener {
@@ -1965,8 +1966,8 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val dialog = android.app.AlertDialog.Builder(this)
-            .setMessage("This video uses a format (10-bit HEVC) that your device can't play in the built-in player.")
-            .setPositiveButton("Open in another player") { dialogInterface, _ ->
+            .setMessage(getString(R.string.i18n_this_video_uses_a_format_10_bit_hevc_that))
+            .setPositiveButton(getString(R.string.i18n_open_in_another_player)) { dialogInterface, _ ->
                 dialogInterface.dismiss()
                 if (!streamUrl.isNullOrBlank()) {
                     try {
@@ -1974,18 +1975,18 @@ class PlayerActivity : AppCompatActivity() {
                             setDataAndType(Uri.parse(streamUrl), "video/*")
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(Intent.createChooser(intent, "Open with"))
+                        startActivity(Intent.createChooser(intent, getString(R.string.i18n_open_with)))
                     } catch (e: ActivityNotFoundException) {
-                        Toast.makeText(this, "No other video player installed", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, getString(R.string.i18n_no_other_video_player_installed), Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
                         Log.e(TAG, "Error opening external player", e)
-                        Toast.makeText(this, "No other video player installed", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, getString(R.string.i18n_no_other_video_player_installed), Toast.LENGTH_LONG).show()
                     }
                 } else {
-                    Toast.makeText(this, "No other video player installed", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, getString(R.string.i18n_no_other_video_player_installed), Toast.LENGTH_LONG).show()
                 }
             }
-            .setNegativeButton("Close") { dialogInterface, _ ->
+            .setNegativeButton(getString(R.string.i18n_close)) { dialogInterface, _ ->
                 dialogInterface.dismiss()
                 finish()
             }
@@ -2031,7 +2032,7 @@ class PlayerActivity : AppCompatActivity() {
                 seekToDefaultPosition()
                 prepare()
             }
-            Toast.makeText(this, "Reconnecting to live stream...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.i18n_reconnecting_to_live_stream), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -2046,7 +2047,7 @@ class PlayerActivity : AppCompatActivity() {
                     prepare()
                     play()
                 }
-                Toast.makeText(this, "Stream position out of range, restarting...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.i18n_stream_position_out_of_range_restarting), Toast.LENGTH_SHORT).show()
                 return
             }
             if (tryNextStreamCandidate()) return
@@ -2225,19 +2226,19 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         errorTextView.text = when {
-            forbiddenError -> "This source refused the connection (403). It may be expired or region-locked. Try another quality or provider."
-            hlsParsingError -> "Invalid stream format. This stream may not be available."
-            cleartextError -> "Insecure connection not allowed. Try using an HTTPS stream or check app settings."
-            formatError -> "This media format is not supported on your device."
-            isUnknownHost -> "Unable to reach stream server (host not found). The stream domain may be expired, offline, or blocked."
+            forbiddenError -> getString(R.string.i18n_this_source_refused_the_connection_403_it_may_be)
+            hlsParsingError -> getString(R.string.i18n_invalid_stream_format_this_stream_may_not_be_available)
+            cleartextError -> getString(R.string.i18n_insecure_connection_not_allowed_try_using_an_https_stream)
+            formatError -> getString(R.string.i18n_this_media_format_is_not_supported_on_your_device)
+            isUnknownHost -> getString(R.string.i18n_unable_to_reach_stream_server_host_not_found_the)
             error.errorCodeName == "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED" ||
             error.errorCodeName == "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT" ->
-                "Network connection failed. The server is unreachable or timed out. Please try another source or check DNS settings."
+                getString(R.string.i18n_network_connection_failed_the_server_is_unreachable_or_timed)
             error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
-                "Playback position is out of range or this stream ended. Tap here to restart from beginning."
+                getString(R.string.i18n_playback_position_is_out_of_range_or_this_stream)
             error.errorCodeName == "ERROR_CODE_AUDIO_TRACK_INIT_FAILED" ->
-                "Audio format not supported by your device."
-            else -> "Playback error: ${error.errorCodeName}"
+                getString(R.string.i18n_audio_format_not_supported_by_your_device)
+            else -> getString(R.string.i18n_playback_error, error.errorCodeName)
         }
     }
 
@@ -2306,7 +2307,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         progressBar.visibility = View.GONE
-        errorTextView.text = "Unable to play this stream. The source may be expired or unsupported. Try another quality or provider."
+        errorTextView.text = getString(R.string.i18n_unable_to_play_this_stream_the_source_may_be)
     }
 
     private fun handle403Recovery(): Boolean {
@@ -2324,7 +2325,7 @@ class PlayerActivity : AppCompatActivity() {
         attemptedHeaderSignatures.clear()
         val next = streamCandidates[currentStreamIndex]
         Log.d(TAG, "Falling back to stream ${currentStreamIndex + 1}/${streamCandidates.size}")
-        Toast.makeText(this, "Trying another source...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.i18n_trying_another_source), Toast.LENGTH_SHORT).show()
         applyStreamAndReload(next.url, next.headers, preserveRetryHistory = false)
         return true
     }
@@ -2369,7 +2370,7 @@ class PlayerActivity : AppCompatActivity() {
         isRefreshingCurrentStream = true
         progressBar.visibility = View.VISIBLE
         errorTextView.visibility = View.GONE
-        Toast.makeText(this, "Refreshing expired stream link...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.i18n_refreshing_expired_stream_link), Toast.LENGTH_SHORT).show()
 
         resolver.resolve(pUrl, sVal, currentEp.link, currentEp.type) { streams, _ ->
             runOnUiThread {
@@ -2386,7 +2387,7 @@ class PlayerActivity : AppCompatActivity() {
                 val first = refreshed.firstOrNull()
                 if (first == null || first.url.isBlank()) {
                     progressBar.visibility = View.GONE
-                    showError("Stream blocked by the server (403). Try another source.")
+                    showError(getString(R.string.i18n_stream_blocked_by_the_server_403_try_another_source))
                     return@runOnUiThread
                 }
                 streamCandidates = refreshed
@@ -2459,17 +2460,17 @@ class PlayerActivity : AppCompatActivity() {
     private fun showPlaybackSpeedDialog() {
         val p = player ?: return
         val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        val labels = speeds.map { if (it == 1.0f) "Normal (1x)" else "${it}x" }.toTypedArray()
+        val labels = speeds.map { if (it == 1.0f) getString(R.string.i18n_normal_1x) else "${it}x" }.toTypedArray()
         val current = p.playbackParameters.speed
         val checked = speeds.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }.let { if (it < 0) 3 else it }
         android.app.AlertDialog.Builder(this)
-            .setTitle("Playback Speed")
+            .setTitle(getString(R.string.i18n_playback_speed))
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 player?.setPlaybackSpeed(speeds[which])
-                Toast.makeText(this, "Speed: ${labels[which]}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.i18n_speed, labels[which]), Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.cancel), null)
             .show()
     }
 
@@ -2501,17 +2502,17 @@ class PlayerActivity : AppCompatActivity() {
                     Player.REPEAT_MODE_OFF -> {
                         it.repeatMode = Player.REPEAT_MODE_ONE
                         repeatBtn.setImageResource(R.drawable.repeat_one_icon)
-                        Toast.makeText(this, "Repeat One", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.i18n_repeat_one), Toast.LENGTH_SHORT).show()
                     }
                     Player.REPEAT_MODE_ONE -> {
                         it.repeatMode = Player.REPEAT_MODE_ALL
                         repeatBtn.setImageResource(R.drawable.repeat_all_icon)
-                        Toast.makeText(this, "Repeat All", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.i18n_repeat_all), Toast.LENGTH_SHORT).show()
                     }
                     else -> {
                         it.repeatMode = Player.REPEAT_MODE_OFF
                         repeatBtn.setImageResource(R.drawable.repeat_off_icon)
-                        Toast.makeText(this, "Repeat Off", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.i18n_repeat_off), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -2670,7 +2671,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showSeekFeedback(seekAmount: Long) {
         val direction = if (seekAmount > 0) "+" else ""
         val seconds = seekAmount / 1000
-        Toast.makeText(this, "${direction}${seconds}s", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.i18n_s_2, direction, seconds), Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -2682,10 +2683,10 @@ class PlayerActivity : AppCompatActivity() {
                 val params = buildPipParams()
                 enterPictureInPictureMode(params)
             } else {
-                Toast.makeText(this, "PiP not supported", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.i18n_pip_not_supported), Toast.LENGTH_SHORT).show()
             }
         } else {
-            Toast.makeText(this, "PiP requires Android 8.0+", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.i18n_pip_requires_android_8_0), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2711,7 +2712,7 @@ class PlayerActivity : AppCompatActivity() {
             this,
             if (isPlaying) R.drawable.pause_icon else R.drawable.play_icon
         )
-        val title = if (isPlaying) "Pause" else "Play"
+        val title = if (isPlaying) getString(R.string.i18n_pause) else getString(R.string.play_btn)
 
         actions.add(RemoteAction(icon, title, title, pendingIntent))
         builder.setActions(actions)

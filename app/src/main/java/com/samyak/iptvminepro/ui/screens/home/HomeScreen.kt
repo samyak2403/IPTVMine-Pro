@@ -132,7 +132,7 @@ fun HomeScreen(
                                         )
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = "View All",
+                                            contentDescription = context.getString(R.string.i18n_view_all),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -166,7 +166,7 @@ fun HomeScreen(
                     if (channels.isNotEmpty()) {
                         item {
                             Text(
-                                text = "Live TV Channels",
+                                text = context.getString(R.string.i18n_live_tv_channels),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
@@ -204,7 +204,7 @@ fun HomeScreen(
                                     modifier = Modifier.size(150.dp).padding(bottom = 16.dp)
                                 )
                                 Text(
-                                    text = "No content available",
+                                    text = context.getString(R.string.i18n_no_content_available),
                                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
@@ -228,6 +228,7 @@ fun HomeScreen(
 
 @Composable
 private fun MyVideosCard(count: Int, onClick: () -> Unit) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -251,20 +252,20 @@ private fun MyVideosCard(count: Int, onClick: () -> Unit) {
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "My Videos",
+                    text = i18nContext.getString(R.string.i18n_my_videos),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
                 Text(
-                    text = if (count == 1) "1 video" else "$count videos",
+                    text = i18nContext.resources.getQuantityString(R.plurals.video_count, count, count),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.85f)
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "Open",
+                contentDescription = i18nContext.getString(R.string.i18n_open),
                 tint = Color.White,
                 modifier = Modifier.size(22.dp)
             )

@@ -38,23 +38,23 @@ object NetworkUtils {
      */
     fun getNetworkType(context: Context): String {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return "Unknown"
+            ?: return context.getString(com.samyak.television.R.string.tv_network_unknown)
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val network = connectivityManager.activeNetwork ?: return "No Connection"
-            val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return "No Connection"
+            val network = connectivityManager.activeNetwork ?: return context.getString(com.samyak.television.R.string.tv_network_disconnected)
+            val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return context.getString(com.samyak.television.R.string.tv_network_disconnected)
             
             when {
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WiFi"
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile Data"
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-                else -> "Unknown"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> context.getString(com.samyak.television.R.string.tv_network_wifi)
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> context.getString(com.samyak.television.R.string.tv_network_mobile_data)
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> context.getString(com.samyak.television.R.string.tv_network_ethernet)
+                else -> context.getString(com.samyak.television.R.string.tv_network_unknown)
             }
         } else {
             @Suppress("DEPRECATION")
             val networkInfo = connectivityManager.activeNetworkInfo
             @Suppress("DEPRECATION")
-            networkInfo?.typeName ?: "No Connection"
+            networkInfo?.typeName ?: context.getString(com.samyak.television.R.string.tv_network_disconnected)
         }
     }
 

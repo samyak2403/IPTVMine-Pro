@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.Provider
 import com.samyak.iptvminepro.model.ProviderType
 import com.samyak.iptvminepro.model.VegaCatalog
@@ -97,7 +98,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     if (catalogsToFetch.isEmpty()) {
                         val posts = runner.getPosts(provider.url, firstScraper.value, filter = "", page = 1)
                         if (posts.isNotEmpty()) {
-                            _moviesByCategory.value = mapOf(VegaCatalog("Featured", "") to posts.take(15))
+                            _moviesByCategory.value = mapOf(VegaCatalog(context.getString(R.string.i18n_featured), "") to posts.take(15))
                         }
                     } else {
                         for (cat in catalogsToFetch) {

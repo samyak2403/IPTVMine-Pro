@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import com.samyak.player.R
 import com.samyak.player.net.SharedPlayerHttpClient
 import org.json.JSONObject
 import java.net.InetAddress
@@ -17,44 +18,44 @@ import java.util.concurrent.FutureTask
 
 enum class DnsMode(
     val key: String,
-    val title: String,
-    val subtitle: String,
-    val badge: String,
+    @androidx.annotation.StringRes val titleRes: Int,
+    @androidx.annotation.StringRes val subtitleRes: Int,
+    @androidx.annotation.StringRes val badgeRes: Int,
     val defaultUrl: String
 ) {
     CLOUDFLARE(
         key = "cloudflare",
-        title = "Cloudflare (1.1.1.1)",
-        subtitle = "Fast, privacy-first DNS resolver with zero logging",
-        badge = "Recommended",
+        titleRes = R.string.i18n_cloudflare_1_1_1_1,
+        subtitleRes = R.string.i18n_fast_privacy_first_dns_resolver_with_zero_logging,
+        badgeRes = R.string.i18n_recommended,
         defaultUrl = "https://1.1.1.1/dns-query"
     ),
     GOOGLE(
         key = "google",
-        title = "Google (8.8.8.8)",
-        subtitle = "Reliable, globally distributed public DNS by Google",
-        badge = "Reliable",
+        titleRes = R.string.i18n_google_8_8_8_8,
+        subtitleRes = R.string.i18n_reliable_globally_distributed_public_dns_by_google,
+        badgeRes = R.string.i18n_reliable,
         defaultUrl = "https://8.8.8.8/resolve"
     ),
     ADGUARD(
         key = "adguard",
-        title = "AdGuard DNS",
-        subtitle = "Privacy protection with built-in ad and tracker blocking",
-        badge = "Ad-Blocking",
+        titleRes = R.string.i18n_adguard_dns,
+        subtitleRes = R.string.i18n_privacy_protection_with_built_in_ad_and_tracker_blocking,
+        badgeRes = R.string.i18n_ad_blocking,
         defaultUrl = "https://dns.adguard-dns.com/resolve"
     ),
     CUSTOM(
         key = "custom",
-        title = "Custom Resolver",
-        subtitle = "User-defined DNS over HTTPS (DoH) URL",
-        badge = "Custom",
+        titleRes = R.string.i18n_custom_resolver,
+        subtitleRes = R.string.i18n_user_defined_dns_over_https_doh_url,
+        badgeRes = R.string.i18n_custom,
         defaultUrl = ""
     ),
     OFF(
         key = "off",
-        title = "Off (System Default)",
-        subtitle = "Use default DNS provided by your ISP or device",
-        badge = "Default",
+        titleRes = R.string.i18n_off_system_default,
+        subtitleRes = R.string.i18n_use_default_dns_provided_by_your_isp_or_device,
+        badgeRes = R.string.i18n_default,
         defaultUrl = ""
     );
 

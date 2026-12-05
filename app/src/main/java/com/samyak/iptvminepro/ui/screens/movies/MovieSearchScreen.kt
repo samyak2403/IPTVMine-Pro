@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.Provider
 import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.model.VegaProvider
@@ -70,7 +71,7 @@ fun MovieSearchScreen(
 
     LaunchedEffect(errorMessage) {
         errorMessage?.let {
-            Toast.makeText(context, "Error fetching content: $it", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.i18n_error_fetching_content, it), Toast.LENGTH_SHORT).show()
             viewModel.clearError()
         }
     }
@@ -99,7 +100,7 @@ fun MovieSearchScreen(
                     TextField(
                         value = searchQuery,
                         onValueChange = { viewModel.onSearchQueryChanged(it) },
-                        placeholder = { Text("Search movies, TV shows...", color = Color.White.copy(alpha = 0.6f)) },
+                        placeholder = { Text(context.getString(R.string.i18n_search_movies_tv_shows), color = Color.White.copy(alpha = 0.6f)) },
                         singleLine = true,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -123,7 +124,7 @@ fun MovieSearchScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = context.getString(R.string.desc_back)
                         )
                     }
                 },
@@ -132,7 +133,7 @@ fun MovieSearchScreen(
                         IconButton(onClick = { viewModel.clearSearch() }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Clear Search"
+                                contentDescription = context.getString(R.string.i18n_clear_search)
                             )
                         }
                     }
@@ -166,7 +167,7 @@ fun MovieSearchScreen(
                                 FilterChip(
                                     selected = isAllSelected,
                                     onClick = { viewModel.selectAllScrapers() },
-                                    label = { Text("All", fontSize = 13.sp) },
+                                    label = { Text(context.getString(R.string.category_all), fontSize = 13.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = Color(0xFF26A69A),
                                         selectedLabelColor = Color.White,
@@ -202,10 +203,10 @@ fun MovieSearchScreen(
                             .weight(1f)
                     ) {
                         val emptyMessage = when {
-                            activeProviders.isEmpty() -> "Please add a Vega Movies provider in Settings"
-                            scrapers.isEmpty() && !isScrapersLoading -> "No extensions installed. Please install an extension from Settings."
-                            searchQuery.isBlank() -> "Type in the search bar to find movies and TV shows"
-                            else -> "No results found for \"$searchQuery\""
+                            activeProviders.isEmpty() -> context.getString(R.string.i18n_please_add_a_vega_movies_provider_in_settings)
+                            scrapers.isEmpty() && !isScrapersLoading -> context.getString(R.string.i18n_no_extensions_installed_please_install_an_extension_from_settings)
+                            searchQuery.isBlank() -> context.getString(R.string.i18n_type_in_the_search_bar_to_find_movies_and)
+                            else -> context.getString(R.string.i18n_no_results_found_for, searchQuery)
                         }
 
                         if (activeProviders.isEmpty()) {
@@ -265,7 +266,7 @@ fun MovieSearchScreen(
                                                         )
                                                         Icon(
                                                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                                            contentDescription = "View All",
+                                                            contentDescription = context.getString(R.string.i18n_view_all),
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(20.dp)
                                                         )

@@ -259,7 +259,7 @@ private fun openBuyMeACoffee(context: Context) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BUY_ME_A_COFFEE_URL))
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "Could not open the link. Please ensure a browser is installed.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, context.getString(R.string.i18n_could_not_open_the_link_please_ensure_a_browser), Toast.LENGTH_LONG).show()
     }
 }
 
@@ -271,12 +271,12 @@ private fun payViaUpi(context: Context) {
     // resolveActivity works because <queries> declares the upi scheme
     if (intent.resolveActivity(context.packageManager) != null) {
         try {
-            context.startActivity(Intent.createChooser(intent, "Pay via"))
+            context.startActivity(Intent.createChooser(intent, context.getString(R.string.i18n_pay_via)))
         } catch (e: Exception) {
-            Toast.makeText(context, "No UPI app found. Copy the UPI ID instead.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(R.string.i18n_no_upi_app_found_copy_the_upi_id_instead), Toast.LENGTH_LONG).show()
         }
     } else {
-        Toast.makeText(context, "No UPI app found. Copy the UPI ID instead.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, context.getString(R.string.i18n_no_upi_app_found_copy_the_upi_id_instead), Toast.LENGTH_LONG).show()
     }
 }
 
@@ -286,6 +286,6 @@ private fun copyUpiId(context: Context, message: String) {
         clipboard.setPrimaryClip(ClipData.newPlainText("UPI ID", UPI_ID))
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     } catch (e: Exception) {
-        Toast.makeText(context, "Could not copy UPI ID.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.i18n_could_not_copy_upi_id), Toast.LENGTH_SHORT).show()
     }
 }

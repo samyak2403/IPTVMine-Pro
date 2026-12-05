@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import com.samyak.television.R
 import com.samyak.television.data.ExtensionRepository
 import com.samyak.television.data.ProviderRepository
 import com.samyak.television.data.VegaProviderRunner
@@ -70,7 +71,7 @@ fun ExtensionsScreen(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, "Failed to load extensions: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.tv_failed_to_load_extensions, e.message), Toast.LENGTH_LONG).show()
                 allExtensions = emptyList()
             } finally {
                 isLoading = false
@@ -90,7 +91,7 @@ fun ExtensionsScreen(
                 .padding(end = 24.dp)
         ) {
             Text(
-                text = "Extensions",
+                text = context.getString(R.string.tv_extensions),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = OttWhite,
@@ -98,7 +99,7 @@ fun ExtensionsScreen(
             )
 
             Text(
-                text = "Choose Provider Source",
+                text = context.getString(R.string.tv_choose_provider_source),
                 fontSize = 13.sp,
                 color = OttTextSecondary,
                 modifier = Modifier.padding(bottom = 12.dp)
@@ -106,7 +107,7 @@ fun ExtensionsScreen(
 
             if (vegaProviders.isEmpty()) {
                 Text(
-                    text = "No Vega Providers added yet. Go to Playlists to add a Vega source.",
+                    text = context.getString(R.string.tv_no_vega_providers_added_yet_go_to_playlists_to),
                     fontSize = 14.sp,
                     color = OttTextSecondary
                 )
@@ -158,7 +159,7 @@ fun ExtensionsScreen(
                 .padding(start = 8.dp)
         ) {
             Text(
-                text = selectedSource?.let { "Extensions from ${it.title}" } ?: "Scraper Extensions",
+                text = selectedSource?.let { context.getString(R.string.tv_extensions_from, it.title) } ?: context.getString(R.string.tv_scraper_extensions),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = OttWhite,
@@ -172,7 +173,7 @@ fun ExtensionsScreen(
             } else if (allExtensions.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (selectedSource == null) "Select a provider source to load extensions" else "No extensions found in this source",
+                        text = if (selectedSource == null) context.getString(R.string.tv_select_a_provider_source_to_load_extensions) else context.getString(R.string.tv_no_extensions_found_in_this_source),
                         color = OttTextSecondary,
                         fontSize = 15.sp
                     )
@@ -217,7 +218,7 @@ fun ExtensionsScreen(
                                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
-                                                    text = "Installed",
+                                                    text = context.getString(R.string.tv_installed),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = OttAmberStreaming
@@ -239,9 +240,9 @@ fun ExtensionsScreen(
                                     onClick = {
                                         extensionRepository.setExtensionInstalled(ext.value, !isInstalled)
                                         val msg = if (!isInstalled) {
-                                            "${ext.display_name} Installed"
+                                            context.getString(R.string.tv_installed_2, ext.display_name)
                                         } else {
-                                            "${ext.display_name} Uninstalled"
+                                            context.getString(R.string.tv_uninstalled, ext.display_name)
                                         }
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     },
@@ -254,7 +255,7 @@ fun ExtensionsScreen(
                                     shape = ButtonDefaults.shape(RoundedCornerShape(8.dp))
                                 ) {
                                     Text(
-                                        text = if (isInstalled) "Uninstall" else "Install",
+                                        text = if (isInstalled) context.getString(R.string.tv_uninstall) else context.getString(R.string.tv_install),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }

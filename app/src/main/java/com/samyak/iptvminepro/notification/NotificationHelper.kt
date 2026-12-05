@@ -46,8 +46,8 @@ class NotificationHelper(private val context: Context) {
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "New Matches"
-            val descriptionText = "Notifications for new matches"
+            val name = context.getString(R.string.i18n_new_matches)
+            val descriptionText = context.getString(R.string.i18n_notifications_for_new_matches)
             val importance = NotificationManager.IMPORTANCE_DEFAULT
             val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
                 description = descriptionText

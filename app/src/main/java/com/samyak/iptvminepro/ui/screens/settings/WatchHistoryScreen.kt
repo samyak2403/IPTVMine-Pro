@@ -36,6 +36,7 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.foundation.BorderStroke
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.player.WatchHistoryEntry
 import com.samyak.player.WatchHistoryRepository
@@ -84,21 +85,21 @@ fun WatchHistoryScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.History,
-                        contentDescription = "No History",
+                        contentDescription = context.getString(R.string.i18n_no_history),
                         tint = Color.Gray,
                         modifier = Modifier
                             .size(100.dp)
                             .padding(bottom = 16.dp)
                     )
                     Text(
-                        text = "Your Watch History is Empty",
+                        text = context.getString(R.string.i18n_your_watch_history_is_empty),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                     Text(
-                        text = "Movies and series you watch from providers will show up here.",
+                        text = context.getString(R.string.i18n_movies_and_series_you_watch_from_providers_will_show),
                         fontSize = 14.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center,
@@ -115,7 +116,7 @@ fun WatchHistoryScreen(
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
-                            text = "Total: ${historyList.size} items",
+                            text = context.resources.getQuantityString(R.plurals.history_total_items, historyList.size, historyList.size),
                             color = Color.Gray,
                             fontSize = 13.sp,
                             modifier = Modifier
@@ -135,7 +136,7 @@ fun WatchHistoryScreen(
                             onDeleteClick = {
                                 WatchHistoryRepository.deleteEntry(context, entry.link)
                                 historyList = WatchHistoryRepository.getWatchHistory(context)
-                                Toast.makeText(context, "Removed from history", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.i18n_removed_from_history), Toast.LENGTH_SHORT).show()
                             }
                         )
                     }
@@ -147,23 +148,23 @@ fun WatchHistoryScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("Clear Watch History?", fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to clear your entire watch history? This action cannot be undone.") },
+            title = { Text(context.getString(R.string.i18n_clear_watch_history), fontWeight = FontWeight.Bold) },
+            text = { Text(context.getString(R.string.i18n_are_you_sure_you_want_to_clear_your_entire)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         WatchHistoryRepository.clearHistory(context)
                         historyList = emptyList()
                         showClearConfirm = false
-                        Toast.makeText(context, "History cleared", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.i18n_history_cleared), Toast.LENGTH_SHORT).show()
                     }
                 ) {
-                    Text("Clear All", color = Color.Red, fontWeight = FontWeight.Bold)
+                    Text(context.getString(R.string.i18n_clear_all), color = Color.Red, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel", color = Color(0xFF26A69A))
+                    Text(context.getString(R.string.i18n_cancel), color = Color(0xFF26A69A))
                 }
             }
         )
@@ -263,7 +264,7 @@ fun WatchHistoryMovieCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Remove",
+                    contentDescription = context.getString(R.string.i18n_remove),
                     tint = Color.White,
                     modifier = Modifier.size(16.dp)
                 )

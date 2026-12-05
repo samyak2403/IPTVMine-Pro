@@ -96,7 +96,7 @@ fun CategoryMoviesScreen(
                         TextField(
                             value = searchQuery,
                             onValueChange = { viewModel.setSearchQuery(it) },
-                            placeholder = { Text("Search in $categoryName...", color = Color.White.copy(alpha = 0.6f)) },
+                            placeholder = { Text(context.getString(R.string.i18n_search_in, categoryName), color = Color.White.copy(alpha = 0.6f)) },
                             singleLine = true,
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
@@ -120,7 +120,7 @@ fun CategoryMoviesScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = context.getString(R.string.desc_back)
                         )
                     }
                 },
@@ -135,14 +135,14 @@ fun CategoryMoviesScreen(
                         }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Close Search"
+                                contentDescription = context.getString(R.string.i18n_close_search)
                             )
                         }
                     } else {
                         IconButton(onClick = { viewModel.activateSearch() }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_search),
-                                contentDescription = "Search"
+                                contentDescription = context.getString(R.string.i18n_search)
                             )
                         }
                     }
@@ -165,7 +165,7 @@ fun CategoryMoviesScreen(
                 if (movies.isEmpty() && !isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "No movies or shows found",
+                            text = context.getString(R.string.i18n_no_movies_or_shows_found),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 16.sp
                         )

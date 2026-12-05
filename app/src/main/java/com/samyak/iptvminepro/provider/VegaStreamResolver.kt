@@ -1,5 +1,6 @@
 package com.samyak.iptvminepro.provider
 
+import com.samyak.iptvminepro.R
 import android.content.Context
 import com.samyak.player.StreamOption
 import com.samyak.player.StreamResolver
@@ -27,7 +28,7 @@ class VegaStreamResolver(context: Context) : StreamResolver {
         callback: (streams: List<StreamOption>?, error: String?) -> Unit
     ) {
         if (link.isBlank()) {
-            callback(null, "Invalid episode link")
+            callback(null, appContext.getString(R.string.i18n_invalid_episode_link))
             return
         }
         scope.launch {
@@ -48,13 +49,13 @@ class VegaStreamResolver(context: Context) : StreamResolver {
                 } else if (link.startsWith("http://", ignoreCase = true) || link.startsWith("https://", ignoreCase = true)) {
                     callback(listOf(StreamOption(link, HashMap())), null)
                 } else {
-                    callback(null, "No stream links found")
+                    callback(null, appContext.getString(R.string.i18n_no_stream_links_found))
                 }
             } catch (e: Exception) {
                 if (link.startsWith("http://", ignoreCase = true) || link.startsWith("https://", ignoreCase = true)) {
                     callback(listOf(StreamOption(link, HashMap())), null)
                 } else {
-                    callback(null, e.message ?: "Error resolving stream")
+                    callback(null, e.message ?: appContext.getString(R.string.i18n_error_resolving_stream))
                 }
             }
         }

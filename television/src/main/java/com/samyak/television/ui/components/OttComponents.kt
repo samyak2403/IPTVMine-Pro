@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.samyak.television.R
 import com.samyak.television.ui.theme.*
 
 /**
@@ -143,8 +144,8 @@ fun OttHeroLockup(
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
     isLive: Boolean = false,
-    statusText: String = if (isLive) "Live Now" else "Now Streaming",
-    ctaText: String = "Play Now",
+    statusText: String = if (isLive) androidx.compose.ui.res.stringResource(R.string.tv_live_now) else androidx.compose.ui.res.stringResource(R.string.tv_now_streaming),
+    ctaText: String = androidx.compose.ui.res.stringResource(R.string.tv_play_now),
     ctaFocusRequester: FocusRequester? = null,
     titleFontSize: TextUnit = 38.sp,
     titleLineHeight: TextUnit = 42.sp,
@@ -254,7 +255,7 @@ fun OttMidBanner(
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
     isLive: Boolean = false,
-    statusText: String = if (isLive) "Live Now" else "Now Streaming",
+    statusText: String = if (isLive) androidx.compose.ui.res.stringResource(R.string.tv_live_now) else androidx.compose.ui.res.stringResource(R.string.tv_now_streaming),
     bannerHeight: Dp = 240.dp,
     titleFontSize: TextUnit = 32.sp,
     titleLineHeight: TextUnit = 36.sp

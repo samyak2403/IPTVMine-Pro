@@ -1,5 +1,6 @@
 package com.samyak.iptvminepro.ui.screens.settings
 
+import com.samyak.iptvminepro.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,107 +35,111 @@ fun LegalDocumentScreen(docType: String) {
 
 @Composable
 fun PrivacyPolicyContent() {
-    DocumentTitle(text = "Privacy Policy")
-    DocumentSubTitle(text = "Last updated: June 14, 2026")
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
+    DocumentTitle(text = i18nContext.getString(R.string.setting_privacy_policy))
+    DocumentSubTitle(text = i18nContext.getString(R.string.legal_last_updated, java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, i18nContext.resources.configuration.locales[0]).format(java.util.GregorianCalendar(2026, java.util.Calendar.JUNE, 14).time)))
     
     DocumentParagraph(
-        text = "At IPTVMine Pro, we prioritize the privacy of our users. This Privacy Policy document outlines the types of information we collect, how we use it, and the security measures in place to protect your data."
+        text = i18nContext.getString(R.string.i18n_at_iptvmine_pro_we_prioritize_the_privacy_of_our)
     )
 
-    DocumentSectionHeader(text = "1. Information We Collect")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_1_information_we_collect))
     DocumentParagraph(
-        text = "We do not require users to create an account to use the application. The app runs locally on your device. However, the application may collect and store local configuration files, including saved IPTV providers, playlists, extension registries, and watch history data. This data is stored strictly in your device's private storage (SharedPreferences and internal filesDir) and is never transmitted to our servers."
+        text = i18nContext.getString(R.string.i18n_we_do_not_require_users_to_create_an_account)
     )
 
-    DocumentSectionHeader(text = "2. How We Use Information")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_2_how_we_use_information))
     DocumentParagraph(
-        text = "Any local data collected by the application is utilized solely to enable features within the app, such as:"
+        text = i18nContext.getString(R.string.i18n_any_local_data_collected_by_the_application_is_utilized)
     )
-    DocumentBulletPoint(text = "Maintaining your customized provider list and channel playlist mapping.")
-    DocumentBulletPoint(text = "Enabling the Watch History features, allowing you to resume playback where you left off.")
-    DocumentBulletPoint(text = "Caching temporary stream metadata for extensions and search functionality.")
+    DocumentBulletPoint(text = i18nContext.getString(R.string.i18n_maintaining_your_customized_provider_list_and_channel_playlist_mapping))
+    DocumentBulletPoint(text = i18nContext.getString(R.string.i18n_enabling_the_watch_history_features_allowing_you_to_resume))
+    DocumentBulletPoint(text = i18nContext.getString(R.string.i18n_caching_temporary_stream_metadata_for_extensions_and_search_functionality))
 
-    DocumentSectionHeader(text = "3. Third-Party Services")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_3_third_party_services))
     DocumentParagraph(
-        text = "The app allows you to integrate third-party IPTV playlists and extensions. Please note that when you request content from these third-party streams or sources, you are connecting directly to their servers. We do not control and are not responsible for the privacy practices, tracking cookies, or contents of third-party websites and IPTV services."
+        text = i18nContext.getString(R.string.i18n_the_app_allows_you_to_integrate_third_party_iptv)
     )
 
-    DocumentSectionHeader(text = "4. Security of Data")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_4_security_of_data))
     DocumentParagraph(
-        text = "Since all data remains on your local device, the security of your configuration is dependent on your device's security. We recommend keeping your Android OS updated and using device-level encryption or screen locks to prevent unauthorized access."
+        text = i18nContext.getString(R.string.i18n_since_all_data_remains_on_your_local_device_the)
     )
 }
 
 @Composable
 fun TermsAndConditionsContent() {
-    DocumentTitle(text = "Terms & Conditions")
-    DocumentSubTitle(text = "Last updated: June 14, 2026")
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
+    DocumentTitle(text = i18nContext.getString(R.string.setting_terms_conditions))
+    DocumentSubTitle(text = i18nContext.getString(R.string.legal_last_updated, java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, i18nContext.resources.configuration.locales[0]).format(java.util.GregorianCalendar(2026, java.util.Calendar.JUNE, 14).time)))
 
     DocumentParagraph(
-        text = "Please read these Terms & Conditions carefully before using the IPTVMine Pro application. By installing and using this application, you agree to be bound by these terms."
+        text = i18nContext.getString(R.string.i18n_please_read_these_terms_conditions_carefully_before_using_the)
     )
 
-    DocumentSectionHeader(text = "1. Acceptance of Terms")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_1_acceptance_of_terms))
     DocumentParagraph(
-        text = "By accessing and using this application, you accept and agree to be bound by the terms and provision of this agreement. If you do not agree to abide by these terms, you are not authorized to use the application."
+        text = i18nContext.getString(R.string.i18n_by_accessing_and_using_this_application_you_accept_and)
     )
 
-    DocumentSectionHeader(text = "2. Use License")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_2_use_license))
     DocumentParagraph(
-        text = "IPTVMine Pro grants you a limited, non-exclusive, non-transferable, revocable license to download, install, and use the application solely for your personal, non-commercial entertainment purposes on compatible Android devices."
+        text = i18nContext.getString(R.string.i18n_iptvmine_pro_grants_you_a_limited_non_exclusive_non)
     )
 
-    DocumentSectionHeader(text = "3. User Conduct and Content")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_3_user_conduct_and_content))
     DocumentParagraph(
-        text = "You agree to use the application only for lawful purposes. You are solely responsible for any IPTV playlists, M3U links, or provider extensions you add to the application. You must ensure you have the appropriate legal rights or licenses to access any streams or content you load into the player."
+        text = i18nContext.getString(R.string.i18n_you_agree_to_use_the_application_only_for_lawful)
     )
 
-    DocumentSectionHeader(text = "4. Intellectual Property")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_4_intellectual_property))
     DocumentParagraph(
-        text = "The application structure, UI assets, logos, and custom code are the intellectual property of Samyak/IPTVMine Pro. Third-party content loaded via IPTV playlists or external provider extensions remains the property of their respective owners."
+        text = i18nContext.getString(R.string.i18n_the_application_structure_ui_assets_logos_and_custom_code)
     )
 
-    DocumentSectionHeader(text = "5. Termination")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_5_termination))
     DocumentParagraph(
-        text = "We reserve the right, without notice and in our sole discretion, to terminate your license to use the application if you violate any of these Terms & Conditions."
+        text = i18nContext.getString(R.string.i18n_we_reserve_the_right_without_notice_and_in_our)
     )
 }
 
 @Composable
 fun DisclaimerContent() {
-    DocumentTitle(text = "Disclaimer")
-    DocumentSubTitle(text = "Last updated: June 14, 2026")
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
+    DocumentTitle(text = i18nContext.getString(R.string.setting_disclaimer))
+    DocumentSubTitle(text = i18nContext.getString(R.string.legal_last_updated, java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, i18nContext.resources.configuration.locales[0]).format(java.util.GregorianCalendar(2026, java.util.Calendar.JUNE, 14).time)))
 
     DocumentParagraph(
-        text = "The information and services provided by the IPTVMine Pro application are on an 'as is' and 'as available' basis. Please read this disclaimer in its entirety."
+        text = i18nContext.getString(R.string.i18n_the_information_and_services_provided_by_the_iptvmine_pro)
     )
 
-    DocumentSectionHeader(text = "1. General Information Only")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_1_general_information_only))
     DocumentParagraph(
-        text = "IPTVMine Pro is a media player shell designed to aggregate and play user-provided IPTV playlists and scraper extensions. We do not host, own, or distribute any media content, streams, channels, or video links."
+        text = i18nContext.getString(R.string.i18n_iptvmine_pro_is_a_media_player_shell_designed_to)
     )
 
-    DocumentSectionHeader(text = "2. Playlist and Content Responsibility")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_2_playlist_and_content_responsibility))
     DocumentParagraph(
-        text = "Users are entirely responsible for the validity, legality, and safety of the playlists and extensions they add to the application. IPTVMine Pro does not endorse, verify, or warrant the legality of any third-party streaming links or scraping results. Using this application to stream unlicensed or copyrighted content may violate regional laws."
+        text = i18nContext.getString(R.string.i18n_users_are_entirely_responsible_for_the_validity_legality_and)
     )
 
-    DocumentSectionHeader(text = "3. Limitation of Liability")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_3_limitation_of_liability))
     DocumentParagraph(
-        text = "Under no circumstances shall IPTVMine Pro, its developers, or its affiliates be liable for any direct, indirect, incidental, consequential, or punitive damages arising out of your use of or inability to use the application, or any reliance on the content played through it."
+        text = i18nContext.getString(R.string.i18n_under_no_circumstances_shall_iptvmine_pro_its_developers_or)
     )
 
-    DocumentSectionHeader(text = "4. No Warranties")
+    DocumentSectionHeader(text = i18nContext.getString(R.string.i18n_4_no_warranties))
     DocumentParagraph(
-        text = "We make no representations or warranties of any kind, express or implied, about the completeness, accuracy, reliability, suitability, or availability of the application, streams, or related services for any purpose."
+        text = i18nContext.getString(R.string.i18n_we_make_no_representations_or_warranties_of_any_kind)
     )
 }
 
 @Composable
 fun GeneralLegalContent() {
-    DocumentTitle(text = "Legal Information")
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
+    DocumentTitle(text = i18nContext.getString(R.string.i18n_legal_information))
     DocumentParagraph(
-        text = "Please select one of the legal policy documents from the settings menu to view the details."
+        text = i18nContext.getString(R.string.i18n_please_select_one_of_the_legal_policy_documents_from)
     )
 }
 

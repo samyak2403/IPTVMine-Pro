@@ -103,7 +103,7 @@ fun MovieDetailScreen(
     // Stream resolution state (Note: streamsToSelect panel is inactive — auto-play uses streams[0])
     var streamsToSelect by remember { mutableStateOf<List<VegaStream>?>(null) }
     var resolvingStream by remember { mutableStateOf(false) }
-    var streamStatusText by remember { mutableStateOf("Resolving stream links...") }
+    var streamStatusText by remember { mutableStateOf(context.getString(R.string.tv_resolving_stream_links)) }
     var selectedItemTitle by remember { mutableStateOf("") }
     var streamResolutionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -116,14 +116,14 @@ fun MovieDetailScreen(
         try {
             val resolvedMeta = runner.getMeta(providerUrl, scraperValue, cleanLink)
             if (resolvedMeta.title.isBlank() && resolvedMeta.linkList.isEmpty()) {
-                error = "Failed to load details. The provider might be experiencing downtime or is blocked."
+                error = context.getString(R.string.tv_failed_to_load_details_the_provider_might_be_experiencing)
             } else {
                 meta = resolvedMeta
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Failed to load details"
+            error = e.message ?: context.getString(R.string.tv_failed_to_load_details)
         } finally {
             isLoading = false
         }
@@ -141,15 +141,15 @@ fun MovieDetailScreen(
                         episodesMap = episodesMap + (cleanEpLink to eps)
                     } else {
                         episodesMap = episodesMap - cleanEpLink
-                        episodeErrorsMap = episodeErrorsMap + (cleanEpLink to "No episodes found for this source.")
+                        episodeErrorsMap = episodeErrorsMap + (cleanEpLink to context.getString(R.string.tv_no_episodes_found_for_this_source))
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     episodesMap = episodesMap - cleanEpLink
-                    val errMsg = e.message ?: "Failed to load episodes"
+                    val errMsg = e.message ?: context.getString(R.string.tv_failed_to_load_episodes)
                     episodeErrorsMap = episodeErrorsMap + (cleanEpLink to errMsg)
-                    Toast.makeText(context, "Failed to load episodes: $errMsg", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.tv_failed_to_load_episodes_2, errMsg), Toast.LENGTH_SHORT).show()
                 } finally {
                     loadingEpisodesLinks = loadingEpisodesLinks - cleanEpLink
                 }
@@ -192,7 +192,7 @@ fun MovieDetailScreen(
         streamResolutionJob?.cancel()
         streamResolutionJob = scope.launch {
             resolvingStream = true
-            streamStatusText = "Resolving stream links..."
+            streamStatusText = context.getString(R.string.tv_resolving_stream_links)
             try {
                 val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
                     context = context,
@@ -208,7 +208,7 @@ fun MovieDetailScreen(
                 )
 
                 if (fallbackRes == null) {
-                    Toast.makeText(context, "No stream links found", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.tv_no_stream_links_found), Toast.LENGTH_SHORT).show()
                 } else {
                     val selectedStream = fallbackRes.selectedStream
                     val streams = fallbackRes.allStreams
@@ -216,7 +216,7 @@ fun MovieDetailScreen(
                     if (fallbackRes.message != null) {
                         Toast.makeText(context, fallbackRes.message, Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, "Playing: ${selectedStream.server} - ${selectedStream.quality}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.tv_playing, selectedStream.server, selectedStream.quality), Toast.LENGTH_SHORT).show()
                     }
                     val mLink = if (meta?.type?.lowercase() == "series") {
                         "$link#${android.net.Uri.encode(title)}"
@@ -258,7 +258,7 @@ fun MovieDetailScreen(
                         streamFallbacks = arrayListOf(StreamOption(targetLink, HashMap()))
                     )
                 } else {
-                    Toast.makeText(context, "Error resolving stream: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.tv_error_resolving_stream_2, e.message), Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 resolvingStream = false
@@ -288,7 +288,7 @@ fun MovieDetailScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = error ?: "Unknown error occurred",
+                    text = error ?: context.getString(R.string.tv_unknown_error_occurred),
                     color = OttWhite,
                     fontSize = 16.sp,
                     textAlign = TextAlign.Center,
@@ -311,7 +311,7 @@ fun MovieDetailScreen(
                                 up = backButtonFocusRequester
                             }
                     ) {
-                        Text("Retry", fontWeight = FontWeight.Bold)
+                        Text(context.getString(R.string.tv_retry), fontWeight = FontWeight.Bold)
                     }
                     Button(
                         onClick = onBack,
@@ -325,7 +325,7 @@ fun MovieDetailScreen(
                             up = backButtonFocusRequester
                         }
                     ) {
-                        Text("Go Back")
+                        Text(context.getString(R.string.tv_go_back))
                     }
                 }
             }
@@ -435,10 +435,10 @@ fun MovieDetailScreen(
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_back),
-                                contentDescription = "Back",
+                                contentDescription = context.getString(R.string.tv_back),
                                 modifier = Modifier.size(16.dp)
                             )
-                            Text("Back", fontWeight = FontWeight.Bold)
+                            Text(context.getString(R.string.tv_back), fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -470,7 +470,7 @@ fun MovieDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (movieMeta.type.isNotBlank()) "Now Streaming • ${movieMeta.type.uppercase()}" else "Now Streaming",
+                                text = if (movieMeta.type.isNotBlank()) context.getString(R.string.tv_now_streaming_2, when (movieMeta.type.lowercase()) { "movie" -> context.getString(R.string.tv_type_movie); "series" -> context.getString(R.string.tv_type_series); else -> movieMeta.type.uppercase() }) else context.getString(R.string.tv_now_streaming),
                                 color = OttAmberStreaming,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -485,7 +485,7 @@ fun MovieDetailScreen(
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Text(
-                                        text = "IMDb: ${movieMeta.imdbId}",
+                                        text = context.getString(R.string.tv_imdb, movieMeta.imdbId),
                                         color = OttAmberBrand,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
@@ -499,7 +499,7 @@ fun MovieDetailScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
-                        text = "Synopsis",
+                        text = context.getString(R.string.tv_synopsis),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = OttWhite
@@ -512,7 +512,7 @@ fun MovieDetailScreen(
                             .padding(bottom = 16.dp)
                     ) {
                         Text(
-                            text = if (movieMeta.synopsis.isBlank()) "No synopsis description available." else movieMeta.synopsis,
+                            text = if (movieMeta.synopsis.isBlank()) context.getString(R.string.tv_no_synopsis_description_available) else movieMeta.synopsis,
                             fontSize = 12.sp,
                             color = OttTextSecondary,
                             lineHeight = 18.sp
@@ -560,7 +560,7 @@ fun MovieDetailScreen(
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Text("Play Now", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(context.getString(R.string.tv_play_now), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -576,7 +576,7 @@ fun MovieDetailScreen(
                         .fillMaxHeight()
                 ) {
                     Text(
-                        text = if (resolvingStream) "Resolving Stream Links..." else if (movieMeta.type.lowercase() == "series") "Seasons & Episodes" else "Stream Playback Links",
+                        text = if (resolvingStream) context.getString(R.string.tv_resolving_stream_links_2) else if (movieMeta.type.lowercase() == "series") context.getString(R.string.tv_seasons_episodes) else context.getString(R.string.tv_stream_playback_links),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -682,7 +682,7 @@ fun MovieDetailScreen(
                                         right = FocusRequester.Cancel
                                     }
                                 ) {
-                                    Text("Cancel")
+                                    Text(context.getString(R.string.tv_cancel))
                                 }
                             }
                         }
@@ -790,7 +790,7 @@ fun MovieDetailScreen(
                                                             horizontalArrangement = Arrangement.SpaceBetween
                                                         ) {
                                                             Text(
-                                                                text = errDetail ?: "No episodes loaded.",
+                                                                text = errDetail ?: context.getString(R.string.tv_no_episodes_loaded),
                                                                 color = Color.Gray,
                                                                 fontSize = 12.sp,
                                                                 maxLines = 2,
@@ -806,7 +806,7 @@ fun MovieDetailScreen(
                                                                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp))
                                                             ) {
                                                                 Text(
-                                                                    text = "Retry",
+                                                                    text = context.getString(R.string.tv_retry),
                                                                     color = OttAmberStreaming,
                                                                     fontSize = 12.sp,
                                                                     fontWeight = FontWeight.Bold,
@@ -1061,21 +1061,21 @@ private fun TvEpisodeCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val hasMeta = badgeMeta.seasonLabel != null || badgeMeta.episodeLabel != null || !dateText.isNullOrBlank()
+                val hasMeta = badgeMeta.seasonNumber != null || badgeMeta.episodeNumber != null || !dateText.isNullOrBlank()
                 if (hasMeta) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (badgeMeta.seasonLabel != null) {
+                        if (badgeMeta.seasonNumber != null) {
                             Text(
-                                text = badgeMeta.seasonLabel,
+                                text = androidx.compose.ui.res.stringResource(R.string.tv_season_badge, badgeMeta.seasonNumber!!),
                                 fontSize = 11.sp,
                                 color = OttTextSecondary,
                                 fontWeight = FontWeight.Medium
                             )
-                            if (badgeMeta.episodeLabel != null || !dateText.isNullOrBlank()) {
+                            if (badgeMeta.episodeNumber != null || !dateText.isNullOrBlank()) {
                                 Text(
                                     text = "\u2022",
                                     fontSize = 11.sp,
@@ -1083,14 +1083,14 @@ private fun TvEpisodeCard(
                                 )
                             }
                         }
-                        if (badgeMeta.episodeLabel != null) {
+                        if (badgeMeta.episodeNumber != null) {
                             Box(
                                 modifier = Modifier
                                     .background(OttAmberStreaming.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = badgeMeta.episodeLabel,
+                                    text = androidx.compose.ui.res.stringResource(if (badgeMeta.episodeNumber!! < 100) R.string.tv_episode_badge_padded else R.string.tv_episode_badge, badgeMeta.episodeNumber!!),
                                     fontSize = 10.sp,
                                     color = OttAmberStreaming,
                                     fontWeight = FontWeight.SemiBold,

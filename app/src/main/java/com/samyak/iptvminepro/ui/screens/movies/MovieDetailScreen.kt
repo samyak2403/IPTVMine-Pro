@@ -49,6 +49,7 @@ import androidx.core.view.WindowCompat
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.*
 import com.samyak.iptvminepro.provider.VegaProviderRunner
 import com.samyak.iptvminepro.provider.VegaStreamFallbackEngine
@@ -94,7 +95,7 @@ fun MovieDetailScreen(
             downloadUrl = dlUrl,
             headers = dlHeaders
         )
-        Toast.makeText(context, "Added to downloads queue", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.msg_added_to_downloads), Toast.LENGTH_SHORT).show()
     }
 
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -104,7 +105,7 @@ fun MovieDetailScreen(
         if (granted) {
             pendingDownload?.let { performDownload(it.first, it.second, it.third) }
         } else {
-            Toast.makeText(context, "Storage permission is required to download videos.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(R.string.i18n_storage_permission_is_required_to_download_videos), Toast.LENGTH_LONG).show()
         }
         pendingDownload = null
     }
@@ -138,7 +139,7 @@ fun MovieDetailScreen(
     var streamsToSelect by remember { mutableStateOf<List<VegaStream>?>(null) }
     var streamsToDownload by remember { mutableStateOf<List<VegaStream>?>(null) }
     var resolvingStream by remember { mutableStateOf(false) }
-    var streamStatusText by remember { mutableStateOf("Resolving stream links...") }
+    var streamStatusText by remember { mutableStateOf(context.getString(R.string.i18n_resolving_stream_links)) }
     var selectedItemTitle by remember { mutableStateOf("") }
     var selectedEpisodeContext by remember { mutableStateOf<Pair<ArrayList<EpisodeItem>, Int>?>(null) }
     var streamResolutionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -153,14 +154,14 @@ fun MovieDetailScreen(
         try {
             val resolvedMeta = runner.getMeta(providerUrl, scraperValue, cleanLink)
             if (resolvedMeta.title.isBlank() && resolvedMeta.linkList.isEmpty()) {
-                error = "Failed to load details. The provider might be blocked by your ISP or experiencing downtime. Please try enabling a VPN or Cloudflare WARP, or configure Private DNS (Settings > Network > Private DNS: one.one.one.one) and try again."
+                error = context.getString(R.string.i18n_failed_to_load_details_the_provider_might_be_blocked)
             } else {
                 meta = resolvedMeta
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Failed to load details"
+            error = e.message ?: context.getString(R.string.i18n_failed_to_load_details)
             android.util.Log.e("MovieDetailScreen", "Error getting meta", e)
         } finally {
             isLoading = false
@@ -179,15 +180,15 @@ fun MovieDetailScreen(
                         episodesMap = episodesMap + (cleanEpLink to eps)
                     } else {
                         episodesMap = episodesMap - cleanEpLink
-                        episodeErrorsMap = episodeErrorsMap + (cleanEpLink to "No episodes found for this source.")
+                        episodeErrorsMap = episodeErrorsMap + (cleanEpLink to context.getString(R.string.i18n_no_episodes_found_for_this_source))
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     episodesMap = episodesMap - cleanEpLink
-                    val errMsg = e.message ?: "Failed to load episodes"
+                    val errMsg = e.message ?: context.getString(R.string.i18n_failed_to_load_episodes)
                     episodeErrorsMap = episodeErrorsMap + (cleanEpLink to errMsg)
-                    Toast.makeText(context, "Failed to load episodes: $errMsg", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.i18n_failed_to_load_episodes_2, errMsg), Toast.LENGTH_SHORT).show()
                 } finally {
                     loadingEpisodesLinks = loadingEpisodesLinks - cleanEpLink
                 }
@@ -209,7 +210,7 @@ fun MovieDetailScreen(
         streamResolutionJob?.cancel()
         streamResolutionJob = scope.launch {
             resolvingStream = true
-            streamStatusText = "Resolving stream links..."
+            streamStatusText = context.getString(R.string.i18n_resolving_stream_links)
             try {
                 val resolveType = getResolveType(directLink.type)
                 val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
@@ -226,7 +227,7 @@ fun MovieDetailScreen(
                 )
 
                 if (fallbackRes == null) {
-                    Toast.makeText(context, "No stream links found", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found), Toast.LENGTH_SHORT).show()
                 } else {
                     val selectedStream = fallbackRes.selectedStream
                     val streams = fallbackRes.allStreams
@@ -234,7 +235,7 @@ fun MovieDetailScreen(
                     if (fallbackRes.message != null) {
                         Toast.makeText(context, fallbackRes.message, Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, "Playing: ${selectedStream.server} - ${selectedStream.quality}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.i18n_playing, selectedStream.server, selectedStream.quality), Toast.LENGTH_SHORT).show()
                     }
                     val mLink = if (meta?.type?.lowercase() == "series") {
                         "$link#${android.net.Uri.encode(title)}"
@@ -272,7 +273,7 @@ fun MovieDetailScreen(
                         streamFallbacks = arrayListOf(StreamOption(directLink.link, HashMap()))
                     )
                 } else {
-                    Toast.makeText(context, "No stream links found: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found_2, e.message), Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 resolvingStream = false
@@ -284,7 +285,7 @@ fun MovieDetailScreen(
         streamResolutionJob?.cancel()
         streamResolutionJob = scope.launch {
             resolvingStream = true
-            streamStatusText = "Resolving stream links..."
+            streamStatusText = context.getString(R.string.i18n_resolving_stream_links)
             try {
                 val resolveType = getResolveType(directLink.type)
                 val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
@@ -301,7 +302,7 @@ fun MovieDetailScreen(
                 )
 
                 if (fallbackRes == null) {
-                    Toast.makeText(context, "No stream links found for download", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found_for_download), Toast.LENGTH_SHORT).show()
                 } else {
                     val streams = fallbackRes.allStreams
                     if (fallbackRes.message != null) {
@@ -325,7 +326,7 @@ fun MovieDetailScreen(
                     !directLink.link.contains("pixeldrain", ignoreCase = true) && !directLink.link.contains("pdrain", ignoreCase = true)) {
                     downloadWithPermissionCheck(directLink.link, "$title - HD", null)
                 } else {
-                    Toast.makeText(context, "No stream links found for download", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found_for_download), Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 resolvingStream = false
@@ -341,7 +342,7 @@ fun MovieDetailScreen(
             streamResolutionJob?.cancel()
             streamResolutionJob = scope.launch {
                 resolvingStream = true
-                streamStatusText = "Resolving stream links..."
+                streamStatusText = context.getString(R.string.i18n_resolving_stream_links)
                 try {
                     val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
                         context = context,
@@ -357,7 +358,7 @@ fun MovieDetailScreen(
                     )
 
                     if (fallbackRes == null) {
-                        Toast.makeText(context, "No stream links found", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found), Toast.LENGTH_SHORT).show()
                     } else {
                         val selectedStream = fallbackRes.selectedStream
                         val streams = fallbackRes.allStreams
@@ -365,7 +366,7 @@ fun MovieDetailScreen(
                         if (fallbackRes.message != null) {
                             Toast.makeText(context, fallbackRes.message, Toast.LENGTH_SHORT).show()
                         } else {
-                            Toast.makeText(context, "Playing: ${selectedStream.server} - ${selectedStream.quality}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.i18n_playing, selectedStream.server, selectedStream.quality), Toast.LENGTH_SHORT).show()
                         }
                         PlayerActivity.start(
                             context = context,
@@ -402,7 +403,7 @@ fun MovieDetailScreen(
                             streamFallbacks = arrayListOf(StreamOption(item.link, HashMap()))
                         )
                     } else {
-                        Toast.makeText(context, "No stream links found for this episode", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found_for_this_episode), Toast.LENGTH_SHORT).show()
                     }
                 } finally {
                     resolvingStream = false
@@ -420,7 +421,7 @@ fun MovieDetailScreen(
         streamResolutionJob?.cancel()
         streamResolutionJob = scope.launch {
             resolvingStream = true
-            streamStatusText = "Loading available servers..."
+            streamStatusText = context.getString(R.string.i18n_loading_available_servers)
             try {
                 val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
                     context = context,
@@ -436,7 +437,7 @@ fun MovieDetailScreen(
                 )
                 val streams = fallbackRes?.allStreams.orEmpty()
                 if (streams.isEmpty()) {
-                    Toast.makeText(context, "No stream servers found", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.i18n_no_stream_servers_found), Toast.LENGTH_SHORT).show()
                 } else {
                     selectedItemTitle = title
                     selectedEpisodeContext = playlistContext
@@ -445,7 +446,7 @@ fun MovieDetailScreen(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, "Error loading servers: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.i18n_error_loading_servers, e.message), Toast.LENGTH_SHORT).show()
             } finally {
                 resolvingStream = false
             }
@@ -492,13 +493,13 @@ fun MovieDetailScreen(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Info,
-                    contentDescription = "Error",
+                    contentDescription = context.getString(R.string.desc_error),
                     tint = Color.Red,
                     modifier = Modifier.size(64.dp)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = error ?: "Unknown error occurred",
+                    text = error ?: context.getString(R.string.i18n_unknown_error_occurred),
                     color = Color.White,
                     fontSize = 16.sp,
                     textAlign = TextAlign.Center
@@ -512,14 +513,14 @@ fun MovieDetailScreen(
                             try {
                                 val resolvedMeta = runner.getMeta(providerUrl, scraperValue, cleanLink)
                                 if (resolvedMeta.title.isBlank() && resolvedMeta.linkList.isEmpty()) {
-                                    error = "Failed to load details. The provider might be blocked by your ISP or experiencing downtime. Please try enabling a VPN or Cloudflare WARP, or configure Private DNS (Settings > Network > Private DNS: one.one.one.one) and try again."
+                                    error = context.getString(R.string.i18n_failed_to_load_details_the_provider_might_be_blocked)
                                 } else {
                                     meta = resolvedMeta
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                error = e.message ?: "Failed to load details"
+                                error = e.message ?: context.getString(R.string.i18n_failed_to_load_details)
                             } finally {
                                 isLoading = false
                             }
@@ -527,7 +528,7 @@ fun MovieDetailScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF26A69A))
                 ) {
-                    Text("Retry")
+                    Text(context.getString(R.string.btn_retry))
                 }
             }
         } else meta?.let { movieMeta ->
@@ -595,7 +596,7 @@ fun MovieDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = context.getString(R.string.desc_back),
                             tint = Color.White
                         )
                     }
@@ -670,7 +671,7 @@ fun MovieDetailScreen(
                             if (movieMeta.imdbId.isNotEmpty()) {
                                 SuggestionChip(
                                     onClick = {},
-                                    label = { Text("IMDb: ${movieMeta.imdbId}", fontSize = 11.sp) },
+                                    label = { Text(context.getString(R.string.i18n_imdb, movieMeta.imdbId), fontSize = 11.sp) },
                                     colors = SuggestionChipDefaults.suggestionChipColors(
                                         labelColor = Color(0xFFFFD600),
                                         containerColor = Color(0xFFFFD600).copy(alpha = 0.1f)
@@ -692,7 +693,7 @@ fun MovieDetailScreen(
                             .offset(y = (-64).dp)
                     ) {
                         Text(
-                            text = "Synopsis",
+                            text = context.getString(R.string.i18n_synopsis),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -737,7 +738,7 @@ fun MovieDetailScreen(
                     }
 
                     Text(
-                        text = if (isSeries) "Seasons & Episodes" else "Stream / Download Options",
+                        text = if (isSeries) context.getString(R.string.i18n_seasons_episodes) else context.getString(R.string.i18n_stream_download_options),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -746,7 +747,7 @@ fun MovieDetailScreen(
 
                     if (movieMeta.linkList.isEmpty()) {
                         Text(
-                            text = "No links available for this item.",
+                            text = context.getString(R.string.i18n_no_links_available_for_this_item),
                             color = Color(0xFF6B7280),
                             fontSize = 14.sp,
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -806,7 +807,7 @@ fun MovieDetailScreen(
                                         )
                                         Icon(
                                             imageVector = Icons.Filled.ArrowDropDown,
-                                            contentDescription = if (linkDropdownExpanded) "Collapse" else "Select option",
+                                            contentDescription = if (linkDropdownExpanded) context.getString(R.string.i18n_collapse) else context.getString(R.string.i18n_select_option),
                                             tint = Color(0xFFE5E7EB),
                                             modifier = Modifier.graphicsLayer {
                                                 rotationZ = chevronRotation
@@ -887,7 +888,7 @@ fun MovieDetailScreen(
                                                             horizontalArrangement = Arrangement.SpaceBetween
                                                         ) {
                                                             Text(
-                                                                text = errDetail ?: "No episodes loaded.",
+                                                                text = errDetail ?: context.getString(R.string.i18n_no_episodes_loaded),
                                                                 color = Color(0xFF9CA3AF),
                                                                 fontSize = 13.sp,
                                                                 maxLines = 2,
@@ -899,7 +900,7 @@ fun MovieDetailScreen(
                                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                                                 border = BorderStroke(1.dp, EpisodeTealText.copy(alpha = 0.6f))
                                                             ) {
-                                                                Text("Retry", color = EpisodeTealText, fontSize = 12.sp)
+                                                                Text(context.getString(R.string.btn_retry), color = EpisodeTealText, fontSize = 12.sp)
                                                             }
                                                         }
                                                     } else {
@@ -955,7 +956,7 @@ fun MovieDetailScreen(
                                                                             streamResolutionJob?.cancel()
                                                                             streamResolutionJob = scope.launch {
                                                                                 resolvingStream = true
-                                                                                streamStatusText = "Resolving stream links..."
+                                                                                streamStatusText = context.getString(R.string.i18n_resolving_stream_links)
                                                                                 try {
                                                                                     val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
                                                                                         context = context,
@@ -971,7 +972,7 @@ fun MovieDetailScreen(
                                                                                     )
                                                                                     val streams = fallbackRes?.allStreams.orEmpty()
                                                                                     if (streams.isEmpty()) {
-                                                                                        Toast.makeText(context, "No stream links found for download", Toast.LENGTH_SHORT).show()
+                                                                                        Toast.makeText(context, context.getString(R.string.i18n_no_stream_links_found_for_download), Toast.LENGTH_SHORT).show()
                                                                                     } else if (streams.size == 1) {
                                                                                         downloadWithPermissionCheck(
                                                                                             streams[0].link,
@@ -985,7 +986,7 @@ fun MovieDetailScreen(
                                                                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                                                                     throw e
                                                                                 } catch (e: Exception) {
-                                                                                    Toast.makeText(context, "Error resolving stream: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                                                    Toast.makeText(context, context.getString(R.string.i18n_error_resolving_stream_2, e.message), Toast.LENGTH_SHORT).show()
                                                                                 } finally {
                                                                                     resolvingStream = false
                                                                                 }
@@ -1081,9 +1082,9 @@ fun MovieDetailScreen(
                                                         vegaLink.directLinks.forEach { directLink ->
                                                             val cleanDlTitle = TitleUtils.cleanTitle(directLink.title)
                                                             val actionLabel = if (vegaLink.directLinks.size == 1) {
-                                                                "Play"
+                                                                context.getString(R.string.i18n_play)
                                                             } else {
-                                                                "Play • $cleanDlTitle"
+                                                                context.getString(R.string.i18n_play_2, cleanDlTitle)
                                                             }
                                                             val fullActionTitle = "${movieMeta.title} - $cleanSeasonTitle ($cleanDlTitle)"
                                                             Surface(
@@ -1116,7 +1117,7 @@ fun MovieDetailScreen(
                                                                         ) {
                                                                             Icon(
                                                                                 imageVector = Icons.Filled.PlayArrow,
-                                                                                contentDescription = "Play",
+                                                                                contentDescription = context.getString(R.string.i18n_play),
                                                                                 tint = Color(0xFF101014),
                                                                                 modifier = Modifier.size(20.dp)
                                                                             )
@@ -1140,7 +1141,7 @@ fun MovieDetailScreen(
                                                                     ) {
                                                                         Icon(
                                                                             imageVector = Icons.Filled.Download,
-                                                                            contentDescription = "Download",
+                                                                            contentDescription = context.getString(R.string.i18n_download),
                                                                             tint = ColorPrimary.copy(alpha = 0.9f),
                                                                             modifier = Modifier.size(22.dp)
                                                                         )
@@ -1151,7 +1152,7 @@ fun MovieDetailScreen(
                                                     }
                                                 }
                                             } else {
-                                                Text("No streaming sources available.", color = Color.Gray, fontSize = 13.sp)
+                                                Text(context.getString(R.string.i18n_no_streaming_sources_available), color = Color.Gray, fontSize = 13.sp)
                                             }
                                         }
                     }
@@ -1167,7 +1168,7 @@ fun MovieDetailScreen(
                     streamsToSelect = null
                     selectedEpisodeContext = null
                 },
-                title = { Text("Select Stream Quality / Server", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+                title = { Text(context.getString(R.string.i18n_select_stream_quality_server), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
                 text = {
                     Column(
                         modifier = Modifier
@@ -1240,7 +1241,7 @@ fun MovieDetailScreen(
                                     )
                                     Icon(
                                         imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "Play",
+                                        contentDescription = context.getString(R.string.i18n_play),
                                         tint = Color(0xFF26A69A)
                                     )
                                 }
@@ -1253,7 +1254,7 @@ fun MovieDetailScreen(
                         streamsToSelect = null
                         selectedEpisodeContext = null
                     }) {
-                        Text("Cancel", color = Color(0xFF26A69A))
+                        Text(context.getString(R.string.i18n_cancel), color = Color(0xFF26A69A))
                     }
                 },
                 containerColor = Color(0xFF16151D),
@@ -1265,7 +1266,7 @@ fun MovieDetailScreen(
         streamsToDownload?.let { streams ->
             AlertDialog(
                 onDismissRequest = { streamsToDownload = null },
-                title = { Text("Select Download Quality / Server", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+                title = { Text(context.getString(R.string.i18n_select_download_quality_server), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
                 text = {
                     Column(
                         modifier = Modifier
@@ -1318,7 +1319,7 @@ fun MovieDetailScreen(
                                     )
                                     Icon(
                                         imageVector = Icons.Filled.Download,
-                                        contentDescription = "Download",
+                                        contentDescription = context.getString(R.string.i18n_download),
                                         tint = Color(0xFF26A69A)
                                     )
                                 }
@@ -1328,7 +1329,7 @@ fun MovieDetailScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { streamsToDownload = null }) {
-                        Text("Cancel", color = Color(0xFF26A69A))
+                        Text(context.getString(R.string.i18n_cancel), color = Color(0xFF26A69A))
                     }
                 },
                 containerColor = Color(0xFF16151D),
@@ -1488,7 +1489,7 @@ private fun MobileEpisodeCard(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Play",
+                        contentDescription = context.getString(R.string.i18n_play),
                         tint = Color.White,
                         modifier = Modifier.size(15.dp)
                     )
@@ -1525,7 +1526,7 @@ private fun MobileEpisodeCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = "More options",
+                                    contentDescription = context.getString(R.string.i18n_more_options),
                                     tint = Color(0xFF9CA3AF),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1537,7 +1538,7 @@ private fun MobileEpisodeCard(
                             ) {
                                 if (canPlay) {
                                     DropdownMenuItem(
-                                        text = { Text("Play Episode", color = Color.White, fontSize = 13.sp) },
+                                        text = { Text(context.getString(R.string.i18n_play_episode), color = Color.White, fontSize = 13.sp) },
                                         onClick = {
                                             menuExpanded = false
                                             onPlay()
@@ -1548,7 +1549,7 @@ private fun MobileEpisodeCard(
                                     extraDirectLinks.forEach { dl ->
                                         val cleanDlTitle = TitleUtils.cleanTitle(dl.title)
                                         DropdownMenuItem(
-                                            text = { Text("Play: $cleanDlTitle", color = Color.White, fontSize = 13.sp) },
+                                            text = { Text(context.getString(R.string.i18n_play_3, cleanDlTitle), color = Color.White, fontSize = 13.sp) },
                                             onClick = {
                                                 menuExpanded = false
                                                 onPlayDirectLink(dl)
@@ -1556,7 +1557,7 @@ private fun MobileEpisodeCard(
                                         )
                                         if (onDownloadDirectLink != null) {
                                             DropdownMenuItem(
-                                                text = { Text("Download: $cleanDlTitle", color = Color(0xFF9CA3AF), fontSize = 12.sp) },
+                                                text = { Text(context.getString(R.string.i18n_download_2, cleanDlTitle), color = Color(0xFF9CA3AF), fontSize = 12.sp) },
                                                 onClick = {
                                                     menuExpanded = false
                                                     onDownloadDirectLink(dl)
@@ -1566,7 +1567,7 @@ private fun MobileEpisodeCard(
                                     }
                                 } else if (onSelectServer != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Select Quality / Server", color = Color.White, fontSize = 13.sp) },
+                                        text = { Text(context.getString(R.string.i18n_select_quality_server), color = Color.White, fontSize = 13.sp) },
                                         onClick = {
                                             menuExpanded = false
                                             onSelectServer()
@@ -1575,7 +1576,7 @@ private fun MobileEpisodeCard(
                                 }
                                 if (canDownload) {
                                     DropdownMenuItem(
-                                        text = { Text("Download", color = Color.White, fontSize = 13.sp) },
+                                        text = { Text(context.getString(R.string.i18n_download), color = Color.White, fontSize = 13.sp) },
                                         onClick = {
                                             menuExpanded = false
                                             onDownload()
@@ -1587,8 +1588,8 @@ private fun MobileEpisodeCard(
                     }
                 }
 
-                val hasBadgeMeta = meta.seasonLabel != null ||
-                    meta.episodeLabel != null ||
+                val hasBadgeMeta = meta.seasonNumber != null ||
+                    meta.episodeNumber != null ||
                     meta.qualityBadge.isNotBlank() ||
                     !meta.bottomRightTag.isNullOrBlank() ||
                     !dateText.isNullOrBlank()
@@ -1606,7 +1607,7 @@ private fun MobileEpisodeCard(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (meta.episodeLabel != null) {
+                            if (meta.episodeNumber != null) {
                                 Box(
                                     modifier = Modifier
                                         .background(EpisodeTealSoftBg, RoundedCornerShape(6.dp))
@@ -1614,7 +1615,7 @@ private fun MobileEpisodeCard(
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = meta.episodeLabel,
+                                        text = androidx.compose.ui.res.stringResource(if (meta.episodeNumber!! < 100) R.string.episode_badge_padded else R.string.episode_badge, meta.episodeNumber!!),
                                         color = EpisodeTealText,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -1630,9 +1631,9 @@ private fun MobileEpisodeCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (meta.seasonLabel != null) {
+                            if (meta.seasonNumber != null) {
                                 Text(
-                                    text = meta.seasonLabel,
+                                    text = androidx.compose.ui.res.stringResource(R.string.season_badge, meta.seasonNumber!!),
                                     color = Color(0xFF9CA3AF),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium
@@ -1669,7 +1670,7 @@ private fun MobileEpisodeCard(
                         }
                     } else if (!canPlay && !canDownload) {
                         Text(
-                            text = "No streaming links",
+                            text = context.getString(R.string.i18n_no_streaming_links),
                             color = Color.Gray,
                             fontSize = 11.sp,
                             modifier = Modifier.weight(1f)
@@ -1698,7 +1699,7 @@ private fun MobileEpisodeCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Download,
-                                contentDescription = "Download Episode",
+                                contentDescription = context.getString(R.string.i18n_download_episode),
                                 tint = EpisodeTealText,
                                 modifier = Modifier.size(15.dp)
                             )

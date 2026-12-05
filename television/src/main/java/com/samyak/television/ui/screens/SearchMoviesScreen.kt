@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import com.samyak.television.R
 import com.samyak.television.data.ExtensionRepository
 import com.samyak.television.data.MovieCacheStore
 import com.samyak.television.data.ProviderRepository
@@ -175,7 +176,7 @@ fun SearchMoviesScreen(
                 } catch (e: Exception) {
                     Log.e("TVSearchMoviesScreen", "Error searching movies", e)
                     if (!isNextPage) {
-                        Toast.makeText(context, "Error fetching content: ${e.message}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.tv_error_fetching_content, e.message), Toast.LENGTH_SHORT).show()
                     }
                 } finally {
                     isLoading = false
@@ -199,7 +200,7 @@ fun SearchMoviesScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search by title, genre, or actor...", color = OttTextSecondary) },
+            placeholder = { Text(context.getString(R.string.tv_search_by_title_genre_or_actor), color = OttTextSecondary) },
             singleLine = true,
             leadingIcon = {
                 Icon(
@@ -281,14 +282,23 @@ fun SearchMoviesScreen(
 
         // 3. Popular Categories Chips
         Text(
-            text = "Popular Categories",
+            text = context.getString(R.string.tv_popular_categories),
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = OttTextSecondary,
             modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        val genres = listOf("Action", "Comedy", "Horror", "Drama", "Sci-Fi", "Thriller", "Romance", "Adventure")
+        val genres = listOf(
+            "Action" to R.string.tv_genre_action,
+            "Comedy" to R.string.tv_genre_comedy,
+            "Horror" to R.string.tv_genre_horror,
+            "Drama" to R.string.tv_genre_drama,
+            "Sci-Fi" to R.string.tv_genre_sci_fi,
+            "Thriller" to R.string.tv_genre_thriller,
+            "Romance" to R.string.tv_genre_romance,
+            "Adventure" to R.string.tv_genre_adventure
+        )
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
@@ -296,7 +306,7 @@ fun SearchMoviesScreen(
                 .fillMaxWidth()
                 .padding(bottom = 14.dp)
         ) {
-            items(genres) { genre ->
+            items(genres) { (genre, labelRes) ->
                 var isFocused by remember { mutableStateOf(false) }
                 Surface(
                     onClick = {
@@ -316,7 +326,7 @@ fun SearchMoviesScreen(
                         .border(1.dp, OttBorderSubtle, RoundedCornerShape(20.dp))
                 ) {
                     Text(
-                        text = genre,
+                        text = context.getString(labelRes),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isFocused) OttBgPrimary else OttWhite,
@@ -335,14 +345,14 @@ fun SearchMoviesScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (searchQuery.isBlank()) "Trending Searches" else "Results for \"$searchQuery\"",
+                text = if (searchQuery.isBlank()) context.getString(R.string.tv_trending_searches) else context.getString(R.string.tv_results_for, searchQuery),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = OttWhite
             )
             if (selectedScraper != null) {
                 Text(
-                    text = "Source: ${selectedScraper?.display_name}",
+                    text = context.getString(R.string.tv_source_2, selectedScraper?.display_name),
                     fontSize = 12.sp,
                     color = OttAmberStreaming,
                     fontWeight = FontWeight.Medium
@@ -379,10 +389,10 @@ fun SearchMoviesScreen(
             } else if (movies.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     val message = when {
-                        activeProviders.isEmpty() -> "No Vega Providers added. Please configure provider in Playlists."
-                        installedExtensionsState.isEmpty() -> "No Extensions installed. Please install scrapers in Extensions."
-                        searchQuery.isBlank() -> "Type in search bar or select a category above"
-                        else -> "No results found for \"$searchQuery\""
+                        activeProviders.isEmpty() -> context.getString(R.string.tv_no_vega_providers_added_please_configure_provider_in_playlists)
+                        installedExtensionsState.isEmpty() -> context.getString(R.string.tv_no_extensions_installed_please_install_scrapers_in_extensions)
+                        searchQuery.isBlank() -> context.getString(R.string.tv_type_in_search_bar_or_select_a_category_above)
+                        else -> context.getString(R.string.tv_no_results_found_for, searchQuery)
                     }
                     Text(
                         text = message,

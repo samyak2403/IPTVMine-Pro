@@ -41,7 +41,7 @@
         android:layout_marginEnd="24dp"
         android:gravity="center"
         android:textAlignment="center"
-        android:text="Channel not available now"
+        android:text="@string/player_channel_unavailable"
         android:textSize="20sp"
         android:visibility="gone"
         android:textColor="@android:color/white" />
@@ -68,7 +68,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/brightness_icon"
-            android:contentDescription="Brightness" />
+            android:contentDescription="@string/player_brightness" />
 
         <ProgressBar
             android:id="@+id/brightness_progressbar"
@@ -113,7 +113,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/volume_icon"
-            android:contentDescription="Volume" />
+            android:contentDescription="@string/player_volume" />
 
         <ProgressBar
             android:id="@+id/volume_progressbar"

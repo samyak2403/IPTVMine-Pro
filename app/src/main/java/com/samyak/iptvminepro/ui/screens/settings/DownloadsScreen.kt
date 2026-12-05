@@ -158,7 +158,7 @@ fun DownloadsScreen(navController: NavController) {
                                         if (exists) {
                                             PlayerActivity.start(context, task.title, pathOrUri)
                                         } else {
-                                            Toast.makeText(context, "File does not exist on storage!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.i18n_file_does_not_exist_on_storage), Toast.LENGTH_SHORT).show()
                                         }
                                     } else {
                                         val file = File(pathOrUri)
@@ -166,7 +166,7 @@ fun DownloadsScreen(navController: NavController) {
                                             val localUri = android.net.Uri.fromFile(file).toString()
                                             PlayerActivity.start(context, task.title, localUri)
                                         } else {
-                                            Toast.makeText(context, "File does not exist on storage!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.i18n_file_does_not_exist_on_storage), Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 },
@@ -186,6 +186,7 @@ fun DownloadingItem(
     onCancel: () -> Unit,
     onRetry: () -> Unit
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -215,9 +216,9 @@ fun DownloadingItem(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     val statusText = when (task.status) {
-                        DownloadStatus.PENDING -> "Queued / Pending"
-                        DownloadStatus.FAILED -> "Failed"
-                        else -> "Downloading..."
+                        DownloadStatus.PENDING -> i18nContext.getString(R.string.i18n_queued_pending)
+                        DownloadStatus.FAILED -> i18nContext.getString(R.string.i18n_failed)
+                        else -> i18nContext.getString(R.string.i18n_downloading)
                     }
                     val statusColor = when (task.status) {
                         DownloadStatus.PENDING -> Color(0xFFFFB300)
@@ -237,7 +238,7 @@ fun DownloadingItem(
                         IconButton(onClick = onRetry) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Retry Download",
+                                contentDescription = i18nContext.getString(R.string.i18n_retry_download),
                                 tint = Color(0xFF26A69A)
                             )
                         }
@@ -245,7 +246,7 @@ fun DownloadingItem(
                     IconButton(onClick = onCancel) {
                         Icon(
                             imageVector = Icons.Filled.Cancel,
-                            contentDescription = "Cancel Download",
+                            contentDescription = i18nContext.getString(R.string.i18n_cancel_download),
                             tint = Color.Gray
                         )
                     }
@@ -306,6 +307,7 @@ fun DownloadedItem(
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     var showConfirmDelete by remember { mutableStateOf(false) }
 
     val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
@@ -336,7 +338,7 @@ fun DownloadedItem(
                 val date = Date(task.addedAt)
                 val format = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
                 val dateStr = format.format(date)
-                val sizeText = if (task.totalBytes > 0) formatBytes(task.totalBytes) else "Completed"
+                val sizeText = if (task.totalBytes > 0) formatBytes(task.totalBytes) else i18nContext.getString(R.string.i18n_completed)
                 Text(
                     text = "$sizeText • $dateStr",
                     color = Color.Gray,
@@ -357,7 +359,7 @@ fun DownloadedItem(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Play",
+                        contentDescription = i18nContext.getString(R.string.i18n_play),
                         tint = Color(0xFF26A69A),
                         modifier = Modifier.size(20.dp)
                     )
@@ -375,7 +377,7 @@ fun DownloadedItem(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Delete,
-                        contentDescription = "Delete",
+                        contentDescription = i18nContext.getString(R.string.desc_delete),
                         tint = Color.Red,
                         modifier = Modifier.size(18.dp)
                     )
@@ -387,8 +389,8 @@ fun DownloadedItem(
     if (showConfirmDelete) {
         AlertDialog(
             onDismissRequest = { showConfirmDelete = false },
-            title = { Text("Delete Download?", color = Color(0xFF1C1C1E)) },
-            text = { Text("Are you sure you want to delete this downloaded video from your storage?", color = Color(0xFF3A3A3C)) },
+            title = { Text(i18nContext.getString(R.string.i18n_delete_download), color = Color(0xFF1C1C1E)) },
+            text = { Text(i18nContext.getString(R.string.i18n_are_you_sure_you_want_to_delete_this_downloaded), color = Color(0xFF3A3A3C)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -396,12 +398,12 @@ fun DownloadedItem(
                         onDelete()
                     }
                 ) {
-                    Text("Delete", color = Color.Red)
+                    Text(i18nContext.getString(R.string.desc_delete), color = Color.Red)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmDelete = false }) {
-                    Text("Cancel", color = Color(0xFF26A69A))
+                    Text(i18nContext.getString(R.string.i18n_cancel), color = Color(0xFF26A69A))
                 }
             },
             containerColor = Color.White

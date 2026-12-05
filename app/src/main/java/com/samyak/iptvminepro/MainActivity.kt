@@ -86,6 +86,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.ui.screens.home.HomeScreen
 import com.samyak.iptvminepro.ui.screens.common.PlayerScreen
 import com.samyak.iptvminepro.ui.screens.tv.CategoryScreen
@@ -185,30 +186,30 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-sealed class Screen(val route: String, val label: String, val icon: @Composable () -> Unit) {
-    object Home : Screen("home", "Home", { Icon(painterResource(id = R.drawable.ic_home), contentDescription = null) })
-    object Television : Screen("television", "Television", { Icon(Icons.Outlined.Tv, contentDescription = null) })
-    object Movies : Screen("movies?category={category}", "Movies", { Icon(Icons.Outlined.Movie, contentDescription = null) })
-    object Category : Screen("category", "Category", { Icon(painterResource(id = R.drawable.ic_category), contentDescription = null) })
-    object Settings : Screen("settings", "Settings", { Icon(painterResource(id = R.drawable.ic_settings), contentDescription = null) })
-    object Player : Screen("player", "Player", { }) // Used for navigation but not in bottom bar
-    object AddProvider : Screen("add_provider", "Add Provider", { })
-    object AddProviderHelp : Screen("add_provider_help", "Add Provider Sources", { })
-    object ProviderList : Screen("provider_list", "Provider List", { })
-    object VideoList : Screen("video_list", "My Videos", { })
-    object CategoryDetail : Screen("category_detail/{categoryName}", "Category Detail", { })
-    object About : Screen("about", "About App", { })
-    object Extensions : Screen("extensions", "Extensions", { })
-    object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Movie Detail", { })
-    object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
-    object MovieSearch : Screen("movie_search", "Movie Search", { })
-    object Downloads : Screen("downloads", "Downloads", { })
-    object BugReport : Screen("bug_report", "Report Bug", { })
-    object WatchHistory : Screen("watch_history", "Watch History", { })
-    object Legal : Screen("legal?docType={docType}", "Legal Information", { })
-    object Support : Screen("support", "Support", { })
-    object Donate : Screen("donate", "Donate", { })
-    object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
+sealed class Screen(val route: String, @androidx.annotation.StringRes val titleRes: Int, val icon: @Composable () -> Unit) {
+    object Home : Screen("home", R.string.i18n_home, { Icon(painterResource(id = R.drawable.ic_home), contentDescription = null) })
+    object Television : Screen("television", R.string.i18n_television, { Icon(Icons.Outlined.Tv, contentDescription = null) })
+    object Movies : Screen("movies?category={category}", R.string.tab_movies, { Icon(Icons.Outlined.Movie, contentDescription = null) })
+    object Category : Screen("category", R.string.bug_category_label, { Icon(painterResource(id = R.drawable.ic_category), contentDescription = null) })
+    object Settings : Screen("settings", R.string.i18n_settings, { Icon(painterResource(id = R.drawable.ic_settings), contentDescription = null) })
+    object Player : Screen("player", R.string.i18n_player, { }) // Used for navigation but not in bottom bar
+    object AddProvider : Screen("add_provider", R.string.desc_add_provider, { })
+    object AddProviderHelp : Screen("add_provider_help", R.string.i18n_add_provider_sources, { })
+    object ProviderList : Screen("provider_list", R.string.i18n_provider_list, { })
+    object VideoList : Screen("video_list", R.string.i18n_my_videos, { })
+    object CategoryDetail : Screen("category_detail/{categoryName}", R.string.i18n_category_detail, { })
+    object About : Screen("about", R.string.setting_about_app, { })
+    object Extensions : Screen("extensions", R.string.title_extensions, { })
+    object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", R.string.i18n_movie_detail, { })
+    object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", R.string.i18n_category_movies, { })
+    object MovieSearch : Screen("movie_search", R.string.i18n_movie_search, { })
+    object Downloads : Screen("downloads", R.string.setting_downloads, { })
+    object BugReport : Screen("bug_report", R.string.i18n_report_bug, { })
+    object WatchHistory : Screen("watch_history", R.string.setting_watch_history, { })
+    object Legal : Screen("legal?docType={docType}", R.string.i18n_legal_information, { })
+    object Support : Screen("support", R.string.title_support, { })
+    object Donate : Screen("donate", R.string.section_donate, { })
+    object DnsSettings : Screen("dns_settings", R.string.setting_dns_over_https, { })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -487,7 +488,7 @@ fun MainApp() {
                                     .semantics {
                                         role = Role.Tab
                                         this.selected = selected
-                                        contentDescription = screen.label
+                                        contentDescription = context.getString(screen.titleRes)
                                     }
                                     .clickable(
                                         interactionSource = interactionSource,
@@ -556,7 +557,7 @@ fun MainApp() {
                                 onValueChange = { tvSearchQuery = it },
                                 placeholder = {
                                     Text(
-                                        text = "Search TV Channels...",
+                                        text = context.getString(R.string.i18n_search_tv_channels),
                                         color = Color.White.copy(alpha = 0.7f),
                                         fontSize = 16.sp
                                     )
@@ -578,26 +579,26 @@ fun MainApp() {
                             )
                         } else {
                             val title = when (currentRoute) {
-                                Screen.Television.route -> "Television"
-                                Screen.ProviderList.route -> "Manage Providers"
-                                Screen.AddProvider.route -> "Add Provider"
-                                Screen.AddProviderHelp.route -> "Add Provider Sources"
-                                Screen.About.route -> "About App"
-                                Screen.Support.route -> "Support"
-                                Screen.Donate.route -> "Donate"
-                                Screen.DnsSettings.route -> "DNS over HTTPS"
-                                Screen.CategoryDetail.route -> categoryName ?: "Category"
-                                Screen.Downloads.route -> "Downloads"
-                                Screen.BugReport.route -> "Report Bug"
-                                Screen.WatchHistory.route -> "Watch History"
-                                Screen.Category.route -> "Categories"
+                                Screen.Television.route -> context.getString(R.string.i18n_television)
+                                Screen.ProviderList.route -> context.getString(R.string.setting_manage_providers)
+                                Screen.AddProvider.route -> context.getString(R.string.desc_add_provider)
+                                Screen.AddProviderHelp.route -> context.getString(R.string.i18n_add_provider_sources)
+                                Screen.About.route -> context.getString(R.string.setting_about_app)
+                                Screen.Support.route -> context.getString(R.string.title_support)
+                                Screen.Donate.route -> context.getString(R.string.section_donate)
+                                Screen.DnsSettings.route -> context.getString(R.string.setting_dns_over_https)
+                                Screen.CategoryDetail.route -> when (categoryName) { null -> context.getString(R.string.bug_category_label); com.samyak.iptvminepro.model.Channel.DEFAULT_CATEGORY -> context.getString(R.string.i18n_uncategorized); else -> categoryName }
+                                Screen.Downloads.route -> context.getString(R.string.setting_downloads)
+                                Screen.BugReport.route -> context.getString(R.string.i18n_report_bug)
+                                Screen.WatchHistory.route -> context.getString(R.string.setting_watch_history)
+                                Screen.Category.route -> context.getString(R.string.title_categories)
                                 Screen.Legal.route -> {
                                     val docType = navBackStackEntry?.arguments?.getString("docType") ?: "privacy"
                                     when (docType) {
-                                        "privacy" -> "Privacy Policy"
-                                        "terms" -> "Terms & Conditions"
-                                        "disclaimer" -> "Disclaimer"
-                                        else -> "Legal Information"
+                                        "privacy" -> context.getString(R.string.setting_privacy_policy)
+                                        "terms" -> context.getString(R.string.setting_terms_conditions)
+                                        "disclaimer" -> context.getString(R.string.setting_disclaimer)
+                                        else -> context.getString(R.string.i18n_legal_information)
                                     }
                                 }
                                 else -> "IPTV Mine Pro"
@@ -623,7 +624,7 @@ fun MainApp() {
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Close Search",
+                                    contentDescription = context.getString(R.string.i18n_close_search),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -653,7 +654,7 @@ fun MainApp() {
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = context.getString(R.string.desc_back),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -662,7 +663,7 @@ fun MainApp() {
                     actions = {
                         if (currentRoute == Screen.WatchHistory.route) {
                             IconButton(onClick = { onWatchHistoryClearClick?.invoke() }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Clear All", tint = Color.White)
+                                Icon(Icons.Default.Delete, contentDescription = context.getString(R.string.i18n_clear_all), tint = Color.White)
                             }
                         } else if (currentRoute == Screen.AddProvider.route) {
                             IconButton(
@@ -671,13 +672,13 @@ fun MainApp() {
                                     Modifier.tapTarget(
                                         precedence = 0,
                                         title = TextDefinition(
-                                            text = "Need Help adding providers?",
+                                            text = context.getString(R.string.i18n_need_help_adding_providers),
                                             textStyle = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         ),
                                         description = TextDefinition(
-                                            text = "Tap here to see step-by-step instructions and copy default provider source links.",
+                                            text = context.getString(R.string.i18n_tap_here_to_see_step_by_step_instructions_and),
                                             textStyle = MaterialTheme.typography.bodyMedium,
                                             color = Color.White.copy(alpha = 0.9f)
                                         ),
@@ -689,18 +690,18 @@ fun MainApp() {
                                     )
                                 }
                             ) {
-                                Icon(Icons.Outlined.Info, contentDescription = "Help", tint = Color.White)
+                                Icon(Icons.Outlined.Info, contentDescription = context.getString(R.string.i18n_help), tint = Color.White)
                             }
                         } else if (currentRoute == Screen.Television.route) {
                             if (isTvSearchActive) {
                                 if (tvSearchQuery.isNotEmpty()) {
                                     IconButton(onClick = { tvSearchQuery = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = Color.White)
+                                        Icon(Icons.Default.Close, contentDescription = context.getString(R.string.desc_clear), tint = Color.White)
                                     }
                                 }
                             } else {
                                 IconButton(onClick = { isTvSearchActive = true }) {
-                                    Icon(painterResource(id = R.drawable.ic_search), contentDescription = "Search TV Channels", tint = Color.White)
+                                    Icon(painterResource(id = R.drawable.ic_search), contentDescription = context.getString(R.string.i18n_search_tv_channels_2), tint = Color.White)
                                 }
                             }
                         } else if (currentRoute != Screen.ProviderList.route &&
@@ -719,7 +720,7 @@ fun MainApp() {
                             IconButton(onClick = { 
                                 navController.navigate(Screen.MovieSearch.route)
                             }) {
-                                Icon(painterResource(id = R.drawable.ic_search), contentDescription = "Search", tint = Color.White)
+                                Icon(painterResource(id = R.drawable.ic_search), contentDescription = context.getString(R.string.i18n_search), tint = Color.White)
                             }
                         }
                     },
@@ -761,7 +762,7 @@ fun MainApp() {
                     navController = navController,
                     onChannelClick = { channel ->
                         if (channel.streamUrl.isEmpty()) {
-                            android.widget.Toast.makeText(context, "This match is not live yet!", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, context.getString(R.string.msg_match_not_live), android.widget.Toast.LENGTH_SHORT).show()
                         } else {
                             com.samyak.player.PlayerActivity.start(context, channel.name, channel.streamUrl)
                         }
@@ -775,7 +776,7 @@ fun MainApp() {
                     searchQuery = tvSearchQuery,
                     onChannelClick = { channel ->
                         if (channel.streamUrl.isEmpty()) {
-                            android.widget.Toast.makeText(context, "This match is not live yet!", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, context.getString(R.string.msg_match_not_live), android.widget.Toast.LENGTH_SHORT).show()
                         } else {
                             com.samyak.player.PlayerActivity.start(context, channel.name, channel.streamUrl)
                         }

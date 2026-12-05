@@ -110,7 +110,7 @@ fun SettingsScreen(
         SettingsSwitchItem(
             title = stringResource(id = R.string.setting_tv_ui_mode),
             subtitle = if (uiMode == UiModePreferenceManager.MODE_AUTO) {
-                "Auto (${if (isTvMode) "TV" else "Mobile"}) • " + stringResource(id = R.string.desc_tv_ui_mode)
+                stringResource(R.string.ui_mode_auto_summary, stringResource(if (isTvMode) R.string.ui_mode_tv else R.string.ui_mode_mobile), stringResource(R.string.desc_tv_ui_mode))
             } else {
                 stringResource(id = R.string.desc_tv_ui_mode)
             },
@@ -124,7 +124,7 @@ fun SettingsScreen(
         var showStartupTabDialog by remember { mutableStateOf(false) }
         SettingsItem(
             title = stringResource(id = R.string.setting_startup_tab),
-            subtitle = "${startupTab.label} • ${stringResource(id = R.string.desc_startup_tab)}",
+            subtitle = stringResource(R.string.setting_summary_with_description, stringResource(startupTab.labelRes), stringResource(R.string.desc_startup_tab)),
             icon = Icons.Filled.Tab,
             onClick = { showStartupTabDialog = true }
         )
@@ -160,7 +160,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = tab.label,
+                                    text = context.getString(tab.labelRes),
                                     fontSize = 16.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -171,7 +171,7 @@ fun SettingsScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { showStartupTabDialog = false }) {
-                        Text(text = "Cancel")
+                        Text(text = context.getString(R.string.i18n_cancel))
                     }
                 }
             )
@@ -181,7 +181,7 @@ fun SettingsScreen(
         SettingsItem(
             title = stringResource(id = R.string.setting_dns_over_https),
             icon = Icons.Filled.VpnLock,
-            subtitle = "${currentDnsMode.title} • ${stringResource(id = R.string.desc_dns_over_https)}",
+            subtitle = stringResource(R.string.setting_summary_with_description, stringResource(currentDnsMode.titleRes), stringResource(R.string.desc_dns_over_https)),
             onClick = onNavigateToDnsSettings
         )
 

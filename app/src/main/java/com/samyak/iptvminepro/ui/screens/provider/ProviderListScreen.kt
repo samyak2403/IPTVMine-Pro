@@ -140,9 +140,9 @@ fun ProviderListScreen(
                             provider.channelCount
                         }
                         val statusText = if (provider.safeType == com.samyak.iptvminepro.model.ProviderType.VEGA) {
-                            "VOD Scraper"
+                            context.getString(R.string.i18n_vod_scraper)
                         } else if (provider.safeType == com.samyak.iptvminepro.model.ProviderType.VIDEO) {
-                            "Direct Video"
+                            context.getString(R.string.i18n_direct_video)
                         } else if (provider.isActive && channelCount == 0 && isLoading) {
                             stringResource(id = R.string.loading)
                         } else {

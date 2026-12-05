@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import coil.compose.AsyncImage
+import com.samyak.television.R
 import com.samyak.television.data.ExtensionRepository
 import com.samyak.television.data.MovieCacheStore
 import com.samyak.television.data.ProviderRepository
@@ -145,7 +146,7 @@ fun MoviesScreen(
                 if (catalogsToFetch.isEmpty()) {
                     val posts = runner.getPosts(provider.url, scraper.value, filter = "", page = 1)
                     if (posts.isNotEmpty()) {
-                        moviesByCategory = mapOf(VegaCatalog("Featured", "") to posts.take(15))
+                        moviesByCategory = mapOf(VegaCatalog(context.getString(R.string.tv_featured), "") to posts.take(15))
                         cacheStore.putMovies(provider.url, scraper.value, "", posts)
                     }
                 } else {
@@ -194,14 +195,14 @@ fun MoviesScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "VOD Movies & Series",
+                    text = context.getString(R.string.tv_vod_movies_series),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = OttWhite,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
                 Text(
-                    text = "Add a Vega Provider source in Playlists to browse movies and web series.",
+                    text = context.getString(R.string.tv_add_a_vega_provider_source_in_playlists_to_browse),
                     fontSize = 14.sp,
                     color = OttTextSecondary,
                     textAlign = TextAlign.Center
@@ -387,9 +388,9 @@ fun MoviesScreen(
                 }
                 Text(
                     text = if (!isScrapersLoading && scrapers.isEmpty()) {
-                        "No Extensions Installed. Go to Extensions to install scraper plug-ins."
+                        context.getString(R.string.tv_no_extensions_installed_go_to_extensions_to_install_scraper)
                     } else {
-                        "No content available"
+                        context.getString(R.string.tv_no_content_available)
                     },
                     color = OttTextSecondary,
                     fontSize = 15.sp,
@@ -432,7 +433,7 @@ fun MoviesScreen(
                             OttHeroLockup(
                                 title = hero.title,
                                 isLive = false,
-                                statusText = "Now Streaming",
+                                statusText = context.getString(R.string.tv_now_streaming),
                                 onPlayClick = {
                                     val scraper = selectedScraper
                                     val provider = selectedProvider
@@ -465,7 +466,7 @@ fun MoviesScreen(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             OttSectionHeader(
                                 title = catalog.title,
-                                actionLabel = "View All",
+                                actionLabel = context.getString(R.string.tv_view_all),
                                 onActionClick = {
                                     val scraper = selectedScraper
                                     val provider = selectedProvider
@@ -533,7 +534,7 @@ fun MoviesScreen(
                                     title = bannerMovie.title,
                                     imageUrl = bannerMovie.image,
                                     isLive = false,
-                                    statusText = "Now Streaming",
+                                    statusText = context.getString(R.string.tv_now_streaming),
                                     bannerHeight = midBannerHeight,
                                     titleFontSize = if (isCompactHeight) 24.sp else 32.sp,
                                     titleLineHeight = if (isCompactHeight) 28.sp else 36.sp,
@@ -570,6 +571,7 @@ private fun ScraperAndProviderBar(
     modifier: Modifier = Modifier,
     firstScraperFocusRequester: FocusRequester? = null
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -641,7 +643,7 @@ private fun ScraperAndProviderBar(
                     .border(1.dp, OttBorderSubtle, RoundedCornerShape(16.dp))
             ) {
                 Text(
-                    text = selectedProvider?.title ?: "Source",
+                    text = selectedProvider?.title ?: i18nContext.getString(R.string.tv_source),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = if (isFocused) OttBgPrimary else OttWhite,

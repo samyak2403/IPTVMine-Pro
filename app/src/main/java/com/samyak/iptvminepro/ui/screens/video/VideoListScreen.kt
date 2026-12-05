@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.BorderStroke
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.Provider
 import com.samyak.iptvminepro.model.ProviderType
 import com.samyak.iptvminepro.provider.ChannelsProvider
@@ -61,17 +62,17 @@ fun VideoListScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("My Videos") },
+                title = { Text(context.getString(R.string.i18n_my_videos)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = context.getString(R.string.desc_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = onAddProviderClick) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "Add Provider",
+                            contentDescription = context.getString(R.string.desc_add_provider),
                             tint = if (isBlackTheme) MaterialTheme.colorScheme.onSurface else Color.White
                         )
                     }
@@ -90,7 +91,7 @@ fun VideoListScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "No videos added yet",
+                    context.getString(R.string.i18n_no_videos_added_yet),
                     fontSize = 16.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )
@@ -172,14 +173,14 @@ private fun VideoRow(video: Provider, onClick: () -> Unit) {
                 if (frame != null) {
                     Image(
                         bitmap = frame.asImageBitmap(),
-                        contentDescription = "Video preview",
+                        contentDescription = context.getString(R.string.i18n_video_preview),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
                 Icon(
                     imageVector = Icons.Filled.PlayCircleFilled,
-                    contentDescription = "Play",
+                    contentDescription = context.getString(R.string.i18n_play),
                     tint = Color.White,
                     modifier = Modifier.size(34.dp)
                 )

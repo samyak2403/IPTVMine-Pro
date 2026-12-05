@@ -15,7 +15,7 @@ fun CategoryChip(
     FilterChip(
         selected = isSelected,
         onClick = onClick,
-        label = { Text(text = category) },
+        label = { Text(text = if (category == com.samyak.iptvminepro.model.Channel.DEFAULT_CATEGORY) androidx.compose.ui.res.stringResource(com.samyak.iptvminepro.R.string.i18n_uncategorized) else category) },
         modifier = modifier
     )
 }

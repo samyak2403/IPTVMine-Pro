@@ -136,7 +136,7 @@ fun ExtensionsScreen(
                     IconButton(onClick = { reloadTrigger++ }) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh Extensions"
+                            contentDescription = context.getString(R.string.i18n_refresh_extensions)
                         )
                     }
                 },
@@ -184,7 +184,7 @@ fun ExtensionsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Provider Source",
+                                    text = context.getString(R.string.i18n_provider_source),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isDropdownExpanded) {
                                         MaterialTheme.colorScheme.primary
@@ -194,7 +194,7 @@ fun ExtensionsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = selectedSource?.title ?: "Select Source",
+                                    text = selectedSource?.title ?: context.getString(R.string.i18n_select_source),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -203,7 +203,7 @@ fun ExtensionsScreen(
                             }
                             Icon(
                                 imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Select Provider Source",
+                                contentDescription = context.getString(R.string.i18n_select_provider_source),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.rotate(if (isDropdownExpanded) 180f else 0f)
                             )
@@ -267,7 +267,7 @@ fun ExtensionsScreen(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Icon(
                                                 imageVector = Icons.Default.Check,
-                                                contentDescription = "Selected",
+                                                contentDescription = context.getString(R.string.i18n_selected),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
@@ -311,16 +311,16 @@ fun ExtensionsScreen(
                         ) {
                             Text(
                                 text = when {
-                                    vegaProviders.isEmpty() -> "No Vega Providers added yet. Go to Playlists to add a Vega source."
-                                    selectedTabIndex == 0 -> "No extensions installed"
-                                    else -> "No extensions available"
+                                    vegaProviders.isEmpty() -> context.getString(R.string.i18n_no_vega_providers_added_yet_go_to_playlists_to)
+                                    selectedTabIndex == 0 -> context.getString(R.string.i18n_no_extensions_installed)
+                                    else -> context.getString(R.string.i18n_no_extensions_available)
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (allExtensions.isEmpty() && selectedSource != null) {
                                 Button(onClick = { reloadTrigger++ }) {
-                                    Text("Retry Loading Extensions")
+                                    Text(context.getString(R.string.i18n_retry_loading_extensions))
                                 }
                             }
                         }
@@ -354,11 +354,11 @@ fun ExtensionsScreen(
     if (showSuccessDialog) {
         AlertDialog(
             onDismissRequest = { showSuccessDialog = false },
-            title = { Text(text = "Extension Installed") },
-            text = { Text(text = "$successExtensionName has been installed successfully!") },
+            title = { Text(text = context.getString(R.string.i18n_extension_installed)) },
+            text = { Text(text = context.getString(R.string.i18n_has_been_installed_successfully, successExtensionName)) },
             confirmButton = {
                 TextButton(onClick = { showSuccessDialog = false }) {
-                    Text("OK")
+                    Text(context.getString(R.string.i18n_ok))
                 }
             }
         )
@@ -371,6 +371,7 @@ fun ExtensionItem(
     isInstalled: Boolean,
     onAction: (Boolean) -> Unit
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -408,7 +409,7 @@ fun ExtensionItem(
                             .data(iconUrl)
                             .crossfade(true)
                             .build(),
-                        contentDescription = "${extension.display_name} logo",
+                        contentDescription = i18nContext.getString(R.string.i18n_extension_logo, extension.display_name),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
@@ -488,7 +489,7 @@ fun ExtensionItem(
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "Installed",
+                                    text = i18nContext.getString(R.string.tab_installed),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold

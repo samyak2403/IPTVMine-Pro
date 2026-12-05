@@ -8,7 +8,7 @@ data class Channel(
     val logoUrl: String,
     val streamUrl: String,
     val streamType: String = "HTTP",
-    val category: String = "Uncategorized",
+    val category: String = DEFAULT_CATEGORY,
     val team1: String = "",
     val team2: String = "",
     val status: String = "UNKNOWN",
@@ -19,7 +19,7 @@ data class Channel(
         parcel.readString() ?: "",
         parcel.readString() ?: "",
         parcel.readString() ?: "HTTP",
-        parcel.readString() ?: "Uncategorized",
+        parcel.readString() ?: DEFAULT_CATEGORY,
         parcel.readString() ?: "",
         parcel.readString() ?: "",
         parcel.readString() ?: "UNKNOWN",
@@ -43,6 +43,8 @@ data class Channel(
     }
 
     companion object CREATOR : Parcelable.Creator<Channel> {
+        const val DEFAULT_CATEGORY = "__iptvmine_default_category__"
+
         override fun createFromParcel(parcel: Parcel): Channel {
             return Channel(parcel)
         }

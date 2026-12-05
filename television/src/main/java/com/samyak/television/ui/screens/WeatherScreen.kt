@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.*
 import coil.compose.AsyncImage
+import com.samyak.television.R
 import com.samyak.television.data.WeatherState
 import com.samyak.television.data.WeatherViewModel
 import com.samyak.television.model.DailyWeather
@@ -53,6 +54,7 @@ fun WeatherScreen(
     viewModel: WeatherViewModel = viewModel(),
     primaryFocusRequester: FocusRequester? = null
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val focusManager = LocalFocusManager.current
 
     val weatherState by viewModel.weatherState.collectAsState()
@@ -92,7 +94,7 @@ fun WeatherScreen(
                     value = citySearchQuery,
                     onValueChange = { citySearchQuery = it },
                     placeholder = {
-                        Text("Search city...", color = Color.Gray.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text(i18nContext.getString(R.string.tv_search_city), color = Color.Gray.copy(alpha = 0.7f), fontSize = 13.sp)
                     },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -147,7 +149,7 @@ fun WeatherScreen(
                     ),
                     modifier = Modifier.height(44.dp)
                 ) {
-                    Text("Search", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(i18nContext.getString(R.string.tv_search), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -184,14 +186,14 @@ fun WeatherScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "☁  Weather Cast",
+                                text = i18nContext.getString(R.string.tv_weather_cast),
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Search for a city above to get started",
+                                text = i18nContext.getString(R.string.tv_search_for_a_city_above_to_get_started),
                                 fontSize = 14.sp,
                                 color = Color.Gray,
                                 textAlign = TextAlign.Center,
@@ -212,7 +214,7 @@ fun WeatherScreen(
                                 strokeWidth = 3.dp
                             )
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text("Fetching weather...", color = OttTextSecondary, fontSize = 13.sp)
+                            Text(i18nContext.getString(R.string.tv_fetching_weather), color = OttTextSecondary, fontSize = 13.sp)
                         }
                     }
 
@@ -225,7 +227,7 @@ fun WeatherScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "⚠  Weather Failed",
+                                text = i18nContext.getString(R.string.tv_weather_failed),
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = OttLiveRed
@@ -248,7 +250,7 @@ fun WeatherScreen(
                                     focusedContentColor = OttBgPrimary
                                 )
                             ) {
-                                Text("Retry", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(i18nContext.getString(R.string.tv_retry), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -372,6 +374,7 @@ fun WeatherDetailsContent(
     weather: WeatherResponse,
     units: String
 ) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val current = weather.current
     val speedUnit = if (units == "metric") "m/s" else "mph"
     val tempUnit = if (units == "metric") "°C" else "°F"
@@ -404,7 +407,7 @@ fun WeatherDetailsContent(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Weather Cast",
+                        text = i18nContext.getString(R.string.tv_weather_cast_2),
                         fontSize = 12.sp,
                         color = OttAmberStreaming,
                         fontWeight = FontWeight.SemiBold,
@@ -417,7 +420,7 @@ fun WeatherDetailsContent(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "Updated",
+                        text = i18nContext.getString(R.string.tv_updated),
                         fontSize = 10.sp,
                         color = Color.Gray
                     )
@@ -486,7 +489,7 @@ fun WeatherDetailsContent(
                         if (todayForecast != null) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "H: ${todayForecast.temp.max.toInt()}$tempUnit  •  L: ${todayForecast.temp.min.toInt()}$tempUnit",
+                                text = i18nContext.getString(R.string.tv_h_l, todayForecast.temp.max.toInt(), tempUnit, todayForecast.temp.min.toInt(), tempUnit),
                                 fontSize = 12.sp,
                                 color = Color.LightGray.copy(alpha = 0.8f)
                             )
@@ -500,36 +503,36 @@ fun WeatherDetailsContent(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             WeatherStatTile(
-                                label = "Feels Like",
+                                label = i18nContext.getString(R.string.tv_feels_like),
                                 value = "${current.feelsLike.toInt()}$tempUnit",
                                 icon = "🌡"
                             )
                             WeatherStatTile(
-                                label = "Wind",
+                                label = i18nContext.getString(R.string.tv_wind),
                                 value = "${current.windSpeed.toInt()} $speedUnit",
                                 icon = "💨"
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             WeatherStatTile(
-                                label = "Humidity",
+                                label = i18nContext.getString(R.string.tv_humidity),
                                 value = "${current.humidity}%",
                                 icon = "💧"
                             )
                             WeatherStatTile(
-                                label = "UV Index",
+                                label = i18nContext.getString(R.string.tv_uv_index),
                                 value = "${current.uvi.toInt()}",
                                 icon = "☀"
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             WeatherStatTile(
-                                label = "Pressure",
+                                label = i18nContext.getString(R.string.tv_pressure),
                                 value = "${current.pressure} hPa",
                                 icon = "📊"
                             )
                             WeatherStatTile(
-                                label = "Clouds",
+                                label = i18nContext.getString(R.string.tv_clouds),
                                 value = "${current.clouds}%",
                                 icon = "☁"
                             )
@@ -541,7 +544,7 @@ fun WeatherDetailsContent(
 
         // ── SECTION: Hourly Forecast Header ───────────────────────────────
         item(key = "hourly_header") {
-            WeatherSectionHeader(title = "Hourly Forecast", subtitle = "Next 24 hours")
+            WeatherSectionHeader(title = i18nContext.getString(R.string.tv_hourly_forecast), subtitle = i18nContext.getString(R.string.tv_next_24_hours))
         }
 
         // ── SECTION: Hourly Forecast Row ──────────────────────────────────
@@ -563,7 +566,7 @@ fun WeatherDetailsContent(
 
         // ── SECTION: Daily Forecast Header ────────────────────────────────
         item(key = "daily_header") {
-            WeatherSectionHeader(title = "5-Day Forecast", subtitle = "Daily overview")
+            WeatherSectionHeader(title = i18nContext.getString(R.string.tv_5_day_forecast), subtitle = i18nContext.getString(R.string.tv_daily_overview))
         }
 
         // ── SECTION: Each daily row as its own top-level item ─────────────
@@ -717,13 +720,14 @@ fun HourlyForecastCard(hourData: HourlyWeather, tempUnit: String) {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun DailyForecastRow(dailyData: DailyWeather, tempUnit: String) {
+    val i18nContext = androidx.compose.ui.platform.LocalContext.current
     val dayName = remember(dailyData.dt) {
         val date = Date(dailyData.dt * 1000)
         val today = Calendar.getInstance()
         val check = Calendar.getInstance().apply { time = date }
         if (today.get(Calendar.DAY_OF_YEAR) == check.get(Calendar.DAY_OF_YEAR) &&
             today.get(Calendar.YEAR) == check.get(Calendar.YEAR)
-        ) "Today"
+        ) i18nContext.getString(R.string.tv_today)
         else SimpleDateFormat("EEEE", Locale.getDefault()).format(date)
     }
 

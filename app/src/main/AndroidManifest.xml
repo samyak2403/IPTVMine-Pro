@@ -70,7 +70,7 @@
         <activity
             android:name=".ui.screens.provider.QrScannerActivity"
             android:exported="false"
-            android:label="Scan QR Code"
+            android:label="@string/i18n_scan_qr_code"
             android:screenOrientation="fullSensor"
             android:theme="@style/Theme.IPTVMinePro" />
         <activity

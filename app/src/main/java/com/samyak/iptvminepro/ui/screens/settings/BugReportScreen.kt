@@ -76,12 +76,12 @@ fun BugReportScreen() {
     var showSuccessDialog by remember { mutableStateOf(false) }
 
     val categories = listOf(
-        "Video Playback Issues",
-        "Stream Loading Errors",
-        "Extension Failure",
-        "UI/Layout Glitch",
-        "App Crash/Freezing",
-        "Other"
+        "Video Playback Issues" to R.string.i18n_video_playback_issues,
+        "Stream Loading Errors" to R.string.i18n_stream_loading_errors,
+        "Extension Failure" to R.string.i18n_extension_failure,
+        "UI/Layout Glitch" to R.string.i18n_ui_layout_glitch,
+        "App Crash/Freezing" to R.string.i18n_app_crash_freezing,
+        "Other" to R.string.i18n_other
     )
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -129,11 +129,11 @@ fun BugReportScreen() {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
             ) {
                 OutlinedTextField(
-                    value = selectedCategory,
+                    value = categories.firstOrNull { it.first == selectedCategory }?.let { context.getString(it.second) }.orEmpty(),
                     onValueChange = {},
                     readOnly = true,
                     label = { Text(stringResource(id = R.string.bug_category_label)) },
-                    placeholder = { Text("Choose a category") },
+                    placeholder = { Text(context.getString(R.string.i18n_choose_a_category)) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
                     modifier = Modifier.menuAnchor().fillMaxWidth()
@@ -142,9 +142,9 @@ fun BugReportScreen() {
                     expanded = dropdownExpanded,
                     onDismissRequest = { dropdownExpanded = false }
                 ) {
-                    categories.forEach { category ->
+                    categories.forEach { (category, labelRes) ->
                         DropdownMenuItem(
-                            text = { Text(category) },
+                            text = { Text(context.getString(labelRes)) },
                             onClick = {
                                 selectedCategory = category
                                 dropdownExpanded = false
@@ -212,7 +212,7 @@ fun BugReportScreen() {
                         ) {
                             AsyncImage(
                                 model = imageUri,
-                                contentDescription = "Attached screenshot",
+                                contentDescription = context.getString(R.string.i18n_attached_screenshot),
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Fit
                             )
@@ -284,12 +284,12 @@ fun BugReportScreen() {
                                     imageUri = null
                                     
                                     if (!discordSuccess) {
-                                        Toast.makeText(context, "Sent to Telegram only (Discord failed)", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.i18n_sent_to_telegram_only_discord_failed), Toast.LENGTH_SHORT).show()
                                     } else if (!telegramSuccess) {
-                                        Toast.makeText(context, "Sent to Discord only (Telegram failed)", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.i18n_sent_to_discord_only_telegram_failed), Toast.LENGTH_SHORT).show()
                                     }
                                 } else {
-                                    Toast.makeText(context, "Failed to submit report. Please try again.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.i18n_failed_to_submit_report_please_try_again), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -345,7 +345,7 @@ fun BugReportScreen() {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Feedback submitted successfully!",
+                        text = context.getString(R.string.i18n_feedback_submitted_successfully),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
@@ -361,7 +361,7 @@ fun BugReportScreen() {
                         onClick = { showSuccessDialog = false },
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Text("Dismiss")
+                        Text(context.getString(R.string.i18n_dismiss))
                     }
                 }
             }
@@ -384,13 +384,13 @@ private suspend fun sendDiscordReport(
     val client = OkHttpClient()
     
     val embed = JSONObject().apply {
-        put("title", "Bug Report: $title")
+        put("title", context.getString(R.string.i18n_bug_report, title))
         put("description", description)
         put("color", 0xE74C3C) // Red color hex
         
         val fields = JSONArray().apply {
             put(JSONObject().apply {
-                put("name", "Category")
+                put("name", context.getString(R.string.bug_category_label))
                 put("value", category)
                 put("inline", true)
             })
@@ -474,15 +474,7 @@ private suspend fun sendTelegramReport(
     }
 
     val client = OkHttpClient()
-    val messageText = """
-        <b>🚨 New Bug Report</b>
-        
-        <b>Category:</b> $category
-        <b>Title:</b> $title
-        
-        <b>Description:</b>
-        $description
-    """.trimIndent()
+    val messageText = context.getString(R.string.report_message_body, category, title, description)
 
     var success = sendTelegramRequest(client, token, chatId, messageText, context, imageUri)
     if (!success && !chatId.startsWith("-")) {

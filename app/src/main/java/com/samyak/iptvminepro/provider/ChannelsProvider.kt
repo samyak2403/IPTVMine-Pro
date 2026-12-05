@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.Channel
 import com.samyak.iptvminepro.utils.ContentFilter
 import kotlinx.coroutines.*
@@ -81,7 +82,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         // Exponential backoff: BASE * 2^(n-1), capped at MAX_BACKOFF_MS
         val delay = (BASE_BACKOFF_MS shl minOf(newCount - 1, 6)).coerceAtMost(MAX_BACKOFF_MS)
         sourceFailureStates[url] = FailureState(newCount, System.currentTimeMillis() + delay)
-        Log.w(TAG, "Source failed ($newCount consecutive) — backing off ${delay / 1000}s")
+        Log.w(TAG, "Source failed ($newCount consecutive) — backing off ${delay / 1000}s: $url")
     }
 
     /**
@@ -105,8 +106,8 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     fun showNewMatchNotification(channel: Channel) {
         notificationCount++
         notificationHelper.showMatchNotification(
-            title = "New Match Available!",
-            message = "${channel.team1} vs ${channel.team2} is now live!",
+            title = getApplication<android.app.Application>().getString(R.string.i18n_new_match_available),
+            message = getApplication<android.app.Application>().getString(R.string.i18n_vs_is_now_live, channel.team1, channel.team2),
             matchName = channel.name,
             bannerUrl = channel.logoUrl,
             badgeCount = notificationCount
@@ -242,7 +243,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 _channels.postValue(emptyList())
                 _filteredChannels.postValue(emptyList())
                 _categories.postValue(emptyList())
-                _error.postValue("No source URLs configured")
+                _error.postValue(getApplication<android.app.Application>().getString(R.string.i18n_no_source_urls_configured))
                 _isLoading.postValue(false)
                 return
             }
@@ -264,7 +265,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             for ((index, sourceUrl) in sourceUrlsSnapshot.withIndex()) {
                 var connection: HttpURLConnection? = null
                 try {
-                    Log.d(TAG, "Fetching source ${index + 1}/$totalSources")
+                    Log.d(TAG, "Fetching source ${index + 1}/$totalSources: $sourceUrl")
 
                     // Skip sources currently in failure backoff to avoid repeated connection
                     // attempts and wasted data. Preserve their last known channel count.
@@ -272,9 +273,9 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     if (isInBackoff(sourceUrl, nowMs)) {
                         val failures = sourceFailureStates[sourceUrl]?.failureCount ?: 0
                         val waitSec = backoffRemainingSeconds(sourceUrl, nowMs)
-                        errorMessages.append("Source ${index + 1}: Temporarily skipped (failed ${failures}×, retry in ${waitSec}s).\n")
+                        errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_temporarily_skipped_failed_retry_in_s, index + 1, failures, waitSec))
                         channelCounts[sourceUrl] = repository.getProviders().find { it.url == sourceUrl }?.channelCount ?: 0
-                        Log.d(TAG, "Skipping source ${index + 1} due to backoff (${waitSec}s left)")
+                        Log.d(TAG, "Skipping source ${index + 1} due to backoff (${waitSec}s left): $sourceUrl")
                         continue
                     }
 
@@ -287,7 +288,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                                 name = name,
                                 logoUrl = DEFAULT_LOGO_URL,
                                 streamUrl = sourceUrl,
-                                category = "Direct Videos"
+                                category = getApplication<android.app.Application>().getString(R.string.i18n_direct_videos)
                             )
                         )
                         allChannels.addAll(channels)
@@ -300,12 +301,12 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         continue
                     }
 
-                    // Restrict source URLs to HTTP(S) schemes.
+                    // BUG-021 fix: validate URL scheme to prevent local file read (SSRF)
                     val scheme = URL(sourceUrl).protocol
                     if (scheme != "http" && scheme != "https") {
-                        errorMessages.append("Source ${index + 1}: Rejected — unsupported URL scheme '$scheme'. Only http/https allowed.\n")
+                        errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_rejected_unsupported_url_scheme_only_http_https_allowed, index + 1, scheme))
                         channelCounts[sourceUrl] = 0
-                        Log.w(TAG, "Rejected non-http URL scheme '$scheme' for source ${index + 1}")
+                        Log.w(TAG, "Rejected non-http URL scheme '$scheme' for source ${index + 1}: $sourceUrl")
                         continue
                     }
 
@@ -323,17 +324,17 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         // M3U playlists served as audio/x-mpegurl, application/x-mpegurl, etc.)
                         val contentType = connection.contentType ?: ""
                         if (isBlockedContentType(contentType)) {
-                            errorMessages.append("Source ${index + 1}: Rejected — server returned '$contentType' (not a playlist).\n")
+                            errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_rejected_server_returned_not_a_playlist, index + 1, contentType))
                             channelCounts[sourceUrl] = 0
                             recordSourceFailure(sourceUrl)
                             Log.w(TAG, "Rejected content type '$contentType' for source ${index + 1}")
                             continue
                         }
 
-                        // Validate Content-Length: reject responses larger than 100 MB
+                        // Validate Content-Length: reject responses larger than 10MB
                         val contentLength = connection.contentLengthLong
                         if (contentLength > MAX_RESPONSE_SIZE) {
-                            errorMessages.append("Source ${index + 1}: Rejected — response too large (${contentLength / 1024 / 1024}MB). Max allowed: ${MAX_RESPONSE_SIZE / 1024 / 1024}MB.\n")
+                            errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_rejected_response_too_large_mb_max_allowed_mb, index + 1, contentLength / 1024 / 1024, MAX_RESPONSE_SIZE / 1024 / 1024))
                             channelCounts[sourceUrl] = 0
                             recordSourceFailure(sourceUrl)
                             Log.w(TAG, "Rejected oversized response (${contentLength} bytes) for source ${index + 1}")
@@ -372,30 +373,30 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     } else {
                         // BUG-007 fix: drain the error stream to release the TCP socket back to the pool
                         try { connection.errorStream?.close() } catch (_: Exception) {}
-                        errorMessages.append("Source ${index + 1}: HTTP ${connection.responseCode}\n")
+                        errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_http, index + 1, connection.responseCode))
                         channelCounts[sourceUrl] = 0
                         recordSourceFailure(sourceUrl)
                     }
                 } catch (e: java.net.UnknownHostException) {
-                    errorMessages.append("Source ${index + 1}: No internet connection or DNS error\n")
+                    errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_no_internet_connection_or_dns_error, index + 1))
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "Network error for source ${index + 1} (${e.javaClass.simpleName})")
+                    Log.e(TAG, "Network error for source ${index + 1}", e)
                 } catch (e: java.net.SocketTimeoutException) {
-                    errorMessages.append("Source ${index + 1}: Connection timeout\n")
+                    errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_connection_timeout, index + 1))
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "Timeout for source ${index + 1} (${e.javaClass.simpleName})")
+                    Log.e(TAG, "Timeout for source ${index + 1}", e)
                 } catch (e: java.io.IOException) {
-                    errorMessages.append("Source ${index + 1}: Network I/O error - ${e.message}\n")
+                    errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source_network_i_o_error, index + 1, e.message))
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "I/O error for source ${index + 1} (${e.javaClass.simpleName})")
+                    Log.e(TAG, "I/O error for source ${index + 1}", e)
                 } catch (e: Exception) {
-                    errorMessages.append("Source ${index + 1}: ${e.localizedMessage ?: e.message ?: "Unknown error"}\n")
+                    errorMessages.append(getApplication<android.app.Application>().getString(R.string.i18n_source, index + 1, e.localizedMessage ?: e.message ?: getApplication<android.app.Application>().getString(R.string.i18n_unknown_error)))
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
-                    Log.e(TAG, "Error fetching source ${index + 1} (${e.javaClass.simpleName})")
+                    Log.e(TAG, "Error fetching source ${index + 1}", e)
                 } finally {
                     connection?.disconnect()
                 }
@@ -410,15 +411,15 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     updateCategories(allChannels)
                     
                     _error.value = if (successCount < totalSources && errorMessages.isNotEmpty()) {
-                        "Loaded $successCount/$totalSources sources. Errors:\n$errorMessages"
+                        getApplication<android.app.Application>().getString(R.string.i18n_loaded_sources_errors, successCount, totalSources, errorMessages)
                     } else null
                     
                     Log.d(TAG, "Total channels: ${allChannels.size}")
                 } else {
                     _error.value = if (errorMessages.isNotEmpty()) {
-                        "Failed to fetch channels from all sources:\n$errorMessages"
+                        getApplication<android.app.Application>().getString(R.string.i18n_failed_to_fetch_channels_from_all_sources, errorMessages)
                     } else {
-                        "Failed to fetch channels: No data available"
+                        getApplication<android.app.Application>().getString(R.string.i18n_failed_to_fetch_channels_no_data_available)
                     }
                 }
                 _isLoading.value = false
@@ -443,7 +444,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                             name = name,
                             logoUrl = DEFAULT_LOGO_URL,
                             streamUrl = sourceUrl,
-                            category = "Direct Videos"
+                            category = getApplication<android.app.Application>().getString(R.string.i18n_direct_videos)
                         )
                     )
                     recordSourceSuccess(sourceUrl)
@@ -479,17 +480,17 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     val contentType = connection.contentType ?: ""
                     if (isBlockedContentType(contentType)) {
                         withContext(Dispatchers.Main) {
-                            _error.value = "Error: Server returned '$contentType' — this is not a playlist file."
+                            _error.value = getApplication<android.app.Application>().getString(R.string.i18n_error_server_returned_this_is_not_a_playlist_file, contentType)
                             _isLoading.value = false
                         }
                         return@launch
                     }
 
-                    // Validate Content-Length: reject responses larger than 100 MB
+                    // Validate Content-Length: reject responses larger than 10MB
                     val contentLength = connection.contentLengthLong
                     if (contentLength > MAX_RESPONSE_SIZE) {
                         withContext(Dispatchers.Main) {
-                            _error.value = "Error: Response too large (${contentLength / 1024 / 1024}MB). This doesn't appear to be a playlist."
+                            _error.value = getApplication<android.app.Application>().getString(R.string.i18n_error_response_too_large_mb_this_doesn_t_appear, contentLength / 1024 / 1024)
                             _isLoading.value = false
                         }
                         return@launch
@@ -538,7 +539,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         currentMap[sourceUrl] = 0
                         _providerChannelCounts.value = currentMap
 
-                        _error.value = "Error: HTTP ${connection.responseCode}"
+                        _error.value = getApplication<android.app.Application>().getString(R.string.i18n_error_http, connection.responseCode)
                     }
                 }
             } catch (e: java.net.UnknownHostException) {
@@ -547,7 +548,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
                     currentMap[sourceUrl] = 0
                     _providerChannelCounts.value = currentMap
-                    _error.value = "Network Error: No internet connection or unable to resolve host. Please check your connection."
+                    _error.value = getApplication<android.app.Application>().getString(R.string.i18n_network_error_no_internet_connection_or_unable_to_resolve)
                 }
             } catch (e: java.net.SocketTimeoutException) {
                 recordSourceFailure(sourceUrl)
@@ -555,7 +556,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
                     currentMap[sourceUrl] = 0
                     _providerChannelCounts.value = currentMap
-                    _error.value = "Network Error: Connection timeout. Please check your internet speed."
+                    _error.value = getApplication<android.app.Application>().getString(R.string.i18n_network_error_connection_timeout_please_check_your_internet_speed)
                 }
             } catch (e: java.io.IOException) {
                 recordSourceFailure(sourceUrl)
@@ -563,7 +564,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
                     currentMap[sourceUrl] = 0
                     _providerChannelCounts.value = currentMap
-                    _error.value = "Network Error: ${e.message ?: "Unable to connect to server"}"
+                    _error.value = getApplication<android.app.Application>().getString(R.string.i18n_network_error, e.message ?: getApplication<android.app.Application>().getString(R.string.i18n_connect_server))
                 }
             } catch (e: Exception) {
                 recordSourceFailure(sourceUrl)
@@ -571,7 +572,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
                     currentMap[sourceUrl] = 0
                     _providerChannelCounts.value = currentMap
-                    _error.value = "Error: ${e.localizedMessage ?: e.message ?: "Unknown error occurred"}"
+                    _error.value = getApplication<android.app.Application>().getString(R.string.i18n_error, e.localizedMessage ?: e.message ?: getApplication<android.app.Application>().getString(R.string.i18n_unknown_error_occurred))
                 }
             } finally {
                 connection?.disconnect()
@@ -625,22 +626,22 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                                         name = name,
                                         logoUrl = logoUrl,
                                         streamUrl = streamUrl,
-                                        category = category ?: "Uncategorized"
+                                        category = category ?: getApplication<android.app.Application>().getString(R.string.i18n_uncategorized)
                                     )
                                 )
-                                Log.d(TAG, "Added channel: $name")
+                                Log.d(TAG, "Added channel: $name with URL: ${streamUrl.take(50)}")
                             } else {
                                 Log.d(TAG, "Blocked content: $name (Category: $category)")
                             }
                         }
+                        
+                        name = null
+                        logoUrl = DEFAULT_LOGO_URL
+                        category = null
                     } else if (baseUrl.startsWith("http", ignoreCase = true)) {
                         invalidUrlCount++
-                        Log.d(TAG, "Invalid stream URL rejected")
+                        Log.d(TAG, "Invalid stream URL rejected: ${line.take(50)}")
                     }
-                    // Consume metadata even when the entry URL is rejected.
-                    name = null
-                    logoUrl = DEFAULT_LOGO_URL
-                    category = null
                     pendingHeaders.clear()
                 }
             }
@@ -676,14 +677,14 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             isHlsStream && sourceUrl.isNotBlank() -> {
                 // Treat the whole .m3u8 as one direct video — the player handles HLS natively.
                 val name = fallbackName.ifBlank {
-                    sourceUrl.substringAfterLast("/").substringBeforeLast(".").ifBlank { "Stream" }
+                    sourceUrl.substringAfterLast("/").substringBeforeLast(".").ifBlank { getApplication<android.app.Application>().getString(R.string.i18n_stream_name) }
                 }
                 listOf(
                     Channel(
                         name = name,
                         logoUrl = DEFAULT_LOGO_URL,
                         streamUrl = sourceUrl,
-                        category = "Direct Videos"
+                        category = getApplication<android.app.Application>().getString(R.string.i18n_direct_videos)
                     )
                 )
             }
@@ -750,7 +751,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 Log.d(TAG, "Generic JSON parse produced ${channelsList.size} channels")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error parsing JSON content (${e.javaClass.simpleName})")
+            Log.e(TAG, "Error parsing JSON content", e)
         }
         return channelsList
     }
@@ -773,10 +774,10 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             is JSONObject -> {
                 val streamUrl = findFirstValidUrl(element)
                 if (streamUrl != null) {
-                    val name = findFirstString(element, JSON_NAME_KEYS) ?: "Unknown Channel"
+                    val name = findFirstString(element, JSON_NAME_KEYS) ?: getApplication<android.app.Application>().getString(R.string.i18n_unknown_channel)
                     val logo = findFirstString(element, JSON_LOGO_KEYS) ?: DEFAULT_LOGO_URL
                     val category = findFirstString(element, JSON_CATEGORY_KEYS)
-                        ?: inheritedCategory ?: "Uncategorized"
+                        ?: inheritedCategory ?: getApplication<android.app.Application>().getString(R.string.i18n_uncategorized)
                     if (!ContentFilter.shouldBlockContent(name, category)) {
                         out.add(Channel(name = name, logoUrl = logo, streamUrl = streamUrl, category = category))
                     }
@@ -841,7 +842,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 eventName.isNotEmpty() -> eventName
                 team1.isNotEmpty() && team2.isNotEmpty() -> "$team1 vs $team2"
                 match.has("title") && !match.isNull("title") -> match.getString("title")
-                else -> "Live Event"
+                else -> getApplication<android.app.Application>().getString(R.string.i18n_live_event)
             }
             
             val logoUrl = if (match.has("src") && !match.isNull("src")) {
@@ -859,7 +860,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             val category = if (match.has("event_category") && !match.isNull("event_category")) {
                 match.getString("event_category")
             } else {
-                "Live Events"
+                getApplication<android.app.Application>().getString(R.string.i18n_live_events)
             }
             
             val isValidStream = streamUrl.isEmpty() || isValidUrl(streamUrl)
@@ -877,7 +878,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                             startTime = startTime
                         )
                     )
-                    Log.d(TAG, "Added event channel: $name")
+                    Log.d(TAG, "Added event channel: $name with URL: ${streamUrl.take(50)}")
                 } else {
                     Log.d(TAG, "Blocked event content: $name (Category: $category)")
                 }
@@ -886,19 +887,15 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     }
 
     private fun extractChannelName(line: String): String? {
-        var inQuotes = false
-        for ((index, char) in line.withIndex()) {
-            if (char == '"') inQuotes = !inQuotes
-            if (char == ',' && !inQuotes) {
-                return line.substring(index + 1).trim().takeIf { it.isNotEmpty() }
-            }
-        }
-        return null
+        val commaIndex = line.lastIndexOf(",")
+        return if (commaIndex != -1 && commaIndex < line.length - 1) {
+            line.substring(commaIndex + 1).trim()
+        } else null
     }
 
     private fun extractLogoUrl(line: String): String? {
-        return Regex("""(?:^|\s)tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
-            .find(line)?.groupValues?.get(1)?.trim()
+        val parts = line.split("\"")
+        return parts.firstOrNull { isValidUrl(it) }
     }
 
     private fun extractCategory(line: String): String? {
@@ -911,7 +908,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 val endQuote = line.indexOf('"', startQuote + 1)
                 if (endQuote != -1) {
                     val cat = line.substring(startQuote + 1, endQuote).trim()
-                    return if (cat.isEmpty()) "Uncategorized" else cat
+                    return if (cat.isEmpty()) getApplication<android.app.Application>().getString(R.string.i18n_uncategorized) else cat
                 }
             }
         }
@@ -923,12 +920,12 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 val endQuote = line.indexOf('"', startQuote + 1)
                 if (endQuote != -1) {
                     val cat = line.substring(startQuote + 1, endQuote).trim()
-                    return if (cat.isEmpty()) "Uncategorized" else cat
+                    return if (cat.isEmpty()) getApplication<android.app.Application>().getString(R.string.i18n_uncategorized) else cat
                 }
             }
         }
 
-        return "Uncategorized"
+        return getApplication<android.app.Application>().getString(R.string.i18n_uncategorized)
     }
 
     private fun isValidUrl(url: String?): Boolean {
@@ -936,13 +933,18 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     }
 
     private fun isValidStreamUrl(url: String): Boolean {
-        return com.samyak.player.net.HttpSecurityUtils.isAllowedHttpUrl(url)
+        if (!isValidUrl(url)) return false
+
+        return url.contains(".m3u8") || url.contains(".mp4") || url.contains(".avi") || 
+               url.contains(".mkv") || url.contains(".ts") || url.contains(".mpd") ||
+               url.contains("stream") || url.contains("live") ||
+               (url.startsWith("http") && url.split(":").size >= 3)
     }
 
     /**
      * Check if a URL points directly to a video file (not a playlist).
-     * These become a single channel so the media is played directly,
-     * rather than downloaded into memory as a playlist.
+     * These should be rejected as provider URLs since downloading them
+     * into memory causes OOM crashes and high data consumption.
      */
     private fun isDirectVideoUrl(url: String): Boolean {
         val lowerUrl = url.lowercase().split("?").first().split("#").first()
@@ -967,9 +969,9 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 streamInfo != null && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> {
                     // Extract bandwidth and resolution from stream info
                     val bandwidth = Regex("BANDWIDTH=(\\d+)").find(streamInfo)?.groupValues?.get(1)?.toLongOrNull()
-                    val resolution = Regex("RESOLUTION=(\\S+)").find(streamInfo)?.groupValues?.get(1) ?: "Unknown"
-                    val bandwidthLabel = if (bandwidth != null) "${bandwidth / 1000}kbps" else "Unknown"
-                    val name = "Stream $resolution ($bandwidthLabel)"
+                    val resolution = Regex("RESOLUTION=(\\S+)").find(streamInfo)?.groupValues?.get(1) ?: getApplication<android.app.Application>().getString(R.string.i18n_unknown)
+                    val bandwidthLabel = if (bandwidth != null) "${bandwidth / 1000}kbps" else getApplication<android.app.Application>().getString(R.string.i18n_unknown)
+                    val name = getApplication<android.app.Application>().getString(R.string.i18n_stream, resolution, bandwidthLabel)
 
                     val streamUrl = if (isValidUrl(trimmed)) trimmed else ""
                     if (streamUrl.isNotEmpty()) {
@@ -978,7 +980,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                                 name = name,
                                 logoUrl = DEFAULT_LOGO_URL,
                                 streamUrl = streamUrl,
-                                category = "HLS Streams"
+                                category = getApplication<android.app.Application>().getString(R.string.i18n_hls_streams)
                             )
                         )
                     }

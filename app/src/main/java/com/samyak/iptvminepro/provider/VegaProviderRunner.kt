@@ -7,6 +7,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.util.Log
+import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.*
 import com.samyak.iptvminepro.utils.TitleUtils.cleanTitle
 import kotlinx.coroutines.*
@@ -367,7 +368,7 @@ class VegaProviderRunner(private val context: Context) {
             withContext(Dispatchers.Main) {
                 setupWebView()
             }
-            throw Exception("JS evaluation timed out", e)
+            throw Exception(context.getString(R.string.i18n_js_evaluation_timed_out), e)
         } catch (e: Exception) {
             bridge.removeCallback(callbackId)
             deferred.cancel()
@@ -516,7 +517,7 @@ class VegaProviderRunner(private val context: Context) {
                                 if (it.isNotBlank()) sharedFileCache[fileUrl] = it to System.currentTimeMillis()
                             }
                         }
-                        throw Exception("Failed to fetch $fileUrl: code ${response.code}")
+                        throw Exception(context.getString(R.string.i18n_failed_to_fetch_code, fileUrl, response.code))
                     }
                     val body = response.body?.string() ?: ""
                     if (body.isNotBlank()) {
@@ -1696,7 +1697,7 @@ class VegaProviderRunner(private val context: Context) {
                 val request = Request.Builder().url(url).build()
                 val jsonText = withContext(Dispatchers.IO) {
                     httpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("Failed to fetch manifest from $url: code ${response.code}")
+                        if (!response.isSuccessful) throw Exception(context.getString(R.string.i18n_failed_to_fetch_manifest_from_code, url, response.code))
                         response.body?.string() ?: "[]"
                     }
                 }
@@ -1736,7 +1737,7 @@ class VegaProviderRunner(private val context: Context) {
                 lastException = e
             }
         }
-        throw lastException ?: Exception("Failed to fetch manifest from all sources")
+        throw lastException ?: Exception(context.getString(R.string.i18n_failed_to_fetch_manifest_from_all_sources))
     }
 
     private suspend fun getCatalogInternal(repoUrl: String, providerValue: String): Pair<List<VegaCatalog>, List<VegaCatalog>> {
@@ -2008,13 +2009,13 @@ class VegaProviderRunner(private val context: Context) {
                 }.toString()
                 return VegaMeta(
                     title = imdbId,
-                    synopsis = "Metadata unavailable from Cinemeta. Streams may still be available.",
+                    synopsis = context.getString(R.string.i18n_metadata_unavailable_from_cinemeta_streams_may_still_be_available),
                     image = "",
                     imdbId = imdbId,
                     type = type,
                     linkList = listOf(
                         VegaLink(
-                            title = if (isSeries) "Episodes" else "Movie",
+                            title = if (isSeries) context.getString(R.string.i18n_episodes) else context.getString(R.string.i18n_movie),
                             episodesLink = null,
                             directLinks = listOf(
                                 VegaDirectLink(
@@ -2058,7 +2059,7 @@ class VegaProviderRunner(private val context: Context) {
             cleanL.endsWith(".mkv") || cleanL.endsWith(".ts") || cleanL.endsWith(".mpd") ||
             cleanL.contains(".m3u8?") || cleanL.contains(".mp4?") || cleanL.contains(".mkv?")
         if (isDirectMedia) {
-            return attachJarCookies(listOf(VegaStream("Direct Source", link.trim(), "mp4", "HD")))
+            return attachJarCookies(listOf(VegaStream(context.getString(R.string.i18n_direct_source), link.trim(), "mp4", "HD")))
         }
 
         // Check if link is a JSON string with a direct playable media URL inside
@@ -2072,7 +2073,7 @@ class VegaProviderRunner(private val context: Context) {
                     val c = cleanUrl.lowercase()
                     if (c.endsWith(".m3u8") || c.endsWith(".mp4") || c.endsWith(".mkv") || c.endsWith(".mpd") ||
                         c.contains(".m3u8?") || c.contains(".mp4?") || c.contains(".mkv?")) {
-                        val serverName = json.optString("title", json.optString("server", "Direct Server"))
+                        val serverName = json.optString("title", json.optString("server", context.getString(R.string.i18n_direct_server)))
                         val mergedHeaders = LinkedHashMap<String, String>(parsed.headers)
                         extractJsonHeaders(json.optJSONObject("headers")).forEach { (k, v) -> mergedHeaders[k] = v }
                         return attachJarCookies(listOf(VegaStream(serverName, cleanUrl, "mp4", "HD", mergedHeaders.ifEmpty { null })))
@@ -2195,7 +2196,7 @@ class VegaProviderRunner(private val context: Context) {
             !link.contains("pixeldrain", ignoreCase = true) && !link.contains("pdrain", ignoreCase = true)) {
             Log.d(TAG, "Scraper returned 0 streams, link is playable media: $link")
             val ext = link.substringBefore('?').substringBefore('#').substringAfterLast('.', "mp4").lowercase()
-            listOf(VegaStream("Direct Source", link, ext, "HD"))
+            listOf(VegaStream(context.getString(R.string.i18n_direct_source), link, ext, "HD"))
         } else {
             resolvedFromJs
         }
@@ -2423,7 +2424,7 @@ class VegaProviderRunner(private val context: Context) {
         fun clearPendingCallbacks() {
             callbacks.values.forEach { deferred ->
                 if (deferred.isActive) {
-                    deferred.completeExceptionally(Exception("WebView execution interrupted or renderer reset"))
+                    deferred.completeExceptionally(Exception(context.getString(R.string.i18n_webview_execution_interrupted_or_renderer_reset)))
                 }
             }
             callbacks.clear()
@@ -2760,13 +2761,13 @@ class VegaProviderRunner(private val context: Context) {
                     const fbType = (/\bseries\b/i.test(link) || (err && err.message && /\bseries\b/i.test(err.message))) ? "series" : "movie";
                     return {
                         title: fbId,
-                        synopsis: "Metadata could not be loaded from Cinemeta. Streams may still be available.",
+                        synopsis: ${org.json.JSONObject.quote(context.getString(R.string.i18n_metadata_load_failed_streams_possible))},
                         image: "",
                         poster: "",
                         imdbId: fbId,
                         type: fbType,
                         linkList: [{
-                            title: fbType === "series" ? "Episodes" : "Movie",
+                            title: fbType === "series" ? ${org.json.JSONObject.quote(context.getString(R.string.i18n_episodes))} : ${org.json.JSONObject.quote(context.getString(R.string.i18n_movie))},
                             directLinks: [{
                                 title: fbId,
                                 type: fbType,

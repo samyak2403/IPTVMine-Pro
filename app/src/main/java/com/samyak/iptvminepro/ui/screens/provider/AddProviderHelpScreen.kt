@@ -52,14 +52,14 @@ fun AddProviderHelpScreen() {
                 modifier = Modifier.padding(16.dp)
             ) {
                 Text(
-                    text = "Add Provider Sources",
+                    text = context.getString(R.string.i18n_add_provider_sources),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "You can create your own provider by following the provider authoring guide below.",
+                    text = context.getString(R.string.i18n_you_can_create_your_own_provider_by_following_the),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -79,21 +79,21 @@ fun AddProviderHelpScreen() {
                 modifier = Modifier.padding(16.dp)
             ) {
                 Text(
-                    text = "Step 1: Navigate to Available Providers",
+                    text = context.getString(R.string.i18n_step_1_navigate_to_available_providers),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Go to Settings > Provider Manager > Available Providers.",
+                    text = context.getString(R.string.i18n_go_to_settings_provider_manager_available_providers),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 Image(
                     painter = painterResource(id = R.drawable.step_1),
-                    contentDescription = "Step 1: Go to Settings > Provider Manager > Available Providers",
+                    contentDescription = context.getString(R.string.i18n_step_1_go_to_settings_provider_manager_available_providers),
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -114,21 +114,21 @@ fun AddProviderHelpScreen() {
                 modifier = Modifier.padding(16.dp)
             ) {
                 Text(
-                    text = "Step 2: Add New Provider",
+                    text = context.getString(R.string.i18n_step_2_add_new_provider),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Click the plus button.",
+                    text = context.getString(R.string.i18n_click_the_plus_button),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 Image(
                     painter = painterResource(id = R.drawable.m3u_step_2),
-                    contentDescription = "Step 2: Click the plus button",
+                    contentDescription = context.getString(R.string.i18n_step_2_click_the_plus_button),
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -149,21 +149,21 @@ fun AddProviderHelpScreen() {
                 modifier = Modifier.padding(16.dp)
             ) {
                 Text(
-                    text = "IPTV M3U Playlist Source",
+                    text = context.getString(R.string.i18n_iptv_m3u_playlist_source),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "To add an IPTV or M3U playlist, enter a provider title and a valid playlist URL (e.g. ending in .m3u or .m3u8).",
+                    text = context.getString(R.string.i18n_to_add_an_iptv_or_m3u_playlist_enter_a),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 Image(
                     painter = painterResource(id = R.drawable.m3u_step_2),
-                    contentDescription = "Enter a provider title and M3U playlist URL",
+                    contentDescription = context.getString(R.string.i18n_enter_a_provider_title_and_m3u_playlist_url),
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -184,14 +184,14 @@ fun AddProviderHelpScreen() {
                 modifier = Modifier.padding(16.dp)
             ) {
                 Text(
-                    text = "Custom Sources",
+                    text = context.getString(R.string.i18n_custom_sources),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Follow the same process to add a custom source for providers.",
+                    text = context.getString(R.string.i18n_follow_the_same_process_to_add_a_custom_source),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
