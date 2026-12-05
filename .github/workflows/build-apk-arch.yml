@@ -1,0 +1,74 @@
+name: Build APK (arm64 + x86_64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create/update"
+        required: true
+        default: "fork-i18n"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build arm64 + x86_64 APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" || sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Build release APKs (arm64-v8a + x86_64)
+        run: |
+          cat > /tmp/abi-splits.init.gradle.kts <<'EOF'
+          gradle.projectsLoaded {
+              gradle.rootProject {
+                  subprojects {
+                      plugins.withId("com.android.application") {
+                          extensions.configure<com.android.build.gradle.AppExtension>("android") {
+                              splits {
+                                  abi {
+                                      isEnable = true
+                                      reset()
+                                      include("arm64-v8a", "x86_64")
+                                      isUniversalApk = false
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+          ./gradlew :app:assembleRelease --init-script /tmp/abi-splits.init.gradle.kts --stacktrace
+      - name: Rename APKs
+        run: |
+          mkdir -p dist
+          find app/build/outputs/apk -name '*.apk' -print
+          cp app/build/outputs/apk/release/*arm64-v8a*.apk dist/iptvmine-arm64-v8a.apk
+          cp app/build/outputs/apk/release/*x86_64*.apk dist/iptvmine-x86_64.apk
+          ls -lh dist
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: iptvmine-apks
+          path: dist/*.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "IPTV Mine Pro $TAG" \
+              --notes "Per-ABI builds: arm64-v8a for phones, x86_64 for emulators/x86 devices."
+          gh release upload "$TAG" dist/*.apk --clobber
