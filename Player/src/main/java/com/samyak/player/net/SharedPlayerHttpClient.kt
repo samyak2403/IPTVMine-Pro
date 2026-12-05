@@ -1,5 +1,6 @@
 package com.samyak.player.net
 
+import android.os.Looper
 import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
@@ -52,9 +53,10 @@ object SharedPlayerHttpClient {
         sharedBaseClient.newBuilder()
             .dns(dns)
             .cookieJar(cookieJar)
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 var lastException: Exception? = null
                 for (attempt in 0..1) {
@@ -93,6 +95,13 @@ object SharedPlayerHttpClient {
             .build()
 
     fun evictConnections() {
-        sharedConnectionPool.evictAll()
+        val isMainThread = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(false)
+        if (isMainThread) {
+            sharedDispatcher.executorService.execute {
+                runCatching { sharedConnectionPool.evictAll() }
+            }
+        } else {
+            runCatching { sharedConnectionPool.evictAll() }
+        }
     }
 }

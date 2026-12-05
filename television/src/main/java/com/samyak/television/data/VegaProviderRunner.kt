@@ -176,19 +176,19 @@ class VegaProviderRunner(private val context: Context) {
     }
 
     private fun setupWebView() {
-        if (webViewReady.isCompleted) {
-            webViewReady = CompletableDeferred()
-        }
+        val previousWebView = webView
+        webView = null
         isCompatInjected = false
         loadedScrapers.clear()
+        webViewReady = CompletableDeferred()
 
         // Safely destroy old webView if exists to avoid memory and execution leaks
-        webView?.let { oldWebView ->
+        previousWebView?.let { oldWebView ->
             try {
                 oldWebView.stopLoading()
+                oldWebView.webViewClient = WebViewClient()
                 oldWebView.clearHistory()
                 try { oldWebView.clearCache(true) } catch (e: Exception) { Log.w(TAG, "clearCache error: ${e.message}") }
-                oldWebView.loadUrl("about:blank")
                 oldWebView.onPause()
                 oldWebView.destroy()
             } catch (e: Exception) {
@@ -204,6 +204,7 @@ class VegaProviderRunner(private val context: Context) {
         webViewInstance.addJavascriptInterface(bridge, "AndroidBridge")
         webViewInstance.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (webView !== view) return
                 Log.d(TAG, "Headless WebView loaded: $url")
                 isCompatInjected = true
                 webViewReady.complete(Unit)
@@ -215,6 +216,7 @@ class VegaProviderRunner(private val context: Context) {
 
             @Suppress("DeprecatedCallableMember")
             override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
+                if (webView !== view) return
                 Log.w(TAG, "WebView load error: $description")
                 webViewReady.complete(Unit)
             }
@@ -222,10 +224,12 @@ class VegaProviderRunner(private val context: Context) {
             override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler?, error: android.net.http.SslError?) {
                 Log.w(TAG, "WebView SSL error: $error")
                 handler?.cancel()
+                if (webView !== view) return
                 webViewReady.complete(Unit)
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                if (webView !== view) return true
                 val didCrash = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                     detail?.didCrash() ?: false
                 } else {
@@ -269,8 +273,8 @@ class VegaProviderRunner(private val context: Context) {
             <body></body>
             </html>
         """.trimIndent()
-        webViewInstance.loadDataWithBaseURL("https://raw.githubusercontent.com/", initHtml, "text/html", "UTF-8", null)
         webView = webViewInstance
+        webViewInstance.loadDataWithBaseURL("https://raw.githubusercontent.com/", initHtml, "text/html", "UTF-8", null)
     }
 
     private suspend fun awaitWebViewReady() {
@@ -312,9 +316,9 @@ class VegaProviderRunner(private val context: Context) {
         }
 
         return try {
-            withTimeout(25_000) { deferred.await() }
+            withTimeout(30_000) { deferred.await() }
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "JS evaluation timed out after 25s, resetting WebView for clean reload")
+            Log.e(TAG, "JS evaluation timed out after 30s, resetting WebView for clean reload")
             bridge.removeCallback(callbackId)
             deferred.cancel()
             withContext(Dispatchers.Main) {
@@ -434,6 +438,7 @@ class VegaProviderRunner(private val context: Context) {
         }
     }
 
+    @Volatile
     private var isCompatInjected = false
 
     private fun getCompatJs(): String =
@@ -535,6 +540,8 @@ class VegaProviderRunner(private val context: Context) {
             }
         }
         
+        withContext(Dispatchers.IO) { ensureBaseUrlsFetched() }
+
         injectCompatibilityLayer()
         evalJsDirect("""
             if (typeof window.providerContext === 'undefined') { window.providerContext = {}; }

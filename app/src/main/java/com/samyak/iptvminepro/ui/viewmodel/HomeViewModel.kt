@@ -86,29 +86,48 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
                 val manifest = runner.fetchManifest(provider.url)
                 val installed = manifest.filter { it.value in installedExtensions }
-                val firstScraper = installed.firstOrNull()
 
-                if (firstScraper != null) {
-                    _selectedScraper.value = firstScraper
-                    val (catalogs, _) = runner.getCatalog(provider.url, firstScraper.value)
-                    val postsMap = mutableMapOf<VegaCatalog, List<VegaPost>>()
-
-                    val catalogsToFetch = catalogs.take(6)
-                    if (catalogsToFetch.isEmpty()) {
-                        val posts = runner.getPosts(provider.url, firstScraper.value, filter = "", page = 1)
-                        if (posts.isNotEmpty()) {
-                            _moviesByCategory.value = mapOf(VegaCatalog("Featured", "") to posts.take(15))
-                        }
-                    } else {
-                        for (cat in catalogsToFetch) {
-                            val posts = runner.getPosts(provider.url, firstScraper.value, filter = cat.filter, page = 1)
-                            if (posts.isNotEmpty()) {
-                                postsMap[cat] = posts.take(15)
-                                Log.d("HomeViewModel", "Loaded category: ${cat.title} (${posts.size} items)")
-                                // Update incrementally so rows appear as they load
-                                _moviesByCategory.value = postsMap.toMap()
+                if (installed.isNotEmpty()) {
+                    val postsMap = linkedMapOf<VegaCatalog, List<VegaPost>>()
+                    for (scraper in installed) {
+                        try {
+                            val (catalogs, _) = runner.getCatalog(provider.url, scraper.value)
+                            val catalogsToFetch = catalogs.take(6)
+                            if (catalogsToFetch.isEmpty()) {
+                                val posts = runner.getPosts(provider.url, scraper.value, filter = "", page = 1)
+                                if (posts.isNotEmpty()) {
+                                    _selectedScraper.value = scraper
+                                    postsMap[VegaCatalog("Featured", "")] = posts.take(15)
+                                    _moviesByCategory.value = postsMap.toMap()
+                                    break
+                                }
+                            } else {
+                                _selectedScraper.value = scraper
+                                for (cat in catalogsToFetch) {
+                                    try {
+                                        val posts = runner.getPosts(provider.url, scraper.value, filter = cat.filter, page = 1)
+                                        if (posts.isNotEmpty()) {
+                                            postsMap[cat] = posts.take(15)
+                                            Log.d("HomeViewModel", "Loaded category: ${cat.title} (${posts.size} items)")
+                                            // Update incrementally so rows appear as they load
+                                            _moviesByCategory.value = postsMap.toMap()
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.w("HomeViewModel", "Skipping failed category ${cat.title} (${scraper.value}): ${e.message}")
+                                    }
+                                }
+                                if (postsMap.isNotEmpty()) break
                             }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("HomeViewModel", "Failed loading home VOD from ${scraper.value}: ${e.message}")
                         }
+                    }
+                    if (postsMap.isEmpty()) {
+                        _moviesByCategory.value = emptyMap()
                     }
                 } else {
                     Log.w("HomeViewModel", "No installed scraper found in manifest")
