@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import com.samyak.player.net.SharedPlayerHttpClient
 import org.json.JSONObject
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
@@ -158,12 +159,12 @@ object DnsPreferenceManager {
             override fun lookup(hostname: String): List<InetAddress> {
                 val mode = getMode(appContext)
                 if (mode == DnsMode.OFF) {
-                    return Dns.SYSTEM.lookup(hostname)
+                    return preferIpv4(Dns.SYSTEM.lookup(hostname))
                 }
 
                 // If hostname is an IP literal or a bootstrap host for DoH, resolve directly via system
                 if (isBootstrapOrIp(hostname)) {
-                    return Dns.SYSTEM.lookup(hostname)
+                    return preferIpv4(Dns.SYSTEM.lookup(hostname))
                 }
 
                 // Check in-memory cache first
@@ -180,14 +181,22 @@ object DnsPreferenceManager {
                     if (existing != null && (System.currentTimeMillis() - existing.second) < CACHE_TTL_MS) {
                         return@Callable existing.first
                     }
-                    try {
-                        val resolved = performDohLookup(mode, hostname, getCustomUrl(appContext))
-                        if (resolved.isNotEmpty()) {
-                            cache[cacheKey] = Pair(resolved, System.currentTimeMillis())
-                            return@Callable resolved
+                    val customUrl = getCustomUrl(appContext)
+                    val candidateModes = buildList {
+                        add(mode)
+                        if (mode != DnsMode.GOOGLE) add(DnsMode.GOOGLE)
+                        if (mode != DnsMode.CLOUDFLARE) add(DnsMode.CLOUDFLARE)
+                    }
+                    for (candidateMode in candidateModes) {
+                        try {
+                            val resolved = preferIpv4(performDohLookup(candidateMode, hostname, customUrl))
+                            if (resolved.isNotEmpty()) {
+                                cache[cacheKey] = Pair(resolved, System.currentTimeMillis())
+                                return@Callable resolved
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "DoH lookup failed for $hostname using ${candidateMode.name}: ${e.message}")
                         }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "DoH lookup failed for $hostname using ${mode.name}: ${e.message}")
                     }
                     emptyList()
                 })
@@ -208,10 +217,16 @@ object DnsPreferenceManager {
                     return resolved
                 }
 
-                // Fallback to system DNS
-                return Dns.SYSTEM.lookup(hostname)
+                // Fallback to system DNS with IPv4 preferred over IPv6 so unreachable IPv6 routes don't poison dual-stack connects
+                return preferIpv4(Dns.SYSTEM.lookup(hostname))
             }
         }
+    }
+
+    internal fun preferIpv4(addresses: List<InetAddress>): List<InetAddress> {
+        if (addresses.size <= 1) return addresses
+        val (ipv4, other) = addresses.partition { it is Inet4Address }
+        return if (ipv4.isEmpty()) addresses else ipv4 + other
     }
 
     private fun isBootstrapOrIp(hostname: String): Boolean {

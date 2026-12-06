@@ -55,6 +55,7 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.samyak.player.dns.DnsPreferenceManager
 import com.samyak.player.net.Http403RetryPlanner
 import com.samyak.player.net.HttpSecurityUtils
+import com.samyak.player.net.NetworkErrorUtils
 import com.samyak.player.net.PlayerCookieJar
 import com.samyak.player.net.RangeFallbackHttpDataSource
 import com.samyak.player.net.SharedPlayerHttpClient
@@ -187,6 +188,7 @@ class PlayerActivity : AppCompatActivity() {
     private val attemptedHeaderSignatures = HashSet<String>()
     private var hasRefreshedCurrentStream = false
     private var isRefreshingCurrentStream = false
+    private var hasTriedNetworkReset = false
     private var prefetchedEpisodeIndex: Int = -1
     private var prefetchedEpisodeLink: String? = null
     private var prefetchedEpisodeStreams: ArrayList<StreamOption>? = null
@@ -414,6 +416,7 @@ class PlayerActivity : AppCompatActivity() {
         attemptedHeaderSignatures.clear()
         hasRefreshedCurrentStream = false
         isRefreshingCurrentStream = false
+        hasTriedNetworkReset = false
         clearPrefetchedNextEpisode()
         clearPrefetchedNextEpisode()
         playbackPosition = 0L
@@ -1292,6 +1295,7 @@ class PlayerActivity : AppCompatActivity() {
                             attemptedHeaderSignatures.clear()
                             hasRefreshedCurrentStream = false
                             hasRetriedPositionReset = false
+                            hasTriedNetworkReset = false
                             // Now that the timeline is known, resolve real live status
                             // so VOD content keeps its seek bar and only true live
                             // streams show the LIVE badge.
@@ -1682,6 +1686,7 @@ class PlayerActivity : AppCompatActivity() {
         attemptedHeaderSignatures.clear()
         hasRefreshedCurrentStream = false
         isRefreshingCurrentStream = false
+        hasTriedNetworkReset = false
         clearPrefetchedNextEpisode()
 
         intent.putExtra("channel_name", title)
@@ -1927,17 +1932,16 @@ class PlayerActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
 
-                // If host is completely unreachable during probe, try next candidate immediately
-                val isHostUnreachable = probeException is java.net.UnknownHostException ||
-                    probeException is java.net.ConnectException ||
-                    probeException is java.net.SocketTimeoutException ||
-                    probeException?.message?.contains("Unable to resolve host", ignoreCase = true) == true ||
-                    probeException?.message?.contains("Failed to connect", ignoreCase = true) == true ||
-                    probeException?.message?.contains("timeout", ignoreCase = true) == true
-
-                if (isHostUnreachable) {
+                // If host is completely unreachable during probe, switch candidates or refresh from fallback servers
+                if (NetworkErrorUtils.isHostUnreachable(probeException)) {
                     Log.w(TAG, "Host unreachable during probe (${probeException?.message}), trying next candidate...")
                     if (tryNextStreamCandidate()) return@runOnUiThread
+                    if (!hasTriedNetworkReset) {
+                        hasTriedNetworkReset = true
+                        DnsPreferenceManager.clearCache()
+                    } else if (tryRefreshCurrentStream("Connection failed, trying another server...", "Unable to reach stream server. Try another source.")) {
+                        return@runOnUiThread
+                    }
                 }
 
                 val mime = when (result) {
@@ -2336,11 +2340,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val isNetworkOrHostError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                error.cause is java.net.UnknownHostException ||
-                error.cause is java.net.ConnectException ||
-                error.cause is java.net.SocketTimeoutException ||
-                error.cause is java.net.NoRouteToHostException ||
-                error.cause?.message?.contains("Unable to resolve host", ignoreCase = true) == true
+                NetworkErrorUtils.isHostUnreachable(error)
 
         val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1
         val isRateLimit = httpCode == 429 || httpCode == 509 ||
@@ -2355,8 +2355,17 @@ class PlayerActivity : AppCompatActivity() {
             (httpCode in listOf(400, 404, 408, 410, 429, 500, 502, 503, 504, 509, 520, 521, 522, 523, 524))
 
         if (!forbiddenError && (isNetworkOrHostError || isHttpServerError)) {
-            Log.w(TAG, "Stream failed with network/server error (${error.errorCodeName}: ${error.cause?.message}, HTTP $httpCode). Attempting next candidate...")
+            Log.w(TAG, "Stream failed with network/server error (${error.errorCodeName}: ${error.cause?.message}, HTTP $httpCode). Attempting recovery...")
             if (tryNextStreamCandidate()) return
+            if (isNetworkOrHostError && !hasTriedNetworkReset && !channelStreamUrl.isNullOrBlank()) {
+                hasTriedNetworkReset = true
+                DnsPreferenceManager.clearCache()
+                applyStreamAndReload(channelStreamUrl!!, requestHeaders, preserveRetryHistory = true, preserveNetworkReset = true)
+                return
+            }
+            if (tryRefreshCurrentStream("Connection failed, trying another server...", "Network connection failed. Try another source or check DNS settings.")) {
+                return
+            }
         }
 
         when {
@@ -2413,9 +2422,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        val isUnknownHost = error.cause is java.net.UnknownHostException ||
-            error.cause?.message?.contains("UnknownHostException", ignoreCase = true) == true ||
-            error.cause?.message?.contains("Unable to resolve host", ignoreCase = true) == true
+        val isUnknownHost = NetworkErrorUtils.isUnknownHost(error)
 
         errorTextView.visibility = View.VISIBLE
         playerView.visibility = View.GONE
@@ -2424,11 +2431,19 @@ class PlayerActivity : AppCompatActivity() {
             playerView.visibility = View.VISIBLE
             progressBar.visibility = View.VISIBLE
             hasRetriedPositionReset = false
+            hasTriedNetworkReset = false
+            hasRefreshedCurrentStream = false
             playbackPosition = 0L
-            player?.apply {
-                seekToDefaultPosition()
-                prepare()
-                play()
+            DnsPreferenceManager.clearCache()
+            val retryUrl = channelStreamUrl
+            if (!retryUrl.isNullOrBlank()) {
+                applyStreamAndReload(retryUrl, requestHeaders, preserveRetryHistory = false)
+            } else {
+                player?.apply {
+                    seekToDefaultPosition()
+                    prepare()
+                    play()
+                }
             }
         }
 
@@ -2520,7 +2535,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun handle403Recovery(): Boolean {
         if (retryWithEnhancedHeaders()) return true
         if (tryNextStreamCandidate()) return true
-        if (tryRefreshCurrentStreamOn403()) return true
+        if (tryRefreshCurrentStream("Refreshing expired stream link...", "Stream blocked by the server (403). Try another source.")) return true
         return false
     }
 
@@ -2566,20 +2581,27 @@ class PlayerActivity : AppCompatActivity() {
         return true
     }
 
-    private fun tryRefreshCurrentStreamOn403(): Boolean {
+    private fun tryRefreshCurrentStream(
+        toastMessage: String,
+        failureMessage: String
+    ): Boolean {
         if (hasRefreshedCurrentStream || isRefreshingCurrentStream) return false
         val resolver = StreamResolverHolder.resolver ?: return false
         val pUrl = providerUrl?.takeIf { it.isNotBlank() } ?: return false
         val sVal = scraperValue?.takeIf { it.isNotBlank() } ?: return false
-        val currentEp = episodeList.getOrNull(currentEpisodeIndex) ?: return false
+        val currentEp = episodeList.getOrNull(currentEpisodeIndex)
+        val resolveLink = currentEp?.link?.takeIf { it.isNotBlank() }
+            ?: intent?.getStringExtra("movie_link")?.substringBefore('#')?.takeIf { it.isNotBlank() }
+            ?: return false
+        val resolveType = currentEp?.type?.takeIf { it.isNotBlank() } ?: "movie"
 
         hasRefreshedCurrentStream = true
         isRefreshingCurrentStream = true
         progressBar.visibility = View.VISIBLE
         errorTextView.visibility = View.GONE
-        Toast.makeText(this, "Refreshing expired stream link...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show()
 
-        resolver.resolve(pUrl, sVal, currentEp.link, currentEp.type) { streams, _ ->
+        resolver.resolve(pUrl, sVal, resolveLink, resolveType) { streams, _ ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 isRefreshingCurrentStream = false
@@ -2588,13 +2610,14 @@ class PlayerActivity : AppCompatActivity() {
                         .map(::normalizeStreamOption)
                         .filterNot {
                             it.url.contains("pixeldrain", ignoreCase = true) ||
-                                it.url.contains("pdrain", ignoreCase = true)
+                                it.url.contains("pdrain", ignoreCase = true) ||
+                                it.url == channelStreamUrl
                         }
                 )
                 val first = refreshed.firstOrNull()
                 if (first == null || first.url.isBlank()) {
                     progressBar.visibility = View.GONE
-                    showError("Stream blocked by the server (403). Try another source.")
+                    showError(failureMessage)
                     return@runOnUiThread
                 }
                 streamCandidates = refreshed
@@ -2611,7 +2634,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyStreamAndReload(
         url: String,
         headers: Map<String, String>?,
-        preserveRetryHistory: Boolean = false
+        preserveRetryHistory: Boolean = false,
+        preserveNetworkReset: Boolean = false
     ) {
         releasePlayer()
         isUserScrubbing = false
@@ -2620,6 +2644,9 @@ class PlayerActivity : AppCompatActivity() {
         formatRetryIndex = -1
         playbackPosition = 0L
         hasRetriedPositionReset = false
+        if (!preserveNetworkReset) {
+            hasTriedNetworkReset = false
+        }
         isPlayerReady = false
         if (!preserveRetryHistory) {
             triedHeaderWorkaround = false

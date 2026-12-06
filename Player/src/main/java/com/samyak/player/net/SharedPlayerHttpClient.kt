@@ -89,9 +89,9 @@ object SharedPlayerHttpClient {
     fun newDnsDohClient(dns: Dns): OkHttpClient =
         sharedBaseClient.newBuilder()
             .dns(dns)
-            .connectTimeout(1500, TimeUnit.MILLISECONDS)
-            .readTimeout(1500, TimeUnit.MILLISECONDS)
-            .callTimeout(2000, TimeUnit.MILLISECONDS)
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .callTimeout(3500, TimeUnit.MILLISECONDS)
             .build()
 
     fun evictConnections() {

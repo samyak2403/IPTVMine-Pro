@@ -9,6 +9,9 @@ import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.model.VegaStream
 import com.samyak.iptvminepro.model.isPlayableMediaUrl
 import com.samyak.iptvminepro.utils.TitleUtils
+import com.samyak.player.net.FastStreamSelector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 object VegaStreamFallbackEngine {
@@ -52,19 +55,52 @@ object VegaStreamFallbackEngine {
                 .orEmpty()
         }
 
+        var lastResortFallback: FallbackResult? = null
+
+        suspend fun resolvePlayable(
+            scraper: String,
+            link: String,
+            type: String,
+            serverTitle: String,
+            isFallback: Boolean,
+            message: String?
+        ): FallbackResult? {
+            val raw = tryResolveLink(runner, repoUrl, scraper, link, type)
+            if (raw.isEmpty()) return null
+            val reachable = filterReachableStreams(raw, runner)
+            if (reachable.isNotEmpty()) {
+                return FallbackResult(
+                    selectedStream = reachable[0],
+                    allStreams = reachable,
+                    serverTitle = serverTitle,
+                    providerValue = scraper,
+                    isFallback = isFallback,
+                    message = message
+                )
+            }
+            if (lastResortFallback == null) {
+                lastResortFallback = FallbackResult(
+                    selectedStream = raw[0],
+                    allStreams = raw,
+                    serverTitle = serverTitle,
+                    providerValue = scraper,
+                    isFallback = isFallback,
+                    message = message
+                )
+            }
+            return null
+        }
+
         // 1. Direct attempt on chosen link
         onStatusUpdate?.invoke("Resolving stream links...")
-        val initialStreams = tryResolveLink(runner, repoUrl, currentScraperValue, initialLink, safeInitialType)
-        if (initialStreams.isNotEmpty()) {
-            return FallbackResult(
-                selectedStream = initialStreams[0],
-                allStreams = initialStreams,
-                serverTitle = "Direct Link",
-                providerValue = currentScraperValue,
-                isFallback = false,
-                message = null
-            )
-        }
+        resolvePlayable(
+            scraper = currentScraperValue,
+            link = initialLink,
+            type = safeInitialType,
+            serverTitle = "Direct Link",
+            isFallback = false,
+            message = null
+        )?.let { return it }
 
         // 2. Try other direct links under the same server
         val allServers = currentMeta?.linkList ?: emptyList()
@@ -78,17 +114,14 @@ object VegaStreamFallbackEngine {
                 val displayTitle = dLink.title.ifBlank { currentServer.title }
                 onStatusUpdate?.invoke("Auto-trying mirror: $displayTitle...")
                 Log.d(TAG, "Trying mirror directLink: ${dLink.link}")
-                val streams = tryResolveLink(runner, repoUrl, currentScraperValue, dLink.link, dLink.type.ifBlank { safeInitialType })
-                if (streams.isNotEmpty()) {
-                    return FallbackResult(
-                        selectedStream = streams[0],
-                        allStreams = streams,
-                        serverTitle = displayTitle,
-                        providerValue = currentScraperValue,
-                        isFallback = true,
-                        message = "Auto-connected to mirror: $displayTitle"
-                    )
-                }
+                resolvePlayable(
+                    scraper = currentScraperValue,
+                    link = dLink.link,
+                    type = dLink.type.ifBlank { safeInitialType },
+                    serverTitle = displayTitle,
+                    isFallback = true,
+                    message = "Auto-connected to mirror: $displayTitle"
+                )?.let { return it }
             }
         }
 
@@ -101,17 +134,14 @@ object VegaStreamFallbackEngine {
                 val displayTitle = server.title
                 onStatusUpdate?.invoke("Auto-trying server: $displayTitle...")
                 Log.d(TAG, "Trying server: $displayTitle -> ${dLink.link}")
-                val streams = tryResolveLink(runner, repoUrl, currentScraperValue, dLink.link, dLink.type.ifBlank { safeInitialType })
-                if (streams.isNotEmpty()) {
-                    return FallbackResult(
-                        selectedStream = streams[0],
-                        allStreams = streams,
-                        serverTitle = displayTitle,
-                        providerValue = currentScraperValue,
-                        isFallback = true,
-                        message = "Auto-switched to server: $displayTitle"
-                    )
-                }
+                resolvePlayable(
+                    scraper = currentScraperValue,
+                    link = dLink.link,
+                    type = dLink.type.ifBlank { safeInitialType },
+                    serverTitle = displayTitle,
+                    isFallback = true,
+                    message = "Auto-switched to server: $displayTitle"
+                )?.let { return it }
             }
 
             // If series and has episodesLink
@@ -135,17 +165,14 @@ object VegaStreamFallbackEngine {
                         }
                     }.distinctBy { it.first }
                     for ((epLink, epType) in epTargets) {
-                        val streams = tryResolveLink(runner, repoUrl, currentScraperValue, epLink, epType)
-                        if (streams.isNotEmpty()) {
-                            return FallbackResult(
-                                selectedStream = streams[0],
-                                allStreams = streams,
-                                serverTitle = "${server.title} - ${matchedEp?.title.orEmpty()}".trim(' ', '-'),
-                                providerValue = currentScraperValue,
-                                isFallback = true,
-                                message = "Auto-switched to server: ${server.title}"
-                            )
-                        }
+                        resolvePlayable(
+                            scraper = currentScraperValue,
+                            link = epLink,
+                            type = epType,
+                            serverTitle = "${server.title} - ${matchedEp?.title.orEmpty()}".trim(' ', '-'),
+                            isFallback = true,
+                            message = "Auto-switched to server: ${server.title}"
+                        )?.let { return it }
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed resolving server episodes: ${e.message}")
@@ -197,17 +224,14 @@ object VegaStreamFallbackEngine {
                     for (server in extMeta.linkList) {
                         for (dLink in server.directLinks ?: emptyList()) {
                             if (dLink.link.isBlank()) continue
-                            val streams = tryResolveLink(runner, repoUrl, ext, dLink.link, dLink.type.ifBlank { safeInitialType })
-                            if (streams.isNotEmpty()) {
-                                return FallbackResult(
-                                    selectedStream = streams[0],
-                                    allStreams = streams,
-                                    serverTitle = "$ext - ${server.title}",
-                                    providerValue = ext,
-                                    isFallback = true,
-                                    message = "Auto-connected via $ext (${server.title})"
-                                )
-                            }
+                            resolvePlayable(
+                                scraper = ext,
+                                link = dLink.link,
+                                type = dLink.type.ifBlank { safeInitialType },
+                                serverTitle = "$ext - ${server.title}",
+                                isFallback = true,
+                                message = "Auto-connected via $ext (${server.title})"
+                            )?.let { return it }
                         }
 
                         if (!server.episodesLink.isNullOrBlank()) {
@@ -229,17 +253,14 @@ object VegaStreamFallbackEngine {
                                     }
                                 }.distinctBy { it.first }
                                 for ((epLink, epType) in epTargets) {
-                                    val streams = tryResolveLink(runner, repoUrl, ext, epLink, epType)
-                                    if (streams.isNotEmpty()) {
-                                        return FallbackResult(
-                                            selectedStream = streams[0],
-                                            allStreams = streams,
-                                            serverTitle = "$ext - ${matchedEp?.title.orEmpty()}".trim(' ', '-'),
-                                            providerValue = ext,
-                                            isFallback = true,
-                                            message = "Auto-connected via $ext"
-                                        )
-                                    }
+                                    resolvePlayable(
+                                        scraper = ext,
+                                        link = epLink,
+                                        type = epType,
+                                        serverTitle = "$ext - ${matchedEp?.title.orEmpty()}".trim(' ', '-'),
+                                        isFallback = true,
+                                        message = "Auto-connected via $ext"
+                                    )?.let { return it }
                                 }
                             } catch (e: Exception) {
                                 Log.w(TAG, "Episodes failed on $ext: ${e.message}")
@@ -265,7 +286,28 @@ object VegaStreamFallbackEngine {
             )
         }
 
-        return null
+        return lastResortFallback
+    }
+
+    private suspend fun filterReachableStreams(
+        streams: List<VegaStream>,
+        runner: VegaProviderRunner
+    ): List<VegaStream> {
+        if (streams.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            FastStreamSelector.filterReachable(
+                candidates = streams.mapIndexed { index, stream ->
+                    FastStreamSelector.Candidate(
+                        item = stream,
+                        url = stream.link,
+                        headers = stream.headers,
+                        basePriority = index
+                    )
+                },
+                httpClient = runner.probeHttpClient,
+                probeTimeoutMs = 2000L
+            )
+        }
     }
 
     private suspend fun tryResolveLink(

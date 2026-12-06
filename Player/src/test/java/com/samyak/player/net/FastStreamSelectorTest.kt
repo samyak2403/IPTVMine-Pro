@@ -128,4 +128,42 @@ class FastStreamSelectorTest {
         assertEquals(listOf("fast-hub", "hanging"), ranked)
         assertTrue("Expected fast race budget (<1200ms), took ${elapsedMs}ms", elapsedMs < 1200L)
     }
+
+    @Test
+    fun filterReachable_rejectsSingleConnectionRefusedCandidate() {
+        val deadPort = java.net.ServerSocket(0).use { it.localPort }
+        val filtered = FastStreamSelector.filterReachable(
+            candidates = listOf(
+                FastStreamSelector.Candidate("refused", "http://127.0.0.1:$deadPort/video.mp4", basePriority = 0)
+            ),
+            httpClient = OkHttpClient(),
+            probeTimeoutMs = 1000L
+        )
+        assertEquals(emptyList<String>(), filtered)
+    }
+
+    @Test
+    fun filterReachable_keepsSingleLiveCandidateAndDropsDeadMirrors() {
+        val deadPort = java.net.ServerSocket(0).use { it.localPort }
+        val singleLive = FastStreamSelector.filterReachable(
+            candidates = listOf(
+                FastStreamSelector.Candidate("fast-hub", "$baseUrl/fast-hub.mp4", basePriority = 0)
+            ),
+            httpClient = OkHttpClient(),
+            probeTimeoutMs = 1000L
+        )
+        assertEquals(listOf("fast-hub"), singleLive)
+
+        val mixed = FastStreamSelector.filterReachable(
+            candidates = listOf(
+                FastStreamSelector.Candidate("refused", "http://127.0.0.1:$deadPort/video.mp4", basePriority = 0),
+                FastStreamSelector.Candidate("dead-404", "$baseUrl/dead-404.mp4", basePriority = 1),
+                FastStreamSelector.Candidate("fast-hub", "$baseUrl/fast-hub.mp4", basePriority = 2),
+                FastStreamSelector.Candidate("protected-403", "$baseUrl/protected-403.mp4", basePriority = 3)
+            ),
+            httpClient = OkHttpClient(),
+            probeTimeoutMs = 1000L
+        )
+        assertEquals(listOf("fast-hub", "protected-403"), mixed)
+    }
 }

@@ -55,7 +55,32 @@ object FastStreamSelector {
         if (candidates.size <= 1) {
             return candidates.map { it.item }
         }
+        val (rankedOutcomes, tail) = probeAndSort(candidates, httpClient, probeTimeoutMs)
+        return rankedOutcomes.map { it.candidate.item } + tail
+    }
 
+    /**
+     * Probes even a single candidate and filters out candidates proven unreachable/dead
+     * (e.g. ConnectException / UnknownHostException / 404 / HTML error pages).
+     */
+    fun <T> filterReachable(
+        candidates: List<Candidate<T>>,
+        httpClient: OkHttpClient,
+        probeTimeoutMs: Long = DEFAULT_PROBE_TIMEOUT_MS
+    ): List<T> {
+        if (candidates.isEmpty()) return emptyList()
+        val (rankedOutcomes, tail) = probeAndSort(candidates, httpClient, probeTimeoutMs)
+        val reachable = rankedOutcomes
+            .filter { it.tier != ProbeTier.DEAD }
+            .map { it.candidate.item }
+        return reachable + tail
+    }
+
+    private fun <T> probeAndSort(
+        candidates: List<Candidate<T>>,
+        httpClient: OkHttpClient,
+        probeTimeoutMs: Long
+    ): Pair<List<ProbeOutcome<T>>, List<T>> {
         val headCount = minOf(candidates.size, MAX_RACE_CANDIDATES)
         val toProbe = candidates.take(headCount)
         val tail = candidates.drop(headCount).map { it.item }
@@ -95,7 +120,7 @@ object FastStreamSelector {
             }
         }
 
-        val rankedHead = outcomes.sortedWith(
+        val sortedOutcomes = outcomes.sortedWith(
             compareBy<ProbeOutcome<T>> { it.tier.rank }
                 .thenBy { outcome ->
                     if (outcome.tier == ProbeTier.FAST_LIVE) {
@@ -105,9 +130,9 @@ object FastStreamSelector {
                     }
                 }
                 .thenBy { it.candidate.basePriority }
-        ).map { it.candidate.item }
+        )
 
-        return rankedHead + tail
+        return sortedOutcomes to tail
     }
 
     private fun <T> probeSingle(

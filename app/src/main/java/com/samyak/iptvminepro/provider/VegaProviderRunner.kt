@@ -68,6 +68,9 @@ class VegaProviderRunner(private val context: Context) {
 
     private val appDns: Dns = com.samyak.iptvminepro.network.DnsPreferenceManager.getDns(context)
 
+    internal val probeHttpClient: OkHttpClient
+        get() = httpClient
+
     private val httpClient: OkHttpClient = com.samyak.player.net.SharedPlayerHttpClient.newProviderClient(
         dns = appDns,
         cookieJar = cookieJar,
