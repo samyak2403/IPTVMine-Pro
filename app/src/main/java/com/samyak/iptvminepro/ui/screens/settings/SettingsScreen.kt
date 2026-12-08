@@ -51,7 +51,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Tab
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.Category
@@ -94,7 +93,6 @@ import com.samyak.iptvminepro.network.DnsPreferenceManager
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.ThemePreferenceManager
-import com.samyak.iptvminepro.ui.theme.UiModePreferenceManager
 import com.samyak.television.data.StartupTab
 import com.samyak.television.data.StartupTabPreferenceManager
 import kotlinx.coroutines.launch
@@ -154,8 +152,6 @@ fun SettingsScreen(
     val dividerColor = if (isBlackTheme) Color(0xFF262629) else Color(0xFFE5E5EA)
 
     val isBlackThemePref by ThemePreferenceManager.observeBlackTheme(context)
-    val uiMode by UiModePreferenceManager.observeUiMode(context)
-    val isTvMode = UiModePreferenceManager.isTvMode(context)
     val startupTab by StartupTabPreferenceManager.observeStartupTab(context)
     val detailBackgroundMode by DetailBackgroundPreferenceManager.observeMode(context)
     var showStartupTabSheet by remember { mutableStateOf(false) }
@@ -237,22 +233,6 @@ fun SettingsScreen(
                 reducedMotion = reducedMotion,
                 onCheckedChange = { checked ->
                     ThemePreferenceManager.setBlackTheme(context, checked)
-                }
-            )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsToggleRow(
-                title = stringResource(id = R.string.setting_tv_ui_mode),
-                subtitle = if (uiMode == UiModePreferenceManager.MODE_AUTO) {
-                    "Auto (${if (isTvMode) "TV" else "Mobile"}) • " + stringResource(id = R.string.desc_tv_ui_mode)
-                } else {
-                    stringResource(id = R.string.desc_tv_ui_mode)
-                },
-                icon = Icons.Filled.Tv,
-                iconTint = BadgeBlue,
-                checked = isTvMode,
-                reducedMotion = reducedMotion,
-                onCheckedChange = { checked ->
-                    UiModePreferenceManager.setTvMode(context, checked)
                 }
             )
             SettingsInsetDivider(color = dividerColor)
