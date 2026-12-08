@@ -706,14 +706,15 @@ class YouTubeTimeBar @JvmOverloads constructor(
             var positionIncrement = getPositionIncrement()
 
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    // ... but if it'S LEFT (decrement) inverse the value and fall through
-                    positionIncrement = -positionIncrement
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (scrubIncrementally(positionIncrement)) {
-                    removeCallbacks(stopScrubbingRunnable)
-                    postDelayed(stopScrubbingRunnable, STOP_SCRUBBING_TIMEOUT_MS)
-                    return true
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        positionIncrement = -positionIncrement
+                    }
+                    if (scrubIncrementally(positionIncrement)) {
+                        removeCallbacks(stopScrubbingRunnable)
+                        postDelayed(stopScrubbingRunnable, STOP_SCRUBBING_TIMEOUT_MS)
+                        return true
+                    }
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (isScrubbing) {
                     stopScrubbing(true)

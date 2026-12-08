@@ -20,7 +20,10 @@ object VegaCookieUtils {
         val waitForCookie: String? = null,
         val force: Boolean = false,
         val timeoutMs: Long = 18_000L,
-        val headers: Map<String, String> = emptyMap()
+        val headers: Map<String, String> = emptyMap(),
+        val title: String? = null,
+        val description: String? = null,
+        val injectedJavaScript: String? = null
     )
 
     fun parseWebViewOptions(optionsJson: String?): WebViewChallengeOptions {
@@ -29,11 +32,14 @@ object VegaCookieUtils {
             val obj = JsonParser.parseString(optionsJson).takeIf { it.isJsonObject }?.asJsonObject
                 ?: return WebViewChallengeOptions()
 
-            val waitForCookie = obj.get("waitForCookie")
-                ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
-                ?.asString
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            fun optNonBlankString(key: String): String? =
+                obj.get(key)
+                    ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                    ?.asString
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+            val waitForCookie = optNonBlankString("waitForCookie")
 
             val force = obj.get("force")
                 ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
@@ -43,7 +49,7 @@ object VegaCookieUtils {
                 ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
                 ?.let { runCatching { it.asLong }.getOrNull() }
                 ?: 18_000L
-            val timeoutMs = rawTimeout.coerceIn(5_000L, 25_000L)
+            val timeoutMs = rawTimeout.coerceIn(5_000L, 120_000L)
 
             val rawHeaders = linkedMapOf<String, String>()
             val headersObj = obj.get("headers")?.takeIf { it.isJsonObject }?.asJsonObject
@@ -60,10 +66,41 @@ object VegaCookieUtils {
                 waitForCookie = waitForCookie,
                 force = force,
                 timeoutMs = timeoutMs,
-                headers = HttpSecurityUtils.sanitizeHeaders(rawHeaders)
+                headers = HttpSecurityUtils.sanitizeHeaders(rawHeaders),
+                title = optNonBlankString("title"),
+                description = optNonBlankString("description"),
+                injectedJavaScript = obj.get("injectedJavaScript")
+                    ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                    ?.asString
+                    ?.takeIf { it.isNotBlank() }
             )
         } catch (_: Exception) {
             WebViewChallengeOptions()
+        }
+    }
+
+    /**
+     * Parses messages posted to `window.ReactNativeWebView.postMessage(...)` matching
+     * vega-app's `WafWebViewDialog` protocol (`{ __waf: true, data / token / html }`).
+     * Returns `(terminalPayload, htmlSnapshot)` or null if not a `__waf` message.
+     */
+    fun parseReactNativeWafMessage(rawJson: String?): Pair<String?, String?>? {
+        if (rawJson.isNullOrBlank()) return null
+        return try {
+            val obj = JsonParser.parseString(rawJson).takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val isWaf = obj.get("__waf")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+            if (!isWaf) return null
+            val dataEl = obj.get("data")?.takeIf { !it.isJsonNull }
+            val tokenEl = obj.get("token")?.takeIf { !it.isJsonNull }
+            val terminalEl = dataEl ?: tokenEl
+            if (terminalEl != null) {
+                val value = if (terminalEl.isJsonPrimitive) terminalEl.asString else gson.toJson(terminalEl)
+                return value to null
+            }
+            val html = obj.get("html")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString
+            null to html
+        } catch (_: Exception) {
+            null
         }
     }
 

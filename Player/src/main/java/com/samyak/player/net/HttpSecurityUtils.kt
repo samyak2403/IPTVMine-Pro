@@ -71,6 +71,32 @@ object HttpSecurityUtils {
         return (parsed.scheme == "http" || parsed.scheme == "https") && parsed.host.isNotBlank()
     }
 
+    /**
+     * Percent-encodes literal spaces in provider URLs (e.g. unencoded `?q=foo bar` queries)
+     * before validating with [isAllowedHttpUrl], while still rejecting CRLF/control characters.
+     */
+    fun normalizeHttpUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || containsForbiddenControlChar(trimmed)) return null
+        if (trimmed.any { it.isWhitespace() && it != ' ' }) return null
+        val encoded = if (' ' in trimmed) trimmed.replace(" ", "%20") else trimmed
+        return encoded.takeIf { isAllowedHttpUrl(it) }
+    }
+
+    /**
+     * Resolves an appropriate HTTP `Referer` header for image hosts that hotlink-gate requests.
+     */
+    fun resolveImageReferer(rawUrl: String): String? {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return null
+        val host = parsed.host.lowercase()
+        if (host == "imgcdn.kim" || host.endsWith(".imgcdn.kim")) {
+            return "https://net52.cc/"
+        }
+        val parts = host.split('.')
+        val domain = if (parts.size >= 2) parts.takeLast(2).joinToString(".") else host
+        return "https://$domain/"
+    }
+
     private fun containsLineBreak(s: String): Boolean =
         s.any { it == '\r' || it == '\n' || it == '\u0000' }
 

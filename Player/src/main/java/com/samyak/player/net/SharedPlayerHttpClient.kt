@@ -1,6 +1,7 @@
 package com.samyak.player.net
 
 import android.os.Looper
+import com.samyak.player.dns.DnsPreferenceManager
 import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
@@ -57,41 +58,66 @@ object SharedPlayerHttpClient {
             .readTimeout(12, TimeUnit.SECONDS)
             .writeTimeout(12, TimeUnit.SECONDS)
             .callTimeout(15, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                var lastException: Exception? = null
-                for (attempt in 0..1) {
-                    try {
-                        val response = chain.proceed(chain.request())
-                        if (response.isSuccessful || attempt == 1 || response.code in 400..499) {
-                            return@addInterceptor response
-                        }
-                        response.close()
-                    } catch (e: Exception) {
-                        lastException = e
+            .withRetryAndUserAgent(defaultUserAgent)
+            .build()
+
+    fun newImageClient(
+        dns: Dns,
+        defaultUserAgent: String = DEFAULT_USER_AGENT
+    ): OkHttpClient =
+        sharedBaseClient.newBuilder()
+            .dns(dns)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
+            .withRetryAndUserAgent(defaultUserAgent)
+            .build()
+
+    private fun OkHttpClient.Builder.withRetryAndUserAgent(
+        defaultUserAgent: String
+    ): OkHttpClient.Builder = this
+        .addInterceptor { chain ->
+            var lastException: Exception? = null
+            for (attempt in 0..1) {
+                try {
+                    val req = if (attempt > 0) {
+                        chain.request().newBuilder().header("Connection", "close").build()
+                    } else {
+                        chain.request()
+                    }
+                    val response = chain.proceed(req)
+                    if (response.isSuccessful || attempt == 1 || response.code in 400..499) {
+                        return@addInterceptor response
+                    }
+                    response.close()
+                } catch (e: Exception) {
+                    lastException = e
+                    if (attempt == 0 && !chain.call().isCanceled()) {
+                        DnsPreferenceManager.markHostForSystemFallback(chain.request().url.host)
                     }
                 }
-                throw lastException ?: Exception("Request failed after retry")
             }
-            .addInterceptor { chain ->
-                val original = chain.request()
-                if (original.header("User-Agent") != null) {
-                    chain.proceed(original)
-                } else {
-                    chain.proceed(
-                        original.newBuilder()
-                            .header("User-Agent", defaultUserAgent)
-                            .build()
-                    )
-                }
+            throw lastException ?: Exception("Request failed after retry")
+        }
+        .addInterceptor { chain ->
+            val original = chain.request()
+            if (original.header("User-Agent") != null) {
+                chain.proceed(original)
+            } else {
+                chain.proceed(
+                    original.newBuilder()
+                        .header("User-Agent", defaultUserAgent)
+                        .build()
+                )
             }
-            .build()
+        }
 
     fun newDnsDohClient(dns: Dns): OkHttpClient =
         sharedBaseClient.newBuilder()
             .dns(dns)
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(2500, TimeUnit.MILLISECONDS)
-            .callTimeout(3500, TimeUnit.MILLISECONDS)
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(1500, TimeUnit.MILLISECONDS)
+            .callTimeout(2000, TimeUnit.MILLISECONDS)
             .build()
 
     fun evictConnections() {

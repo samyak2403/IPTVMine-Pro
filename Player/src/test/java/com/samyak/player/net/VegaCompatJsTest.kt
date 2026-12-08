@@ -28,6 +28,16 @@ class VegaCompatJsTest {
         assertTrue(js.contains("interceptors"))
         assertTrue(js.contains("evictWafCookies"))
         assertTrue(js.contains("cfg.responseType !== 'text'"))
+        assertTrue(js.contains("res: { responseUrl: resolvedUrl }"))
+        assertTrue(js.contains("err.isAxiosError = true"))
+        assertTrue(js.contains("add: function(selector, context)"))
+        assertTrue(js.contains("options.redirect === 'manual'"))
+
+        assertTrue(IptvMineAndroidBridgeHelper.isLargeOrStreamingBinaryResponse(200, "video/x-matroska", -1L))
+        assertTrue(IptvMineAndroidBridgeHelper.isLargeOrStreamingBinaryResponse(200, "application/octet-stream", 1024L))
+        assertTrue(IptvMineAndroidBridgeHelper.isLargeOrStreamingBinaryResponse(200, "text/plain", 5L * 1024L * 1024L))
+        assertFalse(IptvMineAndroidBridgeHelper.isLargeOrStreamingBinaryResponse(200, "text/html; charset=utf-8", 2048L))
+        assertFalse(IptvMineAndroidBridgeHelper.isLargeOrStreamingBinaryResponse(403, "text/html", 2048L))
     }
 
     @Test

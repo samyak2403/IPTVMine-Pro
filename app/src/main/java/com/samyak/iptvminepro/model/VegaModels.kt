@@ -96,21 +96,32 @@ fun isPlayableMediaUrl(url: String?): Boolean {
         ".m3u8", ".mp4", ".mkv", ".mpd", ".ts", ".webm",
         ".avi", ".mov", ".flv", ".wmv", ".3gp", ".m4v"
     )
-    return mediaExts.any { clean.endsWith(it) } ||
-           clean.contains(".m3u8") ||
-           url.contains("/hls/", ignoreCase = true) ||
-           url.contains(".m3u8", ignoreCase = true) ||
-           clean.contains(".mpd") ||
-           url.contains("/dash/", ignoreCase = true) ||
-           url.contains(".mpd", ignoreCase = true) ||
-           (url.contains("pixeldrain", ignoreCase = true) && url.contains("api/file", ignoreCase = true)) ||
+    if (mediaExts.any { clean.endsWith(it) } ||
+        clean.contains(".m3u8") ||
+        url.contains("/hls/", ignoreCase = true) ||
+        url.contains(".m3u8", ignoreCase = true) ||
+        clean.contains(".mpd") ||
+        url.contains("/dash/", ignoreCase = true) ||
+        url.contains(".mpd", ignoreCase = true) ||
+        url.startsWith("rtmp://", ignoreCase = true) ||
+        url.startsWith("rtmps://", ignoreCase = true)
+    ) {
+        return true
+    }
+    val looksLikeHtmlOrEmbed = clean.contains("/embed") ||
+        (clean.contains("/file/") && !clean.contains("/api/file/")) ||
+        clean.contains("/drive/") ||
+        clean.contains("/watch/") ||
+        clean.endsWith(".php") ||
+        clean.endsWith(".html") ||
+        url.contains("?download=", ignoreCase = true)
+    if (looksLikeHtmlOrEmbed) return false
+    return (url.contains("pixeldrain", ignoreCase = true) && url.contains("api/file", ignoreCase = true)) ||
            url.contains("googleusercontent.com", ignoreCase = true) ||
            url.contains(".r2.dev", ignoreCase = true) ||
            url.contains(".workers.dev", ignoreCase = true) ||
            url.contains("fastdl.", ignoreCase = true) ||
-           url.contains("hubcdn.", ignoreCase = true) ||
-           url.startsWith("rtmp://", ignoreCase = true) ||
-           url.startsWith("rtmps://", ignoreCase = true)
+           url.contains("hubcdn.", ignoreCase = true)
 }
 
 

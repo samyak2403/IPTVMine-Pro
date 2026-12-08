@@ -74,6 +74,7 @@ object DnsPreferenceManager {
 
     private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
     private val inFlightLookups = ConcurrentHashMap<String, FutureTask<List<InetAddress>>>()
+    private val systemFallbackHosts = ConcurrentHashMap<String, Long>()
     private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
 
     private val bootstrapHosts = setOf(
@@ -147,7 +148,26 @@ object DnsPreferenceManager {
 
     fun clearCache() {
         cache.clear()
+        systemFallbackHosts.clear()
         SharedPlayerHttpClient.evictConnections()
+    }
+
+    /**
+     * Temporarily routes [hostname] through system DNS after a DoH-resolved IP fails at connect/TLS time.
+     */
+    fun markHostForSystemFallback(hostname: String) {
+        val lower = hostname.trim().lowercase()
+        if (lower.isEmpty() || isBootstrapOrIp(lower)) return
+        systemFallbackHosts[lower] = System.currentTimeMillis()
+        cache.keys.removeIf { it.endsWith(":$lower") }
+    }
+
+    internal fun isSystemFallbackActive(hostname: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val lower = hostname.trim().lowercase()
+        val ts = systemFallbackHosts[lower] ?: return false
+        if (nowMs - ts < CACHE_TTL_MS) return true
+        systemFallbackHosts.remove(lower, ts)
+        return false
     }
 
     /**
@@ -165,6 +185,16 @@ object DnsPreferenceManager {
                 // If hostname is an IP literal or a bootstrap host for DoH, resolve directly via system
                 if (isBootstrapOrIp(hostname)) {
                     return preferIpv4(Dns.SYSTEM.lookup(hostname))
+                }
+
+                if (isSystemFallbackActive(hostname)) {
+                    val sys = runCatching {
+                        preferIpv4(Dns.SYSTEM.lookup(hostname))
+                            .filter { !it.isLoopbackAddress && !it.isAnyLocalAddress }
+                    }.getOrDefault(emptyList())
+                    if (sys.isNotEmpty()) {
+                        return sys
+                    }
                 }
 
                 // Check in-memory cache first
@@ -189,7 +219,8 @@ object DnsPreferenceManager {
                     }
                     for (candidateMode in candidateModes) {
                         try {
-                            val resolved = preferIpv4(performDohLookup(candidateMode, hostname, customUrl))
+                            val maxUrls = if (candidateMode == mode) 2 else 1
+                            val resolved = preferIpv4(performDohLookup(candidateMode, hostname, customUrl, maxUrls))
                             if (resolved.isNotEmpty()) {
                                 cache[cacheKey] = Pair(resolved, System.currentTimeMillis())
                                 return@Callable resolved
@@ -238,7 +269,12 @@ object DnsPreferenceManager {
         return false
     }
 
-    private fun performDohLookup(mode: DnsMode, hostname: String, customUrl: String): List<InetAddress> {
+    private fun performDohLookup(
+        mode: DnsMode,
+        hostname: String,
+        customUrl: String,
+        maxUrls: Int = 3
+    ): List<InetAddress> {
         val candidateUrls: List<String> = when (mode) {
             DnsMode.CLOUDFLARE -> listOf(
                 "https://1.1.1.1/dns-query?name=${hostname}&type=A",
@@ -263,7 +299,7 @@ object DnsPreferenceManager {
             DnsMode.OFF -> return emptyList()
         }
 
-        for (queryUrl in candidateUrls) {
+        for (queryUrl in candidateUrls.take(maxUrls)) {
             try {
                 // Strictly use "application/dns-json" as multiple types trigger HTTP 400 on Cloudflare
                 val request = Request.Builder()

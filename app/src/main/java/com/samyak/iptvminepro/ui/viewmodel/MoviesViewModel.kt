@@ -9,6 +9,7 @@ import com.samyak.iptvminepro.provider.ExtensionRepository
 import com.samyak.iptvminepro.provider.MovieCacheStore
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.provider.VegaProviderRunner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +78,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     // Track which extension set was used for the last load.
     // When extensions change (install/uninstall), we reload scrapers automatically.
     private var lastInstalledExtensions: Set<String>? = null
+    private var scrapersLoadJob: Job? = null
     private var catalogLoadJob: Job? = null
 
     init {
@@ -85,12 +87,11 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         // the scraper tabs and movies update immediately — no manual refresh needed.
         viewModelScope.launch {
             extensionRepo.installedExtensionsFlow.collect { installed ->
-                // Only react to CHANGES after the initial load has completed.
-                // lastInstalledExtensions == null means initIfNeeded hasn't run yet.
                 val previous = lastInstalledExtensions
                 if (previous != null && previous != installed) {
+                    syncSelectedProvider(vegaProvidersList)
                     lastInstalledExtensions = installed
-                    loadScrapers(installed = installed)
+                    launchScrapersLoad(installed = installed)
                 }
             }
         }
@@ -99,87 +100,81 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     // ── Public actions ─────────────────────────────────────────────────────────
 
     /**
-     * Refreshes providers from repo and triggers init if categories or scrapers haven't been loaded yet.
+     * Refreshes providers from repo and triggers init if provider changed or data isn't loaded yet.
      */
-    fun refreshProvidersAndInit() {
-        val activeProviders = vegaProvidersList
-        val preferred = repository.getPreferredActiveVegaProvider(activeProviders)
-        if (preferred != null && _selectedProvider.value?.url != preferred.url) {
-            _selectedProvider.value = preferred
+    fun refreshProvidersAndInit(initialCategoryTitle: String? = null) {
+        syncSelectedProvider(vegaProvidersList)
+        if (_categories.value.isEmpty() || _movies.value.isEmpty() || _scrapers.value.isEmpty()) {
             dataLoaded = false
         }
-        if (_categories.value.isEmpty()) {
-            dataLoaded = false
-        }
-        initIfNeeded()
+        initIfNeeded(initialCategoryTitle)
     }
 
     /**
      * Called from the Composable. Triggers the first load only once.
      * Safe to call on every recomposition / back-navigation.
-     *
-     * Guard priority:
-     *  1. [Primary]   Movies already cached → return instantly (back-navigation from MovieDetail).
-     *                 No API call, no spinner, scroll position preserved.
-     *  2. [Secondary] Load already in-flight / completed → skip duplicate call.
      */
     fun initIfNeeded(initialCategoryTitle: String? = null) {
-        val activeProviders = vegaProvidersList
-        if (_selectedProvider.value == null && activeProviders.isNotEmpty()) {
-            _selectedProvider.value = activeProviders.firstOrNull()
-        }
-        val provider = _selectedProvider.value
+        val provider = syncSelectedProvider(vegaProvidersList)
         val installed = extensionRepo.installedExtensionsFlow.value
 
+        if (provider == null || installed.isEmpty()) {
+            scrapersLoadJob?.cancel()
+            catalogLoadJob?.cancel()
+            clearExtensionContent()
+            lastInstalledExtensions = installed
+            dataLoaded = true
+            return
+        }
+
         // Immediate Cache Memory Store Restore (0ms!)
-        if (provider != null) {
-            val cachedScrapers = cacheStore.getScrapers(provider.url)?.filter { it.value in installed }
-            if (!cachedScrapers.isNullOrEmpty() && _scrapers.value.isEmpty()) {
-                _scrapers.value = cachedScrapers
-                val firstScraper = cachedScrapers.first()
-                if (_selectedScraper.value == null) {
-                    _selectedScraper.value = firstScraper
+        val cachedRawScrapers = cacheStore.getScrapers(provider.url)
+        val cachedScrapers = if (cachedRawScrapers != null) {
+            HomeViewModel.filterAndSortInstalledScrapers(cachedRawScrapers, installed)
+        } else {
+            emptyList()
+        }
+        if (cachedScrapers.isNotEmpty() && _scrapers.value.isEmpty()) {
+            _scrapers.value = cachedScrapers
+            val firstScraper = cachedScrapers.first()
+            if (_selectedScraper.value == null) {
+                _selectedScraper.value = firstScraper
+            }
+            val cachedCats = cacheStore.getCategories(provider.url, firstScraper.value)
+            if (!cachedCats.isNullOrEmpty() && _categories.value.isEmpty()) {
+                _categories.value = cachedCats
+                val targetCat = if (initialCategoryTitle != null) {
+                    cachedCats.find { it.title == initialCategoryTitle } ?: cachedCats.first()
+                } else {
+                    cachedCats.first()
                 }
-                val cachedCats = cacheStore.getCategories(provider.url, firstScraper.value)
-                if (!cachedCats.isNullOrEmpty() && _categories.value.isEmpty()) {
-                    _categories.value = cachedCats
-                    val targetCat = if (initialCategoryTitle != null) {
-                        cachedCats.find { it.title == initialCategoryTitle } ?: cachedCats.first()
-                    } else {
-                        cachedCats.first()
-                    }
-                    _selectedCategory.value = targetCat
-                    val cachedPosts = cacheStore.getMovies(provider.url, firstScraper.value, targetCat.filter)
-                    if (!cachedPosts.isNullOrEmpty() && _movies.value.isEmpty()) {
-                        _movies.value = cachedPosts
-                        _isLoading.value = false
-                    }
+                _selectedCategory.value = targetCat
+                val cachedPosts = cacheStore.getMovies(provider.url, firstScraper.value, targetCat.filter)
+                if (!cachedPosts.isNullOrEmpty() && _movies.value.isEmpty()) {
+                    _movies.value = cachedPosts
+                    _isLoading.value = false
                 }
             }
         }
 
-        if (_movies.value.isNotEmpty() && _categories.value.isNotEmpty()) {
+        if (_movies.value.isNotEmpty() && _categories.value.isNotEmpty() && _scrapers.value.isNotEmpty()) {
             val extensionsChanged = lastInstalledExtensions != installed
             lastInstalledExtensions = installed
             if (!dataLoaded || extensionsChanged) {
                 dataLoaded = true
-                viewModelScope.launch {
-                    loadScrapers(installed = installed, initialCategoryTitle = initialCategoryTitle)
-                }
+                launchScrapersLoad(installed = installed, initialCategoryTitle = initialCategoryTitle)
             }
             return
         }
-        val needsReloadForNewExtensions = installed.isNotEmpty() &&
-            (_scrapers.value.isEmpty() || lastInstalledExtensions != installed)
-        if (dataLoaded && !needsReloadForNewExtensions) return
+        if (dataLoaded && scrapersLoadJob?.isActive == true && lastInstalledExtensions == installed) {
+            return
+        }
         dataLoaded = true
         lastInstalledExtensions = installed
-        viewModelScope.launch {
-            loadScrapers(
-                installed = installed,
-                initialCategoryTitle = initialCategoryTitle
-            )
-        }
+        launchScrapersLoad(
+            installed = installed,
+            initialCategoryTitle = initialCategoryTitle
+        )
     }
 
     fun selectProvider(provider: Provider) {
@@ -187,6 +182,10 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         _selectedProvider.value = provider
         repository.setSelectedVegaProviderUrl(provider.url)
         _searchQuery.value = ""
+        scrapersLoadJob?.cancel()
+        catalogLoadJob?.cancel()
+        clearExtensionContent()
+        _hasMore.value = true
         dataLoaded = false       // Allow re-init for new provider
         initIfNeeded()
     }
@@ -194,7 +193,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     fun selectScraper(scraper: VegaProvider) {
         if (_selectedScraper.value?.value == scraper.value) {
             if (_movies.value.isEmpty() && !_isLoading.value) {
-                loadCatalogAndMovies()
+                loadCatalogAndMovies(allowScraperFallback = false)
             }
             return
         }
@@ -223,18 +222,16 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
             _selectedCategory.value = null
             _movies.value = emptyList()
         }
-        loadCatalogAndMovies()
+        loadCatalogAndMovies(allowScraperFallback = false)
     }
 
     fun retryCurrentScraper() {
         val installed = extensionRepo.installedExtensionsFlow.value
         lastInstalledExtensions = installed
         if (_selectedScraper.value == null) {
-            viewModelScope.launch {
-                loadScrapers(installed = installed)
-            }
+            launchScrapersLoad(installed = installed)
         } else {
-            loadCatalogAndMovies()
+            loadCatalogAndMovies(allowScraperFallback = false)
         }
     }
 
@@ -323,62 +320,135 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
 
     // ── Private helpers ────────────────────────────────────────────────────────
 
+    private fun syncSelectedProvider(activeProviders: List<Provider>): Provider? {
+        if (activeProviders.isEmpty()) {
+            if (_selectedProvider.value != null) {
+                _selectedProvider.value = null
+                clearExtensionContent()
+                dataLoaded = false
+            }
+            return null
+        }
+        val current = _selectedProvider.value
+        val preferred = repository.getPreferredActiveVegaProvider(activeProviders)
+        val currentStillActive = current != null && activeProviders.any { it.url == current.url }
+        val shouldSwitch = !currentStillActive || (preferred != null && current.url != preferred.url)
+        if (shouldSwitch) {
+            _selectedProvider.value = preferred ?: activeProviders.first()
+            clearExtensionContent()
+            _hasMore.value = true
+            dataLoaded = false
+        }
+        return _selectedProvider.value
+    }
+
+    private fun clearExtensionContent() {
+        _scrapers.value = emptyList()
+        _selectedScraper.value = null
+        _categories.value = emptyList()
+        _selectedCategory.value = null
+        _movies.value = emptyList()
+        _hasMore.value = false
+    }
+
+    private fun launchScrapersLoad(
+        installed: Set<String>,
+        initialCategoryTitle: String? = null
+    ) {
+        scrapersLoadJob?.cancel()
+        catalogLoadJob?.cancel()
+        scrapersLoadJob = viewModelScope.launch {
+            loadScrapers(installed = installed, initialCategoryTitle = initialCategoryTitle)
+        }
+    }
+
     private suspend fun loadScrapers(
         installed: Set<String>,
         initialCategoryTitle: String? = null
     ) {
-        val provider = _selectedProvider.value
-            ?: vegaProvidersList.firstOrNull()?.also { _selectedProvider.value = it }
-            ?: return
+        val activeProviders = vegaProvidersList
+        if (activeProviders.isEmpty() || installed.isEmpty()) {
+            clearExtensionContent()
+            return
+        }
+        val orderedProviders = HomeViewModel.orderProvidersByPreference(activeProviders, _selectedProvider.value?.url)
         if (_scrapers.value.isEmpty()) {
             _isScrapersLoading.value = true
         }
         try {
-            val manifest = runner.fetchManifest(provider.url)
-            val filteredScrapers = manifest.filter { it.value in installed }
-            _scrapers.value = filteredScrapers
-            if (filteredScrapers.isNotEmpty()) {
-                cacheStore.putScrapers(provider.url, manifest)
-            }
-            Log.d("MoviesViewModel", "Scrapers loaded: ${filteredScrapers.size}")
+            var resolvedProvider: Provider? = null
+            var filteredScrapers: List<VegaProvider> = emptyList()
+            var lastError: Exception? = null
 
-            // No installed scrapers → clear all data so UI shows empty state
-            if (filteredScrapers.isEmpty()) {
-                _selectedScraper.value = null
-                _movies.value = emptyList()
-                _categories.value = emptyList()
-                _selectedCategory.value = null
-                _hasMore.value = false
+            for (candidateProvider in orderedProviders) {
+                try {
+                    val manifest = runner.fetchManifest(candidateProvider.url)
+                    val matched = HomeViewModel.filterAndSortInstalledScrapers(manifest, installed)
+                    if (matched.isNotEmpty()) {
+                        resolvedProvider = candidateProvider
+                        filteredScrapers = matched
+                        cacheStore.putScrapers(candidateProvider.url, manifest)
+                        break
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("MoviesViewModel", "Error fetching manifest from ${candidateProvider.url}: ${e.message}")
+                    lastError = e
+                }
+            }
+
+            if (resolvedProvider == null || filteredScrapers.isEmpty()) {
+                clearExtensionContent()
+                if (lastError != null) {
+                    _error.value = lastError.message ?: "Failed to load extensions"
+                    lastInstalledExtensions = null
+                    dataLoaded = false
+                }
                 return
             }
 
+            if (_selectedProvider.value?.url != resolvedProvider.url) {
+                _selectedProvider.value = resolvedProvider
+                repository.setSelectedVegaProviderUrl(resolvedProvider.url)
+            }
+            _scrapers.value = filteredScrapers
+            Log.d("MoviesViewModel", "Scrapers loaded: ${filteredScrapers.size}")
+
             val current = _selectedScraper.value
-            if (current == null || !filteredScrapers.any { it.value == current.value }) {
-                _selectedScraper.value = filteredScrapers.firstOrNull()
+            val currentMatched = current?.let { cur -> filteredScrapers.firstOrNull { it.value == cur.value } }
+            if (currentMatched == null) {
+                _selectedScraper.value = filteredScrapers.first()
                 _categories.value = emptyList()
                 _selectedCategory.value = null
                 _movies.value = emptyList()
-                loadCatalogAndMovies(initialCategoryTitle)
-            } else if (_movies.value.isEmpty() && !_isLoading.value) {
-                loadCatalogAndMovies(initialCategoryTitle)
+                loadCatalogAndMovies(initialCategoryTitle, allowScraperFallback = true)
+            } else if (_movies.value.isEmpty() || _categories.value.isEmpty()) {
+                if (!_isLoading.value) {
+                    loadCatalogAndMovies(initialCategoryTitle, allowScraperFallback = true)
+                }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("MoviesViewModel", "Error loading scrapers", e)
             _error.value = e.message ?: "Failed to load extensions"
+            lastInstalledExtensions = null
+            dataLoaded = false
             if (_scrapers.value.isEmpty()) {
-                _scrapers.value = emptyList()
-                _selectedScraper.value = null
+                clearExtensionContent()
             }
         } finally {
             _isScrapersLoading.value = false
         }
     }
 
-    private fun loadCatalogAndMovies(initialCategoryTitle: String? = null) {
+    private fun loadCatalogAndMovies(
+        initialCategoryTitle: String? = null,
+        allowScraperFallback: Boolean = false
+    ) {
         val provider = _selectedProvider.value ?: return
-        val scraper = _selectedScraper.value ?: return
+        val primaryScraper = _selectedScraper.value ?: return
 
         catalogLoadJob?.cancel()
         catalogLoadJob = viewModelScope.launch {
@@ -387,43 +457,71 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
             }
             _page.value = 1
             _hasMore.value = true
+
+            val candidates = if (allowScraperFallback) {
+                listOf(primaryScraper) + _scrapers.value.filter { it.value != primaryScraper.value }
+            } else {
+                listOf(primaryScraper)
+            }
+
+            var loadedAny = false
+            var lastError: Exception? = null
             try {
-                val (catList, _) = runner.getCatalog(provider.url, scraper.value)
-                if (catList.isNotEmpty()) {
-                    _categories.value = catList
-                    cacheStore.putCategories(provider.url, scraper.value, catList)
-                }
-                Log.d("MoviesViewModel", "Categories loaded: ${catList.size} for ${scraper.display_name}")
+                for (scraper in candidates) {
+                    try {
+                        val (catList, _) = runner.getCatalog(provider.url, scraper.value)
+                        val targetCat = if (initialCategoryTitle != null) {
+                            catList.find { it.title == initialCategoryTitle } ?: catList.firstOrNull()
+                        } else if (scraper.value == _selectedScraper.value?.value) {
+                            _selectedCategory.value?.let { cur ->
+                                catList.find { it.filter == cur.filter }
+                            } ?: catList.firstOrNull()
+                        } else {
+                            catList.firstOrNull()
+                        }
 
-                val targetCat = if (initialCategoryTitle != null) {
-                    catList.find { it.title == initialCategoryTitle } ?: catList.firstOrNull()
-                } else {
-                    _selectedCategory.value?.let { cur ->
-                        catList.find { it.filter == cur.filter }
-                    } ?: catList.firstOrNull()
-                }
-                _selectedCategory.value = targetCat
+                        val filter = targetCat?.filter ?: ""
+                        val newMovies = runner.getPosts(provider.url, scraper.value, filter, 1)
+                        Log.d("MoviesViewModel", "Loaded ${catList.size} categories, ${newMovies.size} movies for ${scraper.display_name}")
 
-                val filter = targetCat?.filter ?: ""
-                val newMovies = runner.getPosts(provider.url, scraper.value, filter, 1)
-                Log.d("MoviesViewModel", "Movies loaded: ${newMovies.size}")
-                if (newMovies.isEmpty()) {
-                    if (_movies.value.isEmpty()) {
-                        _hasMore.value = false
+                        if (newMovies.isNotEmpty() || !allowScraperFallback || scraper == candidates.last()) {
+                            _selectedScraper.value = scraper
+                            if (catList.isNotEmpty()) {
+                                _categories.value = catList
+                                cacheStore.putCategories(provider.url, scraper.value, catList)
+                            } else {
+                                _categories.value = emptyList()
+                            }
+                            _selectedCategory.value = targetCat
+
+                            if (newMovies.isEmpty()) {
+                                if (_movies.value.isEmpty()) {
+                                    _hasMore.value = false
+                                }
+                            } else {
+                                _movies.value = newMovies
+                                _page.value = 2
+                                cacheStore.putMovies(provider.url, scraper.value, filter, newMovies)
+                                loadedAny = true
+                            }
+                            break
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("MoviesViewModel", "Error loading catalog/movies for ${scraper.value}: ${e.message}")
+                        lastError = e
                     }
-                } else {
-                    _movies.value = newMovies
-                    _page.value = 2
-                    cacheStore.putMovies(provider.url, scraper.value, filter, newMovies)
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("MoviesViewModel", "Error loading catalog/movies: ${e.message}", e)
-                _error.value = e.message ?: "Failed to load ${scraper.display_name}"
-                if (_categories.value.isEmpty()) {
-                    _categories.value = emptyList()
-                    _selectedCategory.value = null
+
+                if (!loadedAny && _movies.value.isEmpty()) {
+                    if (lastError != null) {
+                        _error.value = lastError.message ?: "Failed to load ${primaryScraper.display_name}"
+                    }
+                    if (_categories.value.isEmpty()) {
+                        _selectedCategory.value = null
+                    }
+                    dataLoaded = false
                 }
             } finally {
                 _isLoading.value = false

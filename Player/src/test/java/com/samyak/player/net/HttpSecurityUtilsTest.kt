@@ -62,4 +62,15 @@ class HttpSecurityUtilsTest {
         assertFalse(HttpSecurityUtils.isAllowedHttpUrl("https://example.com/a\r\nb"))
         assertFalse(HttpSecurityUtils.isAllowedHttpUrl(""))
     }
+
+    @Test
+    fun `normalizeHttpUrl encodes literal spaces in search queries while rejecting control chars`() {
+        assertEquals(
+            "https://vegamoviez.cv/search.php?q=Kings%20of%20Jo'burg&page=1",
+            HttpSecurityUtils.normalizeHttpUrl("https://vegamoviez.cv/search.php?q=Kings of Jo'burg&page=1")
+        )
+        assertNull(HttpSecurityUtils.normalizeHttpUrl("https://example.com/a\nb"))
+        assertNull(HttpSecurityUtils.normalizeHttpUrl("https://example.com/a\tb"))
+        assertNull(HttpSecurityUtils.normalizeHttpUrl("file:///etc/passwd"))
+    }
 }

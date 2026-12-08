@@ -45,6 +45,8 @@ class TitleUtilsAndStreamTest {
         
         assertFalse(isPlayableMediaUrl("https://officialmoviebox.com/movies/pathaan-detail-r0p639744"))
         assertFalse(isPlayableMediaUrl("https://vegamovies.lease/download/index.html"))
+        assertFalse(isPlayableMediaUrl("https://fastdl.beer/embed?download=fd2U60Db2FW879C5rXfjCsl2q"))
+        assertFalse(isPlayableMediaUrl("https://hubcdn.club/file/3idccgkMCXyCAKwdRlS7OrKp6"))
         assertFalse(isPlayableMediaUrl(""))
         assertFalse(isPlayableMediaUrl(null))
     }

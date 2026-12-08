@@ -156,11 +156,16 @@ object FastStreamSelector {
         parsed.headers.forEach { (k, v) -> merged[k] = v }
         val (canonicalHeaders, userAgent) = Http403RetryPlanner.canonicalize(merged, null)
 
+        val pathLower = cleanUrl.substringBefore('?').substringBefore('#').lowercase()
+        val isPlaylistUrl = pathLower.endsWith(".m3u8") || pathLower.endsWith(".m3u")
+
         val reqBuilder = Request.Builder()
             .url(cleanUrl)
             .header("Accept", "*/*")
-            .header("Range", "bytes=0-511")
             .header("User-Agent", userAgent)
+        if (!isPlaylistUrl) {
+            reqBuilder.header("Range", "bytes=0-511")
+        }
         for ((k, v) in canonicalHeaders) {
             runCatching { reqBuilder.header(k, v) }
         }
@@ -174,7 +179,7 @@ object FastStreamSelector {
                 val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(1L)
                 val code = response.code
                 val contentType = (response.header("Content-Type") ?: "").lowercase()
-                val buf = ByteArray(512)
+                val buf = ByteArray(if (isPlaylistUrl) 8192 else 512)
                 var read = 0
                 val body = response.body
                 if (body != null && code in 200..299) {
@@ -184,7 +189,7 @@ object FastStreamSelector {
                         if (n <= 0) break
                         read += n
                     }
-                    // Drain any tiny remaining bytes (<= 1KB) so HTTP/1.1 connection stays pooled cleanly.
+                    // Drain any tiny remaining bytes (<= 2KB) so HTTP/1.1 connection stays pooled cleanly.
                     val drain = ByteArray(512)
                     var drained = 0
                     while (drained < 2048) {
@@ -194,7 +199,7 @@ object FastStreamSelector {
                     }
                 }
                 val headLower = if (read > 0) String(buf, 0, read, Charsets.ISO_8859_1).trimStart().lowercase() else ""
-                val tier = classifyProbeResponse(code, contentType, headLower)
+                val tier = classifyProbeResponse(code, contentType, headLower, isPlaylist = isPlaylistUrl)
                 ProbeOutcome(candidate, tier, elapsedMs)
             }
         } catch (e: UnknownHostException) {
@@ -208,17 +213,33 @@ object FastStreamSelector {
         }
     }
 
-    internal fun classifyProbeResponse(statusCode: Int, contentTypeLower: String, headLower: String): ProbeTier {
+    internal fun classifyProbeResponse(
+        statusCode: Int,
+        contentTypeLower: String,
+        headLower: String,
+        isPlaylist: Boolean = false
+    ): ProbeTier {
         if (statusCode in 200..299) {
             val isHtml = (contentTypeLower.startsWith("text/html") || contentTypeLower.contains("xhtml")) &&
                 (headLower.startsWith("<!doctype html") || headLower.startsWith("<html") || headLower.contains("<head"))
             val isErrorJson = contentTypeLower.contains("json") &&
                 (headLower.contains("limit") || headLower.contains("expired") || headLower.contains("error"))
-            return if (isHtml || isErrorJson || headLower.startsWith("<!doctype html") || headLower.startsWith("<html")) {
-                ProbeTier.DEAD
-            } else {
-                ProbeTier.FAST_LIVE
+            if (isHtml || isErrorJson || headLower.startsWith("<!doctype html") || headLower.startsWith("<html")) {
+                return ProbeTier.DEAD
             }
+            val playlistResponse = isPlaylist ||
+                contentTypeLower.contains("mpegurl") ||
+                headLower.startsWith("#extm3u")
+            if (playlistResponse) {
+                val isEmpty = headLower.isBlank()
+                val missingManifestHeader = !headLower.contains("#extm3u")
+                val isPlaceholderStream = headLower.contains("220884") ||
+                    headLower.contains("only valid users allowed")
+                if (isEmpty || missingManifestHeader || isPlaceholderStream) {
+                    return ProbeTier.DEAD
+                }
+            }
+            return ProbeTier.FAST_LIVE
         }
         if (statusCode == 401 || statusCode == 403) {
             return ProbeTier.RECOVERABLE

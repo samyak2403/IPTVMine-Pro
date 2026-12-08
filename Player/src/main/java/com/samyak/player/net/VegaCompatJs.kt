@@ -233,6 +233,138 @@ object VegaCompatJs {
                 return window.AndroidBridge.btoa(str);
             };
 
+            window.__vegaBase64ToArrayBuffer = function(b64) {
+                const rawBin = atob(String(b64 || ''));
+                const bytes = new Uint8Array(rawBin.length);
+                for (let i = 0; i < rawBin.length; i++) {
+                    bytes[i] = rawBin.charCodeAt(i);
+                }
+                return bytes.buffer;
+            };
+
+            if (typeof window.Buffer === 'undefined') {
+                const __vegaFromBytes = function(bytes) {
+                    const arr = new Uint8Array(bytes || 0);
+                    arr.__isVegaBuffer = true;
+                    return arr;
+                };
+                const __vegaBuffer = function(arg, encodingOrOffset, length) {
+                    if (typeof arg === 'number') {
+                        return __vegaFromBytes(arg);
+                    }
+                    return __vegaBuffer.from(arg, encodingOrOffset, length);
+                };
+                __vegaBuffer.isBuffer = function(obj) {
+                    return !!(obj && (obj.__isVegaBuffer || obj instanceof Uint8Array));
+                };
+                __vegaBuffer.alloc = function(size, fill) {
+                    const b = __vegaFromBytes(Math.max(0, size | 0));
+                    if (fill !== undefined) {
+                        const byteVal = typeof fill === 'number' ? (fill & 0xff) : (String(fill).charCodeAt(0) & 0xff);
+                        b.fill(byteVal);
+                    }
+                    return b;
+                };
+                __vegaBuffer.allocUnsafe = function(size) {
+                    return __vegaFromBytes(Math.max(0, size | 0));
+                };
+                __vegaBuffer.from = function(input, encodingOrOffset, length) {
+                    if (typeof input === 'string') {
+                        const enc = String(encodingOrOffset || 'utf8').toLowerCase();
+                        if (enc === 'base64' || enc === 'base64url') {
+                            const norm = input.replace(/-/g, '+').replace(/_/g, '/');
+                            const rawBin = atob(norm);
+                            const out = __vegaFromBytes(rawBin.length);
+                            for (let i = 0; i < rawBin.length; i++) out[i] = rawBin.charCodeAt(i);
+                            return out;
+                        }
+                        if (enc === 'hex') {
+                            const clean = input.replace(/[^0-9a-fA-F]/g, '');
+                            const out = __vegaFromBytes(Math.floor(clean.length / 2));
+                            for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16);
+                            return out;
+                        }
+                        if (enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
+                            const out = __vegaFromBytes(input.length);
+                            for (let i = 0; i < input.length; i++) out[i] = input.charCodeAt(i) & 0xff;
+                            return out;
+                        }
+                        const encoded = new TextEncoder().encode(input);
+                        const out = __vegaFromBytes(encoded.length);
+                        out.set(encoded);
+                        return out;
+                    }
+                    if (input instanceof ArrayBuffer) {
+                        const offset = encodingOrOffset || 0;
+                        const view = length !== undefined ? new Uint8Array(input, offset, length) : new Uint8Array(input, offset);
+                        const out = __vegaFromBytes(view.length);
+                        out.set(view);
+                        return out;
+                    }
+                    if (ArrayBuffer.isView(input)) {
+                        const view = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+                        const out = __vegaFromBytes(view.length);
+                        out.set(view);
+                        return out;
+                    }
+                    if (Array.isArray(input)) {
+                        const out = __vegaFromBytes(input.length);
+                        for (let i = 0; i < input.length; i++) out[i] = input[i] & 0xff;
+                        return out;
+                    }
+                    return __vegaFromBytes(0);
+                };
+                __vegaBuffer.concat = function(list, totalLength) {
+                    const bufs = (list || []).map(item => __vegaBuffer.isBuffer(item) ? item : __vegaBuffer.from(item));
+                    let len = 0;
+                    if (typeof totalLength === 'number') {
+                        len = totalLength;
+                    } else {
+                        for (let i = 0; i < bufs.length; i++) len += bufs[i].length;
+                    }
+                    const out = __vegaFromBytes(len);
+                    let pos = 0;
+                    for (let i = 0; i < bufs.length; i++) {
+                        if (pos >= len) break;
+                        const chunk = bufs[i];
+                        const sliceLen = Math.min(chunk.length, len - pos);
+                        out.set(sliceLen < chunk.length ? chunk.subarray(0, sliceLen) : chunk, pos);
+                        pos += sliceLen;
+                    }
+                    return out;
+                };
+                __vegaBuffer.byteLength = function(input, encoding) {
+                    return __vegaBuffer.from(input, encoding).length;
+                };
+                const __origU8ToString = Uint8Array.prototype.toString;
+                Uint8Array.prototype.toString = function(encoding, start, end) {
+                    if (typeof encoding === 'string') {
+                        const enc = encoding.toLowerCase();
+                        const view = (start !== undefined || end !== undefined) ? this.subarray(start || 0, end) : this;
+                        if (enc === 'base64' || enc === 'base64url') {
+                            let bin = '';
+                            for (let i = 0; i < view.length; i++) bin += String.fromCharCode(view[i]);
+                            let b64 = btoa(bin);
+                            if (enc === 'base64url') b64 = b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+${'$'}/, '');
+                            return b64;
+                        }
+                        if (enc === 'hex') {
+                            let hex = '';
+                            for (let i = 0; i < view.length; i++) hex += (view[i] < 16 ? '0' : '') + view[i].toString(16);
+                            return hex;
+                        }
+                        if (enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
+                            let bin = '';
+                            for (let i = 0; i < view.length; i++) bin += String.fromCharCode(view[i]);
+                            return bin;
+                        }
+                        return new TextDecoder('utf-8').decode(view);
+                    }
+                    return __origU8ToString.call(this);
+                };
+                window.Buffer = __vegaBuffer;
+            }
+
             window.vegaModules = window.vegaModules || {};
             window.__vegaProviderGlobals = window.__vegaProviderGlobals || {};
 
@@ -260,6 +392,8 @@ object VegaCompatJs {
                 if (mod === 'axios') return window.providerContext.axios;
                 if (mod === 'cheerio') return window.providerContext.cheerio;
                 if (mod === 'expo-crypto' || mod === 'crypto' || mod === 'node:crypto') return window.Crypto;
+                if (mod === 'buffer' || mod === 'node:buffer') return { Buffer: window.Buffer };
+                if (mod === 'url' || mod === 'node:url') return { URL: window.URL, URLSearchParams: window.URLSearchParams };
                 return {};
             };
 
@@ -347,9 +481,30 @@ object VegaCompatJs {
                 return localCtx;
             };
 
-            window.Crypto = window.Crypto || {
+            const __vegaCrypto = {
                 digestStringAsync: async function(algorithm, data) {
-                    return window.AndroidBridge.digestString(algorithm, data);
+                    return window.AndroidBridge.digestString(algorithm, String(data || ''));
+                },
+                digest: async function(algorithm, data) {
+                    const bytes = (data instanceof ArrayBuffer)
+                        ? new Uint8Array(data)
+                        : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new TextEncoder().encode(String(data || '')));
+                    if (window.crypto && window.crypto.subtle && typeof window.crypto.subtle.digest === 'function') {
+                        return await window.crypto.subtle.digest(algorithm, bytes);
+                    }
+                    let bin = '';
+                    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                    const hex = await __vegaCrypto.digestStringAsync(algorithm, bin);
+                    const out = new Uint8Array(Math.floor(hex.length / 2));
+                    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+                    return out.buffer;
+                },
+                getRandomValues: function(typedArray) {
+                    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+                        return window.crypto.getRandomValues(typedArray);
+                    }
+                    for (let i = 0; i < typedArray.length; i++) typedArray[i] = Math.floor(Math.random() * 256);
+                    return typedArray;
                 },
                 randomUUID: function() {
                     const hex = '0123456789abcdef';
@@ -369,6 +524,39 @@ object VegaCompatJs {
                     MD5: 'MD5'
                 },
                 CryptoEncoding: { HEX: 'hex', BASE64: 'base64' }
+            };
+            if (typeof window.Crypto === 'undefined') {
+                window.Crypto = __vegaCrypto;
+            } else {
+                Object.keys(__vegaCrypto).forEach(function(k) {
+                    if (window.Crypto[k] === undefined) {
+                        window.Crypto[k] = __vegaCrypto[k];
+                    }
+                });
+            }
+
+            window.__vegaPrepareBodyAndHeaders = function(rawData, headersObj) {
+                const hdrs = Object.assign({}, headersObj || {});
+                let bodyStr = null;
+                if (rawData !== null && rawData !== undefined) {
+                    if (typeof URLSearchParams !== 'undefined' && rawData instanceof URLSearchParams) {
+                        bodyStr = rawData.toString();
+                        const hasCt = Object.keys(hdrs).some(k => k.toLowerCase() === 'content-type');
+                        if (!hasCt) {
+                            hdrs['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+                        }
+                    } else if (typeof rawData === 'string') {
+                        bodyStr = rawData;
+                    } else if (rawData instanceof ArrayBuffer || ArrayBuffer.isView(rawData)) {
+                        const view = rawData instanceof ArrayBuffer
+                            ? new Uint8Array(rawData)
+                            : new Uint8Array(rawData.buffer, rawData.byteOffset, rawData.byteLength);
+                        bodyStr = new TextDecoder('utf-8').decode(view);
+                    } else {
+                        bodyStr = JSON.stringify(rawData);
+                    }
+                }
+                return { body: bodyStr, headers: hdrs };
             };
 
             window.__vegaHttpReqCounter = window.__vegaHttpReqCounter || 0;
@@ -406,6 +594,40 @@ object VegaCompatJs {
                 return Promise.resolve(window.AndroidBridge.httpFetch(url, method, headersJson, bodyData));
             };
 
+            window.__vegaOpenWebViewPending = window.__vegaOpenWebViewPending || {};
+            window.__vegaOnOpenWebView = function(reqId, b64Json) {
+                const entry = window.__vegaOpenWebViewPending[reqId];
+                if (!entry) return;
+                delete window.__vegaOpenWebViewPending[reqId];
+                try {
+                    const rawBin = atob(b64Json);
+                    let text = rawBin;
+                    try {
+                        const bytes = new Uint8Array(rawBin.length);
+                        for (let i = 0; i < rawBin.length; i++) bytes[i] = rawBin.charCodeAt(i);
+                        text = new TextDecoder('utf-8').decode(bytes);
+                    } catch (_) {}
+                    entry.resolve(text);
+                } catch (err) {
+                    entry.reject(err);
+                }
+            };
+            window.__vegaOpenWebView = function(url, optionsJson) {
+                if (window.AndroidBridge && typeof window.AndroidBridge.openWebViewAsync === 'function') {
+                    return new Promise(function(resolve, reject) {
+                        const reqId = 'wv_' + (++window.__vegaHttpReqCounter);
+                        window.__vegaOpenWebViewPending[reqId] = { resolve: resolve, reject: reject };
+                        try {
+                            window.AndroidBridge.openWebViewAsync(reqId, url, optionsJson);
+                        } catch (err) {
+                            delete window.__vegaOpenWebViewPending[reqId];
+                            reject(err);
+                        }
+                    });
+                }
+                return Promise.resolve(window.AndroidBridge.openWebView(url, optionsJson));
+            };
+
             window.fetch = async function(url, options) {
                 try {
                     if (typeof url === 'string' && !url.startsWith('http')) {
@@ -432,13 +654,17 @@ object VegaCompatJs {
                             }
                         }
                         data = options.body;
+                        if (options.redirect === 'manual') {
+                            headers['x-max-redirects'] = '0';
+                        }
                     }
 
+                    const prepared = window.__vegaPrepareBodyAndHeaders(data, headers);
                     const responseStr = await window.__vegaHttpFetch(
                         url,
                         method,
-                        JSON.stringify(headers),
-                        data ? (typeof data === 'string' ? data : JSON.stringify(data)) : null
+                        JSON.stringify(prepared.headers),
+                        prepared.body
                     );
 
                     const responseObj = JSON.parse(responseStr);
@@ -537,18 +763,24 @@ object VegaCompatJs {
                     }
 
                     try {
+                        const prepared = window.__vegaPrepareBodyAndHeaders(data, headers);
+                        if (cfg.responseType === 'arraybuffer') {
+                            prepared.headers['x-response-type'] = 'arraybuffer';
+                        }
                         const responseStr = await window.__vegaHttpFetch(
                             url,
                             method,
-                            JSON.stringify(headers),
-                            data !== null ? (typeof data === 'string' ? data : JSON.stringify(data)) : null
+                            JSON.stringify(prepared.headers),
+                            prepared.body
                         );
                         const parsedRes = JSON.parse(responseStr);
                         const rawBody = parsedRes.body || '';
 
                         let responseData = rawBody;
                         if (cfg.responseType === 'arraybuffer') {
-                            responseData = new TextEncoder().encode(rawBody).buffer;
+                            responseData = parsedRes.bodyBase64
+                                ? window.__vegaBase64ToArrayBuffer(parsedRes.bodyBase64)
+                                : new TextEncoder().encode(rawBody).buffer;
                         } else if (cfg.responseType !== 'text') {
                             try {
                                 responseData = rawBody ? JSON.parse(rawBody) : '';
@@ -559,6 +791,7 @@ object VegaCompatJs {
 
                         const resolvedUrl = parsedRes.url || url;
                         const respHeaders = parsedRes.headers || {};
+                        const reqCfg = Object.assign({}, cfg, { url: resolvedUrl });
 
                         if (parsedRes.status === 403 || parsedRes.status === 503 ||
                             String(respHeaders['cf-mitigated'] || '').toLowerCase() === 'challenge' ||
@@ -576,10 +809,15 @@ object VegaCompatJs {
                                 'Request failed with status code ' + parsedRes.status + ': ' +
                                 (typeof responseData === 'string' ? responseData.substring(0, 100) : '')
                             );
+                            err.status = parsedRes.status;
+                            err.isAxiosError = true;
+                            err.config = reqCfg;
                             err.response = {
                                 data: responseData,
                                 status: parsedRes.status,
-                                headers: respHeaders
+                                statusText: parsedRes.statusText || '',
+                                headers: respHeaders,
+                                config: reqCfg
                             };
                             throw err;
                         }
@@ -587,10 +825,15 @@ object VegaCompatJs {
                         let respObj = {
                             data: responseData,
                             status: parsedRes.status,
+                            statusText: parsedRes.statusText || '',
                             headers: respHeaders,
-                            config: cfg,
+                            config: reqCfg,
                             url: resolvedUrl,
-                            request: { responseURL: resolvedUrl }
+                            request: {
+                                url: url,
+                                responseURL: resolvedUrl,
+                                res: { responseUrl: resolvedUrl }
+                            }
                         };
 
                         for (let i = 0; i < resInterceptors.length; i++) {
@@ -665,7 +908,7 @@ object VegaCompatJs {
                 openWebView: async function(url, options) {
                     try {
                         const optStr = options ? JSON.stringify(options) : "{}";
-                        const res = await window.AndroidBridge.openWebView(String(url || ''), optStr);
+                        const res = await window.__vegaOpenWebView(String(url || ''), optStr);
                         return JSON.parse(res);
                     } catch (e) {
                         console.warn("openWebView error:", e);
@@ -708,6 +951,7 @@ object VegaCompatJs {
                 axios: buildAxiosInstance({}),
                 fetch: window.fetch,
                 Crypto: window.Crypto,
+                Buffer: window.Buffer,
                 cheerio: {
                     load: function(html) {
                         const safeHtml = html || '';
@@ -1146,6 +1390,34 @@ object VegaCompatJs {
                             return wrapElements(elements.filter(el => !safeMatches(el, selector, doc)), doc, this);
                         }
                         return this;
+                    },
+                    add: function(selector, context) {
+                        const combined = elements.slice();
+                        const seen = new Set(combined);
+                        const pushEl = function(node) {
+                            const raw = node && node._el ? node._el : node;
+                            if (raw && !seen.has(raw)) {
+                                seen.add(raw);
+                                combined.push(raw);
+                            }
+                        };
+                        if (typeof selector === 'string') {
+                            if (selector.trim().startsWith('<')) {
+                                const tempDiv = doc.createElement('div');
+                                tempDiv.innerHTML = selector;
+                                Array.from(tempDiv.childNodes).forEach(pushEl);
+                            } else {
+                                const root = context ? (context._el || (context[0] && (context[0]._el || context[0])) || doc) : doc;
+                                safeQuery(root, selector).forEach(pushEl);
+                            }
+                        } else if (Array.isArray(selector)) {
+                            selector.forEach(pushEl);
+                        } else if (selector && typeof selector.length === 'number') {
+                            for (let i = 0; i < selector.length; i++) pushEl(selector[i]);
+                        } else if (selector) {
+                            pushEl(selector);
+                        }
+                        return wrapElements(combined, doc, this);
                     },
                     index: function() {
                         if (elements.length === 0) return -1;

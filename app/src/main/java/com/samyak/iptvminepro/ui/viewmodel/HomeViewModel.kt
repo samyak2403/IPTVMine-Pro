@@ -12,6 +12,8 @@ import com.samyak.iptvminepro.model.VegaProvider
 import com.samyak.iptvminepro.provider.ExtensionRepository
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.provider.VegaProviderRunner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,45 +52,99 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── Load guard ──────────────────────────────────────────────────────────────
 
-    /** The extension set that was used for the last successful load. */
+    /** The extension set and active provider signature used for the last successful load. */
     private var lastLoadedExtensions: Set<String>? = null
+    private var lastLoadedProviderSignature: Pair<List<String>, String?>? = null
+    private var inFlightExtensions: Set<String>? = null
+    private var inFlightProviderSignature: Pair<List<String>, String?>? = null
+    private var loadJob: Job? = null
+
+    companion object {
+        internal fun orderProvidersByPreference(
+            activeProviders: List<Provider>,
+            preferredUrl: String?
+        ): List<Provider> {
+            if (activeProviders.isEmpty() || preferredUrl.isNullOrBlank()) return activeProviders
+            val preferred = activeProviders.firstOrNull { it.url == preferredUrl } ?: return activeProviders
+            return listOf(preferred) + activeProviders.filter { it.url != preferredUrl }
+        }
+
+        internal fun filterAndSortInstalledScrapers(
+            manifest: List<VegaProvider>,
+            installedExtensions: Set<String>
+        ): List<VegaProvider> {
+            if (manifest.isEmpty() || installedExtensions.isEmpty()) return emptyList()
+            val normalizedInstalled = installedExtensions.map { it.trim().lowercase() }.toSet()
+            return manifest
+                .filter { it.value in installedExtensions || it.value.trim().lowercase() in normalizedInstalled }
+                .sortedBy { it.disabled }
+        }
+    }
 
     /**
      * Loads VOD movies for the Home screen, but ONLY when necessary:
      *
-     *  1. [installedExtensions] unchanged AND data already present  →  instant return
-     *     (back-navigation from MovieDetailScreen hits this path)
-     *  2. Already loading  →  skip to avoid duplicate in-flight requests
-     *  3. Otherwise  →  fetch manifest, catalog, and posts; update incrementally
+     *  1. [installedExtensions] and active providers unchanged AND data already present  →  instant return
+     *  2. Matching request already in-flight  →  skip duplicate work
+     *  3. Otherwise  →  try active VEGA providers (preferred first), then installed scrapers
      */
     fun loadMoviesIfNeeded(installedExtensions: Set<String>) {
-        // Guard 1: same extensions + data already cached → return instantly
-        if (installedExtensions == lastLoadedExtensions && _moviesByCategory.value.isNotEmpty()) return
-        // Guard 2: already loading
-        if (_isMoviesLoading.value) return
-
         val activeVegaProviders = providerRepo.getProviders()
             .filter { it.isActive && it.safeType == ProviderType.VEGA }
+        val preferred = providerRepo.getPreferredActiveVegaProvider(activeVegaProviders)
+        val providerSignature = activeVegaProviders.map { it.url } to preferred?.url
 
-        if (activeVegaProviders.isEmpty()) {
+        if (activeVegaProviders.isEmpty() || installedExtensions.isEmpty()) {
+            loadJob?.cancel()
+            _isMoviesLoading.value = false
             _moviesByCategory.value = emptyMap()
+            _selectedProvider.value = preferred
+            _selectedScraper.value = null
+            lastLoadedExtensions = installedExtensions
+            lastLoadedProviderSignature = providerSignature
             return
         }
 
-        lastLoadedExtensions = installedExtensions
+        // Guard 1: same extensions + same providers + data already cached → return instantly
+        if (installedExtensions == lastLoadedExtensions &&
+            providerSignature == lastLoadedProviderSignature &&
+            _moviesByCategory.value.isNotEmpty()
+        ) {
+            return
+        }
+        // Guard 2: identical request already in-flight
+        if (loadJob?.isActive == true &&
+            installedExtensions == inFlightExtensions &&
+            providerSignature == inFlightProviderSignature
+        ) {
+            return
+        }
 
-        viewModelScope.launch {
+        loadJob?.cancel()
+        inFlightExtensions = installedExtensions
+        inFlightProviderSignature = providerSignature
+        val orderedProviders = orderProvidersByPreference(activeVegaProviders, preferred?.url)
+
+        loadJob = viewModelScope.launch {
             _isMoviesLoading.value = true
             try {
-                val provider = providerRepo.getPreferredActiveVegaProvider(activeVegaProviders)
-                    ?: activeVegaProviders.first()
-                _selectedProvider.value = provider
+                val postsMap = linkedMapOf<VegaCatalog, List<VegaPost>>()
+                var matchedAnyInstalled = false
 
-                val manifest = runner.fetchManifest(provider.url)
-                val installed = manifest.filter { it.value in installedExtensions }
+                for (provider in orderedProviders) {
+                    val manifest = try {
+                        runner.fetchManifest(provider.url)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("HomeViewModel", "Failed fetching manifest from ${provider.url}: ${e.message}")
+                        continue
+                    }
 
-                if (installed.isNotEmpty()) {
-                    val postsMap = linkedMapOf<VegaCatalog, List<VegaPost>>()
+                    val installed = filterAndSortInstalledScrapers(manifest, installedExtensions)
+                    if (installed.isEmpty()) continue
+                    matchedAnyInstalled = true
+
                     for (scraper in installed) {
                         try {
                             val (catalogs, _) = runner.getCatalog(provider.url, scraper.value)
@@ -96,12 +152,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                             if (catalogsToFetch.isEmpty()) {
                                 val posts = runner.getPosts(provider.url, scraper.value, filter = "", page = 1)
                                 if (posts.isNotEmpty()) {
+                                    _selectedProvider.value = provider
                                     _selectedScraper.value = scraper
                                     postsMap[VegaCatalog("Featured", "")] = posts.take(15)
                                     _moviesByCategory.value = postsMap.toMap()
                                     break
                                 }
                             } else {
+                                _selectedProvider.value = provider
                                 _selectedScraper.value = scraper
                                 for (cat in catalogsToFetch) {
                                     try {
@@ -109,35 +167,47 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                         if (posts.isNotEmpty()) {
                                             postsMap[cat] = posts.take(15)
                                             Log.d("HomeViewModel", "Loaded category: ${cat.title} (${posts.size} items)")
-                                            // Update incrementally so rows appear as they load
                                             _moviesByCategory.value = postsMap.toMap()
                                         }
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                    } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
                                         Log.w("HomeViewModel", "Skipping failed category ${cat.title} (${scraper.value}): ${e.message}")
+                                        if (postsMap.isEmpty() && e.message?.contains("timed out", ignoreCase = true) == true) {
+                                            break
+                                        }
                                     }
                                 }
                                 if (postsMap.isNotEmpty()) break
                             }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
+                        } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             Log.w("HomeViewModel", "Failed loading home VOD from ${scraper.value}: ${e.message}")
                         }
                     }
-                    if (postsMap.isEmpty()) {
-                        _moviesByCategory.value = emptyMap()
-                    }
-                } else {
-                    Log.w("HomeViewModel", "No installed scraper found in manifest")
-                    _moviesByCategory.value = emptyMap()
+
+                    if (postsMap.isNotEmpty()) break
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+
+                if (postsMap.isEmpty()) {
+                    if (!matchedAnyInstalled) {
+                        Log.w("HomeViewModel", "No installed scraper found in active provider manifests")
+                    }
+                    _moviesByCategory.value = emptyMap()
+                    lastLoadedExtensions = null
+                    lastLoadedProviderSignature = null
+                } else {
+                    lastLoadedExtensions = installedExtensions
+                    lastLoadedProviderSignature = providerSignature
+                }
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("HomeViewModel", "Error loading home VOD movies: ${e.message}", e)
                 _moviesByCategory.value = emptyMap()
+                lastLoadedExtensions = null
+                lastLoadedProviderSignature = null
             } finally {
                 _isMoviesLoading.value = false
             }

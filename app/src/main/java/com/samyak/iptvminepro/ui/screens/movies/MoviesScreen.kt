@@ -41,9 +41,9 @@ fun MoviesScreen(
 ) {
     val context = LocalContext.current
 
-    // initIfNeeded is a no-op if data is already loaded (guarded by dataLoaded flag)
+    // Refresh active/preferred provider and load data only when missing or changed
     LaunchedEffect(Unit) {
-        viewModel.initIfNeeded(initialCategoryTitle)
+        viewModel.refreshProvidersAndInit(initialCategoryTitle)
     }
 
     // Collect state

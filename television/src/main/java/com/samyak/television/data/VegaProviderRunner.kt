@@ -1031,8 +1031,9 @@ class VegaProviderRunner(private val context: Context) {
         val resolvedFromJs = runnerMutex.withLock {
             loadScraperInternal(repoUrl, providerValue)
 
-        // Helper to evaluate scraper stream module for a specific type
-        suspend fun resolveWithJs(targetType: String): List<VegaStream> {
+        // Helper to evaluate scraper stream module for a specific type.
+        // Returns pairs of (streams, hardFail) so HTTP 403/5xx/timeouts fail fast without repeating dead hosts.
+        suspend fun resolveWithJs(targetType: String): Pair<List<VegaStream>, Boolean> {
             val safeLink = link
                 .replace("\\", "\\\\")
                 .replace("'", "\\'")
@@ -1074,14 +1075,23 @@ class VegaProviderRunner(private val context: Context) {
                     const resultArr = Array.isArray(res) ? res : (res ? [res] : []);
                     window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(resultArr));
                 } catch(e) {
-                    console.error("Error in getStream for $escapedPV:", e.message || e);
-                    // Return empty array instead of error so caller can try alternate type
-                    window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
+                    const msg = String((e && e.message) || e || '');
+                    const status = e && e.response && e.response.status;
+                    const hardFail = status === 400 || status === 403 || (typeof status === 'number' && status >= 500) ||
+                        /timeout|ECONNREFUSED|ENOTFOUND|network|HTTP 5\d\d|HTTP 403|Disallowed or invalid URL/i.test(msg);
+                    console.error("Error in getStream for $escapedPV:", msg);
+                    window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify({ __vegaError: true, hardFail: hardFail, message: msg }));
                 }
             """.trimIndent()
             
             return try {
-                val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
+                val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode).trim()
+                if (jsonStr.startsWith("{")) {
+                    val obj = JSONObject(jsonStr)
+                    if (obj.optBoolean("__vegaError", false)) {
+                        return emptyList<VegaStream>() to obj.optBoolean("hardFail", false)
+                    }
+                }
                 val arr = JSONArray(jsonStr)
                 val streams = mutableListOf<VegaStream>()
                 for (i in 0 until arr.length()) {
@@ -1100,35 +1110,42 @@ class VegaProviderRunner(private val context: Context) {
                         ))
                     }
                 }
-                streams
+                streams to false
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "getStream resolution failed for type '$targetType': ${e.message}")
-                emptyList()
+                emptyList<VegaStream>() to false
             }
         }
 
         // First attempt with requested type
-        var streams = resolveWithJs(type)
+        var (streams, hardFail) = resolveWithJs(type)
 
-        // 3. Fallback: if empty, retry with alternate type (movie <-> series)
-        if (streams.isEmpty()) {
+        // 3. Fallback: if empty without a hard network/timeout failure, retry with alternate type (movie <-> series)
+        if (streams.isEmpty() && !hardFail) {
             val alternateType = if (type.equals("movie", ignoreCase = true)) "series" else "movie"
             Log.d(TAG, "No streams for type '$type', retrying with alternate type '$alternateType'")
-            streams = resolveWithJs(alternateType)
+            val altRes = resolveWithJs(alternateType)
+            streams = altRes.first
+            hardFail = altRes.second
         }
 
-        // Auto-recovery retry: if still empty, re-inject/reload the scraper and retry once
-        if (streams.isEmpty()) {
+        // Auto-recovery retry: if still empty without a hard network/timeout failure, re-inject/reload the scraper and retry once
+        if (streams.isEmpty() && !hardFail) {
             val resolvedRepo = resolveRepoUrl(repoUrl).ifBlank { resolveRepoUrl(firstActiveVegaRepoUrl()) }
             Log.w(TAG, "No streams found on first pass for $providerValue. Evicting module cache and retrying...")
             loadedScrapers.remove("${resolvedRepo}::${providerValue}")
             try {
                 loadScraperInternal(repoUrl, providerValue)
-                streams = resolveWithJs(type)
-                if (streams.isEmpty()) {
+                val retry1 = resolveWithJs(type)
+                streams = retry1.first
+                if (streams.isEmpty() && !retry1.second) {
                     val alternateType = if (type.equals("movie", ignoreCase = true)) "series" else "movie"
-                    streams = resolveWithJs(alternateType)
+                    streams = resolveWithJs(alternateType).first
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Scraper retry failed: ${e.message}")
             }
@@ -1501,6 +1518,24 @@ class VegaProviderRunner(private val context: Context) {
                 url = url,
                 optionsJson = optionsJson
             )
+
+        @JavascriptInterface
+        fun openWebViewAsync(reqId: String, url: String, optionsJson: String) {
+            val targetWebView = webView
+            com.samyak.player.net.IptvMineAndroidBridgeHelper.executeOpenWebViewAsync(
+                context = context,
+                mainHandler = mainHandler,
+                httpClient = httpClient,
+                defaultUserAgent = CHROME_USER_AGENT,
+                reqId = reqId,
+                url = url,
+                optionsJson = optionsJson
+            ) { script ->
+                if (webView === targetWebView) {
+                    targetWebView?.evaluateJavascript(script, null)
+                }
+            }
+        }
     }
 
     private fun patchVegaStreamJs(js: String): String {

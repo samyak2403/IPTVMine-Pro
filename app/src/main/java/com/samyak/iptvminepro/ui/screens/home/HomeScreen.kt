@@ -71,7 +71,7 @@ fun HomeScreen(
     }
 
     // Delegate loading to ViewModel – internal guards skip the call on back-navigation
-    LaunchedEffect(installedExtensionsState) {
+    LaunchedEffect(installedExtensionsState, providers) {
         homeViewModel.loadMoviesIfNeeded(installedExtensionsState)
     }
 

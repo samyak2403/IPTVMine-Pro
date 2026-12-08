@@ -14,7 +14,10 @@ class VegaCookieUtilsTest {
             {
               "waitForCookie": "cf_clearance",
               "force": true,
-              "timeoutMs": 120000,
+              "timeoutMs": 999999,
+              "title": "Verify access",
+              "description": "Tap checkbox",
+              "injectedJavaScript": "window.test=1;",
               "headers": {
                 "User-Agent": "CustomUA/1.0",
                 "Evil\r\nHeader": "x",
@@ -26,9 +29,23 @@ class VegaCookieUtilsTest {
         val parsed = VegaCookieUtils.parseWebViewOptions(json)
         assertEquals("cf_clearance", parsed.waitForCookie)
         assertTrue(parsed.force)
-        assertEquals(25_000L, parsed.timeoutMs)
+        assertEquals(120_000L, parsed.timeoutMs)
+        assertEquals("Verify access", parsed.title)
+        assertEquals("Tap checkbox", parsed.description)
+        assertEquals("window.test=1;", parsed.injectedJavaScript)
         assertEquals("CustomUA/1.0", parsed.headers["User-Agent"])
         assertFalse(parsed.headers.containsKey("Host"))
+    }
+
+    @Test
+    fun `parseReactNativeWafMessage extracts terminal token or data and html`() {
+        val tokenMsg = VegaCookieUtils.parseReactNativeWafMessage("""{"__waf":true,"token":"abc123"}""")
+        assertEquals("abc123" to null, tokenMsg)
+
+        val htmlMsg = VegaCookieUtils.parseReactNativeWafMessage("""{"__waf":true,"html":"<html>ok</html>"}""")
+        assertEquals(null to "<html>ok</html>", htmlMsg)
+
+        assertNull(VegaCookieUtils.parseReactNativeWafMessage("""{"other":true}"""))
     }
 
     @Test

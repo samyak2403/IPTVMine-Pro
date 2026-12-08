@@ -1197,13 +1197,15 @@ class PlayerActivity : AppCompatActivity() {
             )
 
             // Maximise progressive-container support: constant-bitrate seeking for
-            // MP3/ADTS/AMR, and full MPEG-TS audio stream detection (AC-3/E-AC-3/DTS).
-            val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+            // MP3/ADTS/AMR, full MPEG-TS audio stream detection (AC-3/E-AC-3/DTS), and
+            // chained SeekHead -> Cues Matroska seeking for EOF-tagged MKVs.
+            val baseExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
                 .setConstantBitrateSeekingAlwaysEnabled(true)
                 .setTsExtractorFlags(
                     androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
                 )
+            val extractorsFactory = com.samyak.player.net.SeekableMatroskaExtractor.wrapFactory(baseExtractorsFactory)
 
             // Buffer tuning matching Vega's snappy playback start & quick seek resume.
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -1470,7 +1472,12 @@ class PlayerActivity : AppCompatActivity() {
                     if (!isUserScrubbing) {
                         youtubeTimeBar?.let { bar ->
                             val dur = it.duration
-                            if (dur != C.TIME_UNSET && dur > 0) bar.setDuration(dur)
+                            if (dur != C.TIME_UNSET && dur > 0) {
+                                bar.setDuration(dur)
+                                if (it.isCurrentMediaItemSeekable && !bar.isEnabled) {
+                                    bar.isEnabled = true
+                                }
+                            }
                             bar.setPosition(it.currentPosition)
                             bar.setBufferedPosition(it.bufferedPosition)
                         }

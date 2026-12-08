@@ -409,9 +409,8 @@ class VegaProviderRunner(private val context: Context) {
     }
 
     private suspend fun awaitWebViewReady() {
-        try {
-            withTimeout(15_000) { webViewReady.await() }
-        } catch (e: TimeoutCancellationException) {
+        val ready = withTimeoutOrNull(15_000) { webViewReady.await() }
+        if (ready == null) {
             Log.w(TAG, "WebView readiness gate timed out after 15s, proceeding with evaluation")
             // Mark as complete so future evaluation requests in the chain don't block
             webViewReady.complete(Unit)
@@ -449,15 +448,21 @@ class VegaProviderRunner(private val context: Context) {
         }
 
         return try {
-            withTimeout(30_000) { deferred.await() }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "JS evaluation timed out after 30s, resetting WebView for clean reload")
+            val result = withTimeoutOrNull(30_000) { deferred.await() }
+            if (result == null) {
+                Log.e(TAG, "JS evaluation timed out after 30s, resetting WebView for clean reload")
+                bridge.removeCallback(callbackId)
+                deferred.cancel()
+                withContext(Dispatchers.Main) {
+                    setupWebView()
+                }
+                throw Exception("JS evaluation timed out")
+            }
+            result
+        } catch (e: CancellationException) {
             bridge.removeCallback(callbackId)
             deferred.cancel()
-            withContext(Dispatchers.Main) {
-                setupWebView()
-            }
-            throw Exception("JS evaluation timed out", e)
+            throw e
         } catch (e: Exception) {
             bridge.removeCallback(callbackId)
             deferred.cancel()
@@ -474,7 +479,10 @@ class VegaProviderRunner(private val context: Context) {
         return try {
             evalJsAsync(jsCode)
         } catch (e: Exception) {
-            if (!isCompatInjected) {
+            val isTimeout = e is TimeoutCancellationException ||
+                e.cause is TimeoutCancellationException ||
+                e.message?.contains("timed out", ignoreCase = true) == true
+            if (!isCompatInjected && !isTimeout) {
                 Log.w(TAG, "WebView reset during call for $providerValue; reloading scraper and retrying once")
                 loadScraperInternal(repoUrl, providerValue, requireEpisodes)
                 evalJsAsync(jsCode)
@@ -1848,12 +1856,24 @@ class VegaProviderRunner(private val context: Context) {
                     let catalogArr = [];
                     let genresArr = [];
                     if (typeof mod === 'function') {
-                        catalogArr = await mod({ providerContext: localContext, signal: window.__vegaCreateSignal() });
+                        const res = await mod({ providerContext: localContext, signal: window.__vegaCreateSignal() });
+                        if (Array.isArray(res)) { catalogArr = res; }
+                        else if (res) { catalogArr = res.catalog || []; genresArr = res.genres || []; }
+                    } else if (typeof mod.getCatalog === 'function') {
+                        const res = await mod.getCatalog({ providerContext: localContext, signal: window.__vegaCreateSignal() });
+                        if (Array.isArray(res)) { catalogArr = res; }
+                        else if (res) { catalogArr = res.catalog || []; genresArr = res.genres || []; }
                     } else if (mod.catalog) {
                         catalogArr = typeof mod.catalog === 'function' ? await mod.catalog({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.catalog;
                     } else if (mod.default) {
                         if (typeof mod.default === 'function') {
-                            catalogArr = await mod.default({ providerContext: localContext, signal: window.__vegaCreateSignal() });
+                            const res = await mod.default({ providerContext: localContext, signal: window.__vegaCreateSignal() });
+                            if (Array.isArray(res)) { catalogArr = res; }
+                            else if (res) { catalogArr = res.catalog || []; genresArr = res.genres || []; }
+                        } else if (typeof mod.default.getCatalog === 'function') {
+                            const res = await mod.default.getCatalog({ providerContext: localContext, signal: window.__vegaCreateSignal() });
+                            if (Array.isArray(res)) { catalogArr = res; }
+                            else if (res) { catalogArr = res.catalog || []; genresArr = res.genres || []; }
                         } else if (mod.default.catalog) {
                             catalogArr = typeof mod.default.catalog === 'function' ? await mod.default.catalog({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.default.catalog;
                         } else if (Array.isArray(mod.default)) {
@@ -1862,12 +1882,12 @@ class VegaProviderRunner(private val context: Context) {
                     } else if (Array.isArray(mod)) {
                         catalogArr = mod;
                     }
-                    if (mod.genres) {
+                    if (!genresArr.length && mod.genres) {
                         genresArr = typeof mod.genres === 'function' ? await mod.genres({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.genres;
-                    } else if (mod.default && mod.default.genres) {
+                    } else if (!genresArr.length && mod.default && mod.default.genres) {
                         genresArr = typeof mod.default.genres === 'function' ? await mod.default.genres({ providerContext: localContext, signal: window.__vegaCreateSignal() }) : mod.default.genres;
                     }
-                    window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify({ catalog: catalogArr || [], genres: genresArr || [] }));
+                    window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify({ catalog: Array.isArray(catalogArr) ? catalogArr : [], genres: Array.isArray(genresArr) ? genresArr : [] }));
                 } catch(e) {
                     console.error("getCatalog error:", e);
                     window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify({ catalog: [], genres: [] }));
@@ -2148,7 +2168,13 @@ class VegaProviderRunner(private val context: Context) {
         )
     }
 
-    suspend fun getStream(repoUrl: String, providerValue: String, link: String, type: String): List<VegaStream> {
+    suspend fun getStream(
+        repoUrl: String,
+        providerValue: String,
+        link: String,
+        type: String,
+        probeStreams: Boolean = true
+    ): List<VegaStream> {
         // Direct playable media shortcut (.m3u8, .mp4, .mkv, .ts, etc.)
         val cleanL = link.trim().lowercase()
         val isDirectMedia = cleanL.endsWith(".m3u8") || cleanL.endsWith(".mp4") ||
@@ -2181,8 +2207,10 @@ class VegaProviderRunner(private val context: Context) {
         val resolvedFromJs = runnerMutex.withLock {
             loadScraperInternal(repoUrl, providerValue)
 
-        // Helper to evaluate scraper stream module for a specific type
-        suspend fun resolveWithJs(targetType: String): List<VegaStream> {
+        // Helper to evaluate scraper stream module for a specific type.
+        // Returns (streams, isHardNetworkOrHttpError) so HTTP timeouts/403/5xx fail fast
+        // without wasting another 15s repeating the exact same broken link under alternateType.
+        suspend fun resolveWithJs(targetType: String): Pair<List<VegaStream>, Boolean> {
             val safeLink = link
                 .replace("\\", "\\\\")
                 .replace("'", "\\'")
@@ -2225,14 +2253,23 @@ class VegaProviderRunner(private val context: Context) {
                     const resultArr = Array.isArray(res) ? res : (res ? [res] : []);
                     window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(resultArr));
                 } catch(e) {
-                    console.error("Error in getStream for $escapedPV:", e.message || e);
-                    // Return empty array instead of error so caller can try alternate type
-                    window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
+                    const msg = String((e && e.message) || e || '');
+                    const status = e && e.response && e.response.status;
+                    const hardFail = status === 400 || status === 403 || (typeof status === 'number' && status >= 500) ||
+                        /timeout|ECONNREFUSED|ENOTFOUND|network|HTTP 5\d\d|HTTP 403|Disallowed or invalid URL/i.test(msg);
+                    console.error("Error in getStream for $escapedPV:", msg);
+                    window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify({ __vegaError: true, hardFail: hardFail, message: msg }));
                 }
             """.trimIndent()
             
             return try {
-                val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode)
+                val jsonStr = evalJsWithWebViewRecovery(repoUrl, providerValue, jsCode = jsCode).trim()
+                if (jsonStr.startsWith("{")) {
+                    val obj = JSONObject(jsonStr)
+                    if (obj.optBoolean("__vegaError", false)) {
+                        return emptyList<VegaStream>() to obj.optBoolean("hardFail", false)
+                    }
+                }
                 val arr = JSONArray(jsonStr)
                 val streams = mutableListOf<VegaStream>()
                 for (i in 0 until arr.length()) {
@@ -2251,35 +2288,42 @@ class VegaProviderRunner(private val context: Context) {
                         ))
                     }
                 }
-                streams
+                streams to false
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "getStream resolution failed for type '$targetType': ${e.message}")
-                emptyList()
+                emptyList<VegaStream>() to false
             }
         }
 
         // First attempt with requested type
-        var streams = resolveWithJs(type)
+        var (streams, hardFail) = resolveWithJs(type)
 
-        // 3. Fallback: if empty, retry with alternate type (movie <-> series)
-        if (streams.isEmpty()) {
+        // 3. Fallback: if empty without a hard network/timeout failure, retry with alternate type
+        if (streams.isEmpty() && !hardFail) {
             val alternateType = if (type.equals("movie", ignoreCase = true)) "series" else "movie"
             Log.d(TAG, "No streams for type '$type', retrying with alternate type '$alternateType'")
-            streams = resolveWithJs(alternateType)
+            val altRes = resolveWithJs(alternateType)
+            streams = altRes.first
+            hardFail = altRes.second
         }
 
-        // Auto-recovery retry: if still empty, re-inject/reload the scraper and retry once
-        if (streams.isEmpty()) {
+        // Auto-recovery retry: if still empty without hard network/timeout failure, reload scraper once
+        if (streams.isEmpty() && !hardFail) {
             val resolvedRepo = resolveRepoUrl(repoUrl).ifBlank { resolveRepoUrl(firstActiveVegaRepoUrl()) }
             Log.w(TAG, "No streams found on first pass for $providerValue. Evicting module cache and retrying...")
             loadedScrapers.remove("${resolvedRepo}::${providerValue}")
             try {
                 loadScraperInternal(repoUrl, providerValue)
-                streams = resolveWithJs(type)
-                if (streams.isEmpty()) {
+                val retry1 = resolveWithJs(type)
+                streams = retry1.first
+                if (streams.isEmpty() && !retry1.second) {
                     val alternateType = if (type.equals("movie", ignoreCase = true)) "series" else "movie"
-                    streams = resolveWithJs(alternateType)
+                    streams = resolveWithJs(alternateType).first
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Scraper retry failed: ${e.message}")
             }
@@ -2298,7 +2342,7 @@ class VegaProviderRunner(private val context: Context) {
         }
 
         val prioritized = prioritizeStreams(attachJarCookies(streams))
-        if (prioritized.size <= 1) return prioritized
+        if (!probeStreams || prioritized.size <= 1) return prioritized
         return withContext(Dispatchers.IO) {
             com.samyak.player.net.FastStreamSelector.rankFastest(
                 candidates = prioritized.mapIndexed { index, stream ->
@@ -2662,6 +2706,24 @@ class VegaProviderRunner(private val context: Context) {
                 url = url,
                 optionsJson = optionsJson
             )
+
+        @JavascriptInterface
+        fun openWebViewAsync(reqId: String, url: String, optionsJson: String) {
+            val targetWebView = webView
+            com.samyak.player.net.IptvMineAndroidBridgeHelper.executeOpenWebViewAsync(
+                context = context,
+                mainHandler = mainHandler,
+                httpClient = httpClient,
+                defaultUserAgent = CHROME_USER_AGENT,
+                reqId = reqId,
+                url = url,
+                optionsJson = optionsJson
+            ) { script ->
+                if (webView === targetWebView) {
+                    targetWebView?.evaluateJavascript(script, null)
+                }
+            }
+        }
     }
 
     private fun patchVegaStreamJs(js: String): String {
@@ -2795,8 +2857,11 @@ class VegaProviderRunner(private val context: Context) {
 
     private fun patchNetmirrorJs(js: String): String {
         var patched = js
-        // Reduce verify polling from 45s to 15s so it never freezes the app if verification is slow
-        patched = patched.replace(Regex("Date\\.now\\(\\)\\s*-\\s*startTime\\s*<\\s*45e3"), "Date.now() - startTime < 15e3")
+        // Cap verification polling and challenge timeouts so ad-gated mirrors fail fast instead of hitting the 30s WebView timeout
+        patched = patched.replace(Regex("Date\\.now\\(\\)\\s*-\\s*startTime\\s*<\\s*45e3"), "Date.now() - startTime < 10e3")
+        patched = patched.replace(Regex("(maxWaitMs\\s*=[^;]*?:\\s*)45e3\\b"), "$18e3")
+        patched = patched.replace(Regex("(maxWaitingClickPolls\\s*=[^;]*?:\\s*)5\\b"), "$11")
+        patched = patched.replace(Regex("timeoutMs\\s*:\\s*12e4\\b"), "timeoutMs:10e3")
         return patched
     }
 

@@ -10,6 +10,7 @@ import com.samyak.iptvminepro.model.VegaStream
 import com.samyak.iptvminepro.model.isPlayableMediaUrl
 import com.samyak.iptvminepro.utils.TitleUtils
 import com.samyak.player.net.FastStreamSelector
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -187,7 +188,11 @@ object VegaStreamFallbackEngine {
         if (installedExtensions.isNotEmpty()) {
             val cleanTitle = TitleUtils.getSearchableTitle(movieTitle).ifBlank { TitleUtils.getSearchableTitle(itemTitle) }
             if (cleanTitle.isNotBlank()) {
-                val priorityOrder = listOf("Vega", "Moviesmod", "UhdMovies", "1cinevood", "Katmovie", "hdhub", "TopMovies", "Multi", "movieBoxWeb")
+                val priorityOrder = listOf(
+                    "vega", "autoEmbed", "drive", "mod", "uhd", "4khdhub",
+                    "1cinevood", "katmovies", "cncverse", "Moviesmod", "UhdMovies",
+                    "Katmovie", "hdhub", "TopMovies", "Multi", "movieBoxWeb"
+                )
                 val sortedExtensions = installedExtensions.sortedBy { ext ->
                     val idx = priorityOrder.indexOfFirst { it.equals(ext, ignoreCase = true) }
                     if (idx >= 0) idx else 999
@@ -205,11 +210,7 @@ object VegaStreamFallbackEngine {
                     }
                     if (searchResults.isEmpty()) continue
 
-                    val searchWords = cleanTitle.lowercase().split(" ").filter { it.length > 2 }
-                    val matchedPost = searchResults.firstOrNull { post ->
-                        val pTitle = post.title.lowercase()
-                        searchWords.any { word -> pTitle.contains(word) }
-                    } ?: searchResults.firstOrNull() ?: continue
+                    val matchedPost = findBestMatchingPost(cleanTitle, searchResults) ?: continue
 
                     onStatusUpdate?.invoke("Found in $ext, loading streams...")
                     val extMeta = try {
@@ -321,9 +322,11 @@ object VegaStreamFallbackEngine {
 
         // VegaProviderRunner.getStream already retries alternate types and ranks live servers by speed.
         var streams = try {
-            withTimeoutOrNull(15_000) {
-                runner.getStream(repoUrl, scraperValue, link, type).filter { it.link.isNotBlank() }
+            withTimeoutOrNull(25_000) {
+                runner.getStream(repoUrl, scraperValue, link, type, probeStreams = false).filter { it.link.isNotBlank() }
             } ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emptyList()
         }
@@ -336,4 +339,53 @@ object VegaStreamFallbackEngine {
 
         return streams
     }
+
+    private val NOISE_TITLE_TOKENS = setOf(
+        "the", "a", "an", "of", "in", "on", "to", "and", "for", "with", "from",
+        "hindi", "english", "tamil", "telugu", "malayalam", "kannada", "korean",
+        "dubbed", "dual", "multi", "audio", "season", "series", "movie", "full",
+        "hd", "web", "dl", "bluray", "webrip", "hdrip", "480p", "720p", "1080p", "2160p", "4k"
+    )
+
+    internal fun findBestMatchingPost(cleanTitle: String, searchResults: List<VegaPost>): VegaPost? {
+        if (cleanTitle.isBlank() || searchResults.isEmpty()) return null
+        val targetNorm = normalizeForMatch(TitleUtils.getSearchableTitle(cleanTitle).ifBlank { cleanTitle })
+        if (targetNorm.isBlank()) return null
+
+        val rawTokens = targetNorm.split(" ").filter { it.isNotBlank() }
+        val significantTokens = rawTokens.filter { it.length > 1 && it !in NOISE_TITLE_TOKENS }
+            .ifEmpty { rawTokens }
+
+        var bestPost: VegaPost? = null
+        var bestScore = 0
+        for (post in searchResults) {
+            val postClean = TitleUtils.getSearchableTitle(post.title).ifBlank { post.title }
+            val postNorm = normalizeForMatch(postClean)
+            if (postNorm.isBlank()) continue
+
+            if (postNorm == targetNorm) return post
+
+            val postTokens = postNorm.split(" ").filter { it.isNotBlank() }.toSet()
+            val matchedCount = significantTokens.count { token -> token in postTokens }
+            val requiredCount = if (significantTokens.size <= 2) {
+                significantTokens.size
+            } else {
+                ((significantTokens.size + 1) / 2).coerceAtLeast(2)
+            }
+            if (matchedCount < requiredCount) continue
+
+            val score = matchedCount * 10 + (if (postNorm.contains(targetNorm)) 5 else 0)
+            if (score > bestScore) {
+                bestScore = score
+                bestPost = post
+            }
+        }
+        return bestPost
+    }
+
+    private fun normalizeForMatch(value: String): String = value
+        .lowercase()
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 }

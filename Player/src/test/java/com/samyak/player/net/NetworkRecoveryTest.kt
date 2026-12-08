@@ -44,4 +44,15 @@ class NetworkRecoveryTest {
         assertEquals(listOf(v4a, v4b, v6a, v6b), sorted)
         assertEquals(listOf(v6a, v6b), DnsPreferenceManager.preferIpv4(listOf(v6a, v6b)))
     }
+
+    @Test
+    fun markHostForSystemFallback_activatesAndExpires() {
+        DnsPreferenceManager.clearCache()
+        DnsPreferenceManager.markHostForSystemFallback("net52.cc")
+        assertTrue(DnsPreferenceManager.isSystemFallbackActive("NET52.CC"))
+        assertFalse(DnsPreferenceManager.isSystemFallbackActive("1.1.1.1"))
+        DnsPreferenceManager.markHostForSystemFallback("1.1.1.1")
+        assertFalse(DnsPreferenceManager.isSystemFallbackActive("1.1.1.1"))
+        assertFalse(DnsPreferenceManager.isSystemFallbackActive("net52.cc", System.currentTimeMillis() + 6 * 60 * 1000L))
+    }
 }
