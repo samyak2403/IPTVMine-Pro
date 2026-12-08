@@ -16,10 +16,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -145,11 +144,9 @@ fun SettingsScreen(
         }
     }
 
-    // Apple-inspired grouped surface palette tuned for both Light and AMOLED Black themes
     val screenBackground = if (isBlackTheme) Color(0xFF000000) else Color(0xFFF2F2F7)
-    val groupBackground = if (isBlackTheme) Color(0xFF141416) else Color(0xFFFFFFFF)
-    val groupBorderColor = if (isBlackTheme) Color(0xFF262629) else Color(0xFFE5E5EA)
-    val dividerColor = if (isBlackTheme) Color(0xFF262629) else Color(0xFFE5E5EA)
+    val cardBackground = if (isBlackTheme) Color(0xFF141416) else Color(0xFFFFFFFF)
+    val cardBorderColor = if (isBlackTheme) Color(0xFF262629) else Color(0xFFE5E5EA)
 
     val isBlackThemePref by ThemePreferenceManager.observeBlackTheme(context)
     val startupTab by StartupTabPreferenceManager.observeStartupTab(context)
@@ -165,7 +162,6 @@ fun SettingsScreen(
     ) {
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Large title header with compact live status summary for immediate wayfinding
         SettingsHeader(
             activeProvidersCount = activeProvidersCount,
             dnsMode = currentDnsMode,
@@ -174,187 +170,206 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // 1. Content & Library
-        SettingsGroupHeader(title = stringResource(id = R.string.section_content))
-        SettingsGroupCard(
-            backgroundColor = groupBackground,
-            borderColor = groupBorderColor
-        ) {
-            SettingsNavigationRow(
+        // 1. Content
+        SettingsSection(title = stringResource(id = R.string.section_content)) {
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_manage_providers),
                 icon = Icons.AutoMirrored.Filled.List,
                 iconTint = BadgeTeal,
                 trailingText = if (activeProvidersCount > 0) "$activeProvidersCount active" else "None",
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToProviders
             )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_downloads),
                 icon = Icons.Filled.Download,
                 iconTint = BadgeGreen,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToDownloads
             )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_watch_history),
                 icon = Icons.Filled.History,
                 iconTint = BadgeOrange,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToWatchHistory
             )
             if (hasActiveVegaProvider) {
-                SettingsInsetDivider(color = dividerColor)
-                SettingsNavigationRow(
+                SettingsNavigationCard(
                     title = stringResource(id = R.string.setting_extensions),
                     icon = Icons.Filled.Extension,
                     iconTint = BadgePurple,
+                    cardBackground = cardBackground,
+                    cardBorderColor = cardBorderColor,
+                    isBlackTheme = isBlackTheme,
                     reducedMotion = reducedMotion,
                     onClick = onNavigateToExtensions
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // 2. Appearance & Playback
-        SettingsGroupHeader(title = stringResource(id = R.string.section_appearance))
-        SettingsGroupCard(
-            backgroundColor = groupBackground,
-            borderColor = groupBorderColor
-        ) {
-            SettingsToggleRow(
+        // 2. Appearance
+        SettingsSection(title = stringResource(id = R.string.section_appearance)) {
+            SettingsToggleCard(
                 title = stringResource(id = R.string.setting_material_black_theme),
                 subtitle = stringResource(id = R.string.desc_material_black_theme),
                 icon = Icons.Filled.DarkMode,
                 iconTint = BadgeIndigo,
                 checked = isBlackThemePref,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
                 reducedMotion = reducedMotion,
                 onCheckedChange = { checked ->
                     ThemePreferenceManager.setBlackTheme(context, checked)
                 }
             )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_startup_tab),
                 subtitle = stringResource(id = R.string.desc_startup_tab),
                 icon = Icons.Filled.Tab,
                 iconTint = BadgeCyan,
                 trailingText = startupTab.label,
+                statusDotColor = BadgeCyan,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = { showStartupTabSheet = true }
             )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+        }
+
+        // 3. Details & Trailer
+        SettingsSection(title = stringResource(id = R.string.section_detail_screen)) {
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_detail_background),
                 subtitle = stringResource(id = R.string.desc_detail_background),
                 icon = Icons.Filled.SmartDisplay,
                 iconTint = BadgePink,
                 trailingText = detailBackgroundMode.title,
+                statusDotColor = BadgePink,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToDetailBackgroundSettings
             )
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // 3. Network & Privacy
-        SettingsGroupHeader(title = stringResource(id = R.string.section_network))
-        SettingsGroupCard(
-            backgroundColor = groupBackground,
-            borderColor = groupBorderColor
-        ) {
-            SettingsNavigationRow(
+        // 4. Network
+        SettingsSection(title = stringResource(id = R.string.section_network)) {
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_dns_over_https),
                 subtitle = stringResource(id = R.string.desc_dns_over_https),
                 icon = Icons.Filled.VpnLock,
                 iconTint = if (currentDnsMode == DnsMode.OFF) BadgeOrange else BadgeGreen,
                 trailingText = currentDnsMode.title,
                 statusDotColor = if (currentDnsMode == DnsMode.OFF) BadgeOrange else BadgeGreen,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToDnsSettings
             )
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // 4. Support & About
-        SettingsGroupHeader(title = stringResource(id = R.string.section_support))
-        SettingsGroupCard(
-            backgroundColor = groupBackground,
-            borderColor = groupBorderColor
-        ) {
-            SettingsNavigationRow(
-                title = stringResource(id = R.string.setting_support),
-                icon = Icons.AutoMirrored.Filled.HelpOutline,
-                iconTint = BadgeBlue,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToSupport
-            )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
-                title = stringResource(id = R.string.setting_report_bug),
-                icon = Icons.Filled.BugReport,
-                iconTint = BadgeRed,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToBugReport
-            )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
-                title = stringResource(id = R.string.setting_donate),
-                icon = Icons.Filled.Favorite,
-                iconTint = BadgePink,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToDonate
-            )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+        // 5. About Us
+        SettingsSection(title = stringResource(id = R.string.section_about)) {
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_about_app),
                 icon = Icons.Filled.Info,
                 iconTint = BadgeGray,
                 trailingText = if (appVersion.isNotBlank()) "v$appVersion" else null,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToAbout
             )
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_report_bug),
+                icon = Icons.Filled.BugReport,
+                iconTint = BadgeRed,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToBugReport
+            )
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        // 6. Support & Community
+        SettingsSection(title = stringResource(id = R.string.section_support)) {
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_support),
+                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                iconTint = BadgeBlue,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToSupport
+            )
+        }
 
-        // 5. Legal
-        SettingsGroupHeader(title = stringResource(id = R.string.section_legal))
-        SettingsGroupCard(
-            backgroundColor = groupBackground,
-            borderColor = groupBorderColor
-        ) {
-            SettingsNavigationRow(
+        // 7. Donate
+        SettingsSection(title = stringResource(id = R.string.section_donate)) {
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_donate),
+                icon = Icons.Filled.Favorite,
+                iconTint = BadgePink,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToDonate
+            )
+        }
+
+        // 8. Legal
+        SettingsSection(title = stringResource(id = R.string.section_legal)) {
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_privacy_policy),
                 icon = Icons.Filled.Security,
                 iconTint = BadgeIndigo,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = { onNavigateToLegal("privacy") }
             )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_terms_conditions),
                 icon = Icons.Filled.Description,
                 iconTint = BadgeSlate,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = { onNavigateToLegal("terms") }
             )
-            SettingsInsetDivider(color = dividerColor)
-            SettingsNavigationRow(
+            SettingsNavigationCard(
                 title = stringResource(id = R.string.setting_disclaimer),
                 icon = Icons.Filled.Warning,
                 iconTint = BadgeOrange,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = { onNavigateToLegal("disclaimer") }
             )
         }
 
-        // Quiet version footer
         if (appVersion.isNotBlank()) {
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "${stringResource(id = R.string.app_name)} • v$appVersion",
                 fontSize = 12.sp,
@@ -371,14 +386,13 @@ fun SettingsScreen(
         ModalBottomSheet(
             onDismissRequest = { showStartupTabSheet = false },
             sheetState = sheetState,
-            containerColor = groupBackground,
+            containerColor = cardBackground,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             StartupTabSheetContent(
                 selectedTab = startupTab,
-                groupBorderColor = groupBorderColor,
-                dividerColor = dividerColor,
+                cardBorderColor = cardBorderColor,
                 isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onSelect = { tab ->
@@ -393,6 +407,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsHeader(
     activeProvidersCount: Int,
@@ -472,46 +487,106 @@ private fun StatusPill(
 }
 
 @Composable
-private fun SettingsGroupHeader(title: String) {
-    Text(
-        text = title.uppercase(),
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.6.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-        modifier = Modifier
-            .padding(start = 12.dp, bottom = 8.dp)
-            .semantics { heading() }
-    )
-}
-
-@Composable
-private fun SettingsGroupCard(
-    backgroundColor: Color,
-    borderColor: Color,
-    content: @Composable ColumnScope.() -> Unit
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(0.5.dp, borderColor, RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        color = backgroundColor,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column(content = content)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title.uppercase(),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.6.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            modifier = Modifier
+                .padding(start = 6.dp, bottom = 8.dp)
+                .semantics { heading() }
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            content()
+        }
+        Spacer(modifier = Modifier.height(22.dp))
     }
 }
 
 @Composable
-private fun SettingsInsetDivider(color: Color) {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 60.dp),
-        thickness = 0.5.dp,
-        color = color
+private fun SettingsItemCard(
+    cardBackground: Color,
+    cardBorderColor: Color,
+    role: Role,
+    reducedMotion: Boolean,
+    stateDesc: String? = null,
+    onClick: () -> Unit,
+    content: @Composable RowScope.(isPressed: Boolean) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val isFocused by interactionSource.collectIsFocusedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = when {
+            reducedMotion -> 1f
+            isPressed -> 0.985f
+            isFocused -> 1.01f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "CardPressScale"
     )
+    val highlightAlpha by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.06f
+            isFocused -> 0.08f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = if (isPressed) 50 else 150),
+        label = "CardHighlight"
+    )
+
+    val cardShape = RoundedCornerShape(14.dp)
+    val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else cardBorderColor
+    val borderWidth = if (isFocused) 1.5.dp else 0.5.dp
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(pressScale)
+            .border(borderWidth, borderColor, cardShape),
+        shape = cardShape,
+        color = cardBackground,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = highlightAlpha))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = role
+                ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+                .then(
+                    if (stateDesc != null) {
+                        Modifier.semantics { stateDescription = stateDesc }
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            content(isPressed)
+        }
+    }
 }
 
 @Composable
@@ -536,70 +611,28 @@ private fun SettingsIconBadge(
 }
 
 @Composable
-private fun SettingsNavigationRow(
+private fun SettingsNavigationCard(
     title: String,
     icon: ImageVector,
     iconTint: Color,
+    cardBackground: Color,
+    cardBorderColor: Color,
+    isBlackTheme: Boolean,
     onClick: () -> Unit,
     subtitle: String? = null,
     trailingText: String? = null,
     statusDotColor: Color? = null,
     reducedMotion: Boolean = false
 ) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val isFocused by interactionSource.collectIsFocusedAsState()
+    val badgeText = if (!subtitle.isNullOrBlank() && !trailingText.isNullOrBlank()) trailingText else null
+    val badgeBg = if (isBlackTheme) Color(0xFF222225) else Color(0xFFF2F2F7)
 
-    val pressScale by animateFloatAsState(
-        targetValue = when {
-            reducedMotion -> 1f
-            isPressed -> 0.985f
-            isFocused -> 1.01f
-            else -> 1f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessHigh
-        ),
-        label = "RowPressScale"
-    )
-    val highlightAlpha by animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.08f
-            isFocused -> 0.10f
-            else -> 0f
-        },
-        animationSpec = tween(durationMillis = if (isPressed) 50 else 150),
-        label = "RowHighlight"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .scale(pressScale)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = highlightAlpha))
-            .then(
-                if (isFocused) {
-                    Modifier.border(
-                        width = 1.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
+    SettingsItemCard(
+        cardBackground = cardBackground,
+        cardBorderColor = cardBorderColor,
+        role = Role.Button,
+        reducedMotion = reducedMotion,
+        onClick = onClick
     ) {
         SettingsIconBadge(icon = icon, tint = iconTint)
         Spacer(modifier = Modifier.width(14.dp))
@@ -610,7 +643,7 @@ private fun SettingsNavigationRow(
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
@@ -620,12 +653,20 @@ private fun SettingsNavigationRow(
                     fontSize = 12.5.sp,
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (badgeText != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                StatusPill(
+                    text = badgeText,
+                    dotColor = statusDotColor ?: iconTint,
+                    backgroundColor = badgeBg
+                )
+            }
         }
-        if (!trailingText.isNullOrBlank()) {
+        if (badgeText == null && !trailingText.isNullOrBlank()) {
             Spacer(modifier = Modifier.width(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (statusDotColor != null) {
@@ -657,73 +698,25 @@ private fun SettingsNavigationRow(
 }
 
 @Composable
-private fun SettingsToggleRow(
+private fun SettingsToggleCard(
     title: String,
     icon: ImageVector,
     iconTint: Color,
     checked: Boolean,
+    cardBackground: Color,
+    cardBorderColor: Color,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
     reducedMotion: Boolean = false
 ) {
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val pressScale by animateFloatAsState(
-        targetValue = when {
-            reducedMotion -> 1f
-            isPressed -> 0.985f
-            isFocused -> 1.01f
-            else -> 1f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessHigh
-        ),
-        label = "ToggleRowPressScale"
-    )
-    val highlightAlpha by animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.08f
-            isFocused -> 0.10f
-            else -> 0f
-        },
-        animationSpec = tween(durationMillis = if (isPressed) 50 else 150),
-        label = "ToggleRowHighlight"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .scale(pressScale)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = highlightAlpha))
-            .then(
-                if (isFocused) {
-                    Modifier.border(
-                        width = 1.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Switch
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onCheckedChange(!checked)
-            }
-            .semantics {
-                stateDescription = if (checked) "On" else "Off"
-            }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SettingsItemCard(
+        cardBackground = cardBackground,
+        cardBorderColor = cardBorderColor,
+        role = Role.Switch,
+        reducedMotion = reducedMotion,
+        stateDesc = if (checked) "On" else "Off",
+        onClick = { onCheckedChange(!checked) }
+    ) { isPressed ->
         SettingsIconBadge(icon = icon, tint = iconTint)
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -733,7 +726,7 @@ private fun SettingsToggleRow(
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
@@ -821,14 +814,12 @@ private fun ApplePillSwitch(
 @Composable
 private fun StartupTabSheetContent(
     selectedTab: StartupTab,
-    groupBorderColor: Color,
-    dividerColor: Color,
+    cardBorderColor: Color,
     isBlackTheme: Boolean,
     reducedMotion: Boolean,
     onSelect: (StartupTab) -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
-    val containerColor = if (isBlackTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val sheetItemBg = if (isBlackTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
 
     Column(
         modifier = Modifier
@@ -851,96 +842,48 @@ private fun StartupTabSheetContent(
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(0.5.dp, groupBorderColor, RoundedCornerShape(16.dp)),
-            shape = RoundedCornerShape(16.dp),
-            color = containerColor
-        ) {
-            Column {
-                StartupTab.entries.forEachIndexed { index, tab ->
-                    val isSelected = selectedTab == tab
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val isPressed by interactionSource.collectIsPressedAsState()
-                    val isFocused by interactionSource.collectIsFocusedAsState()
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StartupTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                val (tabIcon, tabTint) = when (tab) {
+                    StartupTab.HOME -> Icons.Filled.Home to BadgeTeal
+                    StartupTab.LIVE_TV -> Icons.Filled.LiveTv to BadgeBlue
+                    StartupTab.MOVIES -> Icons.Filled.Movie to BadgePurple
+                    StartupTab.CATEGORIES -> Icons.Rounded.Category to BadgeOrange
+                }
 
-                    val rowScale by animateFloatAsState(
-                        targetValue = when {
-                            reducedMotion -> 1f
-                            isPressed -> 0.985f
-                            isFocused -> 1.01f
-                            else -> 1f
-                        },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessHigh
-                        ),
-                        label = "SheetRowScale"
+                SettingsItemCard(
+                    cardBackground = sheetItemBg,
+                    cardBorderColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else cardBorderColor,
+                    role = Role.RadioButton,
+                    reducedMotion = reducedMotion,
+                    stateDesc = if (isSelected) "Selected" else "Not selected",
+                    onClick = { onSelect(tab) }
+                ) {
+                    SettingsIconBadge(icon = tabIcon, tint = tabTint)
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = tab.label,
+                        fontSize = 16.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
-
-                    val (tabIcon, tabTint) = when (tab) {
-                        StartupTab.HOME -> Icons.Filled.Home to BadgeTeal
-                        StartupTab.LIVE_TV -> Icons.Filled.LiveTv to BadgeBlue
-                        StartupTab.MOVIES -> Icons.Filled.Movie to BadgePurple
-                        StartupTab.CATEGORIES -> Icons.Rounded.Category to BadgeOrange
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .scale(rowScale)
-                            .background(
-                                when {
-                                    isPressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                    isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                    else -> Color.Transparent
-                                }
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Selected",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
                             )
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                role = Role.RadioButton
-                            ) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(tab)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingsIconBadge(icon = tabIcon, tint = tabTint)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 16.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = "Selected",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
                         }
-                    }
-
-                    if (index < StartupTab.entries.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 60.dp),
-                            thickness = 0.5.dp,
-                            color = dividerColor
-                        )
                     }
                 }
             }
