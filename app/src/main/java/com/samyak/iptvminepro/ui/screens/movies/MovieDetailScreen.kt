@@ -1262,6 +1262,14 @@ fun MovieDetailScreen(
                                 people = movieExtras?.cast.orEmpty(),
                                 isLoading = isLoadingExtras,
                                 emptyMessage = "No cast information available.",
+                                onPersonClick = { person ->
+                                    val encodedName = Uri.encode(person.name)
+                                    val encodedRole = Uri.encode(person.role)
+                                    val encodedImage = Uri.encode(person.imageUrl)
+                                    navController.navigate(
+                                        "actor_detail?name=$encodedName&role=$encodedRole&imageUrl=$encodedImage"
+                                    )
+                                },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -1271,6 +1279,14 @@ fun MovieDetailScreen(
                                 people = movieExtras?.crew.orEmpty(),
                                 isLoading = isLoadingExtras,
                                 emptyMessage = "No crew information available.",
+                                onPersonClick = { person ->
+                                    val encodedName = Uri.encode(person.name)
+                                    val encodedRole = Uri.encode(person.role)
+                                    val encodedImage = Uri.encode(person.imageUrl)
+                                    navController.navigate(
+                                        "actor_detail?name=$encodedName&role=$encodedRole&imageUrl=$encodedImage"
+                                    )
+                                },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -1631,6 +1647,7 @@ private fun CreditsSection(
     people: List<CreditPerson>,
     isLoading: Boolean,
     emptyMessage: String,
+    onPersonClick: (CreditPerson) -> Unit,
     modifier: Modifier = Modifier
 ) {
     when {
@@ -1670,7 +1687,12 @@ private fun CreditsSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         rowPeople.forEach { person ->
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPersonClick(person) }
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

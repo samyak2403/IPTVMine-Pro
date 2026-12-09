@@ -101,6 +101,7 @@ import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
+import com.samyak.iptvminepro.ui.screens.movies.ActorDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieSearchScreen
 import com.samyak.iptvminepro.ui.screens.movies.MoviesScreen
@@ -211,6 +212,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object SetupExtensions : Screen("setup_extensions", "Extensions", { })
     object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Movie Detail", { })
     object PhotoPreview : Screen("photo_preview?initialIndex={initialIndex}&title={title}&fallbackUrl={fallbackUrl}", "Photo Preview", { })
+    object ActorDetail : Screen("actor_detail?name={name}&role={role}&imageUrl={imageUrl}", "Actor Detail", { })
     object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
     object MovieSearch : Screen("movie_search", "Movie Search", { })
     object Downloads : Screen("downloads", "Downloads", { })
@@ -251,6 +253,7 @@ fun MainApp() {
         currentRoute != Screen.CategoryDetail.route &&
         currentRoute != Screen.MovieDetail.route &&
         currentRoute != Screen.PhotoPreview.route &&
+        currentRoute != Screen.ActorDetail.route &&
         currentRoute != Screen.About.route &&
         currentRoute != Screen.Support.route &&
         currentRoute != Screen.Donate.route &&
@@ -576,6 +579,7 @@ fun MainApp() {
             if (currentRoute != null && 
                 currentRoute != Screen.MovieDetail.route &&
                 currentRoute != Screen.PhotoPreview.route &&
+                currentRoute != Screen.ActorDetail.route &&
                 currentRoute != Screen.CategoryMovies.route &&
                 currentRoute != Screen.Extensions.route &&
                 currentRoute != Screen.SetupExtensions.route &&
@@ -786,6 +790,7 @@ fun MainApp() {
         val currentRoute = navBackStackEntry?.destination?.route
         val isFullScreenRoute = currentRoute == Screen.MovieDetail.route ||
             currentRoute == Screen.PhotoPreview.route ||
+            currentRoute == Screen.ActorDetail.route ||
             currentRoute == Screen.CategoryMovies.route ||
             currentRoute == Screen.Extensions.route ||
             currentRoute == Screen.SetupExtensions.route ||
@@ -964,6 +969,24 @@ fun MainApp() {
                     photos = photos,
                     initialIndex = initialIndex,
                     title = title,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(
+                route = Screen.ActorDetail.route,
+                arguments = listOf(
+                    navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("role") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("imageUrl") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { backStackEntry ->
+                val name = backStackEntry.arguments?.getString("name") ?: ""
+                val role = backStackEntry.arguments?.getString("role") ?: ""
+                val imageUrl = backStackEntry.arguments?.getString("imageUrl") ?: ""
+                ActorDetailScreen(
+                    name = name,
+                    role = role,
+                    imageUrl = imageUrl,
                     onBack = { navController.popBackStack() }
                 )
             }
