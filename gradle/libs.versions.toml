@@ -31,6 +31,7 @@ tapTargetCompose = "1.2.1"
 zxingEmbedded = "4.3.0"
 newpipeExtractor = "v0.27.1"
 desugarJdkLibs = "2.1.5"
+vertexEngine = "1.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -92,6 +93,7 @@ tap-target-compose = { group = "com.pierfrancescosoffritti.taptargetcompose", na
 zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingEmbedded" }
 newpipe-extractor = { group = "com.github.TeamNewPipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
 desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugarJdkLibs" }
+vertex-provider-engine = { group = "com.github.samyak2403", name = "Vertex-Engine", version.ref = "vertexEngine" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

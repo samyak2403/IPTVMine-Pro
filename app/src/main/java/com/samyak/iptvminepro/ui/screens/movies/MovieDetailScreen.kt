@@ -94,7 +94,8 @@ fun MovieDetailScreen(
     link: String,
     providerUrl: String,
     scraperValue: String,
-    navController: NavController
+    navController: NavController,
+    fallbackImage: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -557,8 +558,9 @@ fun MovieDetailScreen(
         } else meta?.let { movieMeta ->
             val scrollState = rememberScrollState()
 
-            val resolvedImageUrl = remember(movieMeta.image, cleanLink) {
-                resolveMediaImageUrl(movieMeta.image, cleanLink)
+            val effectiveImage = movieMeta.image.takeIf { it.isNotBlank() } ?: fallbackImage
+            val resolvedImageUrl = remember(effectiveImage, cleanLink) {
+                resolveMediaImageUrl(effectiveImage, cleanLink)
             }
 
             val refererHeader = remember(resolvedImageUrl) {

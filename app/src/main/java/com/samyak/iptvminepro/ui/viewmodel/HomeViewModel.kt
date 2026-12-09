@@ -12,12 +12,25 @@ import com.samyak.iptvminepro.model.VegaProvider
 import com.samyak.iptvminepro.provider.ExtensionRepository
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.provider.VegaProviderRunner
+import com.samyak.iptvminepro.provider.VertexEngineManager
+import com.vertex.providerengine.models.CatalogItem
+import com.vertex.providerengine.models.MediaPost
+import com.vertex.providerengine.models.ProviderConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class VertexHomeSection(
+    val providerId: String,
+    val providerName: String,
+    val catalog: CatalogItem,
+    val posts: List<MediaPost>
+)
 
 /**
  * Activity-scoped ViewModel that caches the Home screen VOD movie data.
@@ -30,6 +43,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
     private val runner = VegaProviderRunner(context)
     private val providerRepo = ProviderRepository(context)
+    private val vertexEngine by lazy { VertexEngineManager.getInstance(context) }
 
     override fun onCleared() {
         super.onCleared()
@@ -43,6 +57,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _moviesByCategory = MutableStateFlow<Map<VegaCatalog, List<VegaPost>>>(emptyMap())
     val moviesByCategory: StateFlow<Map<VegaCatalog, List<VegaPost>>> = _moviesByCategory.asStateFlow()
+
+    private val _isVertexLoading = MutableStateFlow(false)
+    val isVertexLoading: StateFlow<Boolean> = _isVertexLoading.asStateFlow()
+
+    private val _vertexSections = MutableStateFlow<List<VertexHomeSection>>(emptyList())
+    val vertexSections: StateFlow<List<VertexHomeSection>> = _vertexSections.asStateFlow()
 
     private val _selectedProvider = MutableStateFlow<Provider?>(null)
     val selectedProvider: StateFlow<Provider?> = _selectedProvider.asStateFlow()
@@ -58,6 +78,116 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var inFlightExtensions: Set<String>? = null
     private var inFlightProviderSignature: Pair<List<String>, String?>? = null
     private var loadJob: Job? = null
+
+    private var vertexLoadJob: Job? = null
+    private var lastVertexSignature: List<Pair<String, Long?>>? = null
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            vertexEngine.configStore.observeAll().collect { configs ->
+                loadVertexWebsites(configs)
+            }
+        }
+    }
+
+    private fun loadVertexWebsites(configs: List<ProviderConfig>, forceRefresh: Boolean = false) {
+        val enabled = configs.filter { it.enabled }
+        val signature = enabled.map { it.id to it.lastSuccessfulDiscovery }
+        if (!forceRefresh && signature == lastVertexSignature && _vertexSections.value.isNotEmpty()) {
+            return
+        }
+
+        if (enabled.isEmpty()) {
+            vertexLoadJob?.cancel()
+            vertexEngine.registry.syncConfigs(emptyList())
+            _isVertexLoading.value = false
+            _vertexSections.value = emptyList()
+            lastVertexSignature = signature
+            return
+        }
+
+        vertexLoadJob?.cancel()
+        vertexLoadJob = viewModelScope.launch(Dispatchers.IO) {
+            vertexEngine.registry.syncConfigs(enabled)
+            _isVertexLoading.value = true
+            try {
+                val sections = mutableListOf<VertexHomeSection>()
+                for (config in enabled) {
+                    val provider = vertexEngine.registry.getById(config.id)
+                        ?: vertexEngine.registry.registerFromConfig(config)
+                    val catalogRes = if (forceRefresh) provider.refreshCatalog() else provider.getCatalog()
+                    val catalogs = catalogRes.data.orEmpty()
+                        .ifEmpty { config.lastReport?.catalogs.orEmpty() }
+                        .take(6)
+
+                    if (catalogs.isEmpty()) {
+                        val posts = provider.getPosts(
+                            filter = config.baseUrl,
+                            page = 1,
+                            forceRefresh = forceRefresh
+                        ).data?.items.orEmpty()
+                            .ifEmpty { config.lastReport?.initialPosts.orEmpty() }
+                        if (posts.isNotEmpty()) {
+                            sections.add(
+                                VertexHomeSection(
+                                    providerId = config.id,
+                                    providerName = config.name,
+                                    catalog = CatalogItem(
+                                        id = "home_${config.id}",
+                                        title = "Home",
+                                        category = "Home",
+                                        filter = config.baseUrl,
+                                        isHome = true
+                                    ),
+                                    posts = posts.take(15)
+                                )
+                            )
+                            _vertexSections.value = sections.toList()
+                        }
+                    } else {
+                        for (cat in catalogs) {
+                            try {
+                                val posts = if (cat.isHome && !forceRefresh &&
+                                    config.lastReport?.initialPosts?.isNotEmpty() == true
+                                ) {
+                                    config.lastReport!!.initialPosts
+                                } else {
+                                    provider.getPosts(
+                                        filter = cat.filter,
+                                        page = 1,
+                                        forceRefresh = forceRefresh
+                                    ).data?.items.orEmpty()
+                                }
+                                if (posts.isNotEmpty()) {
+                                    sections.add(
+                                        VertexHomeSection(
+                                            providerId = config.id,
+                                            providerName = config.name,
+                                            catalog = cat,
+                                            posts = posts.take(15)
+                                        )
+                                    )
+                                    _vertexSections.value = sections.toList()
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("HomeViewModel", "Vertex category failed (${cat.title}): ${e.message}")
+                            }
+                        }
+                    }
+                }
+                _vertexSections.value = sections.toList()
+                lastVertexSignature = if (sections.isNotEmpty()) signature else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "Error loading Vertex websites: ${e.message}", e)
+            } finally {
+                _isVertexLoading.value = false
+            }
+        }
+    }
 
     companion object {
         internal fun orderProvidersByPreference(

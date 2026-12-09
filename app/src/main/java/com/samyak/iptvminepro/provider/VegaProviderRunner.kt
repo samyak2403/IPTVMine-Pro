@@ -2070,7 +2070,89 @@ class VegaProviderRunner(private val context: Context) {
         posts
     }
 
-    suspend fun getMeta(repoUrl: String, providerValue: String, link: String): VegaMeta = runnerMutex.withLock {
+    private suspend fun resolveVertexProvider(repoUrl: String): com.vertex.providerengine.provider.Provider? =
+        withContext(Dispatchers.IO) {
+            if (!repoUrl.startsWith("vertex://")) return@withContext null
+            val providerId = repoUrl.removePrefix("vertex://")
+            val engine = VertexEngineManager.getInstance(context)
+            engine.registry.getById(providerId)
+                ?: engine.configStore.getById(providerId)?.let { engine.registry.registerFromConfig(it) }
+        }
+
+    suspend fun getMeta(repoUrl: String, providerValue: String, link: String): VegaMeta {
+        resolveVertexProvider(repoUrl)?.let { vertexProvider ->
+            val meta = withContext(Dispatchers.IO) { vertexProvider.getMetadata(link).data }
+                ?: return VegaMeta("", "", "", "", "movie", emptyList())
+            val isSeries = meta.contentType == com.vertex.providerengine.models.ContentType.SERIES ||
+                meta.seasonUrls.isNotEmpty()
+            val mappedLinks = when {
+                meta.seasonUrls.isNotEmpty() -> meta.seasonUrls.map { season ->
+                    VegaLink(
+                        title = season.title,
+                        episodesLink = season.seasonUrl,
+                        seasonNumber = season.seasonNumber.toString()
+                    )
+                }
+                meta.linkList.isNotEmpty() -> meta.linkList.map { group ->
+                    VegaLink(
+                        title = group.title,
+                        episodesLink = group.episodesLink,
+                        directLinks = group.directLinks.map { dl ->
+                            VegaDirectLink(title = dl.title, link = dl.link, type = dl.type)
+                        }
+                    )
+                }
+                meta.discoveredStreams.isNotEmpty() -> listOf(
+                    VegaLink(
+                        title = "Watch Now",
+                        directLinks = meta.discoveredStreams.map { s ->
+                            VegaDirectLink(
+                                title = listOfNotNull(s.server.takeIf { it.isNotBlank() }, s.quality).joinToString(" ").ifBlank { s.format.name },
+                                link = s.url,
+                                type = if (s.format == com.vertex.providerengine.models.StreamFormat.HLS) "hls" else "mp4"
+                            )
+                        }
+                    )
+                )
+                meta.isCategoryListing && meta.listingPosts.isNotEmpty() -> listOf(
+                    VegaLink(
+                        title = meta.title.ifBlank { "Items" },
+                        directLinks = meta.listingPosts.map { p ->
+                            VegaDirectLink(
+                                title = p.title,
+                                link = p.contentUrl,
+                                type = "movie",
+                                image = p.imageUrl
+                            )
+                        }
+                    )
+                )
+                else -> listOf(
+                    VegaLink(
+                        title = "Play",
+                        directLinks = listOf(
+                            VegaDirectLink(
+                                title = meta.title.ifBlank { "Stream" },
+                                link = meta.sourceUrl ?: link,
+                                type = if (isSeries) "series" else "movie"
+                            )
+                        )
+                    )
+                )
+            }
+            return VegaMeta(
+                title = meta.title,
+                synopsis = meta.description.orEmpty(),
+                image = meta.poster ?: meta.backdrop ?: "",
+                imdbId = meta.imdbId.orEmpty(),
+                type = if (isSeries) "series" else "movie",
+                linkList = mappedLinks
+            )
+        }
+        return getVegaMeta(repoUrl, providerValue, link)
+    }
+
+    private suspend fun getVegaMeta(repoUrl: String, providerValue: String, link: String): VegaMeta = runnerMutex.withLock {
         loadScraperInternal(repoUrl, providerValue)
         val safeLink = link.replace("\\", "\\\\").replace("'", "\\'")
         val jsCode = """
@@ -2182,6 +2264,21 @@ class VegaProviderRunner(private val context: Context) {
             cleanL.contains(".m3u8?") || cleanL.contains(".mp4?") || cleanL.contains(".mkv?")
         if (isDirectMedia) {
             return attachJarCookies(listOf(VegaStream("Direct Source", link.trim(), "mp4", "HD")))
+        }
+        resolveVertexProvider(repoUrl)?.let { vertexProvider ->
+            val streams = withContext(Dispatchers.IO) {
+                vertexProvider.getStreams(link).data.orEmpty()
+                    .filter { it.format != com.vertex.providerengine.models.StreamFormat.EMBED }
+            }
+            return streams.map { s ->
+                VegaStream(
+                    server = s.server.ifBlank { s.format.name },
+                    link = s.url,
+                    type = s.format.name.lowercase(),
+                    quality = s.quality?.takeIf { it.isNotBlank() } ?: "Auto",
+                    headers = s.headers.takeIf { it.isNotEmpty() }
+                )
+            }
         }
 
         // Check if link is a JSON string with a direct playable media URL inside
@@ -2425,7 +2522,36 @@ class VegaProviderRunner(private val context: Context) {
             seasonNumber = parsed.seasonNumber
         )
 
-    suspend fun getEpisodes(repoUrl: String, providerValue: String, url: String): List<VegaLink> = runnerMutex.withLock {
+    suspend fun getEpisodes(repoUrl: String, providerValue: String, url: String): List<VegaLink> {
+        resolveVertexProvider(repoUrl)?.let { vertexProvider ->
+            val cleanInputUrl = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(url) ?: return emptyList()
+            val eps = withContext(Dispatchers.IO) { vertexProvider.getEpisodes(cleanInputUrl).data.orEmpty() }
+            return eps.map { ep ->
+                VegaLink(
+                    title = ep.title,
+                    episodesLink = ep.episodeUrl,
+                    directLinks = listOf(
+                        VegaDirectLink(
+                            title = ep.title,
+                            link = ep.episodeUrl,
+                            type = "series",
+                            image = ep.thumbnail,
+                            duration = ep.duration,
+                            episodeNumber = ep.episodeNumber?.toString(),
+                            seasonNumber = ep.seasonNumber?.toString()
+                        )
+                    ),
+                    image = ep.thumbnail,
+                    duration = ep.duration,
+                    episodeNumber = ep.episodeNumber?.toString(),
+                    seasonNumber = ep.seasonNumber?.toString()
+                )
+            }
+        }
+        return getVegaEpisodes(repoUrl, providerValue, url)
+    }
+
+    private suspend fun getVegaEpisodes(repoUrl: String, providerValue: String, url: String): List<VegaLink> = runnerMutex.withLock {
         val cleanInputUrl = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(url) ?: return@withLock emptyList()
 
         suspend fun runEpisodesJs(): List<VegaLink> {

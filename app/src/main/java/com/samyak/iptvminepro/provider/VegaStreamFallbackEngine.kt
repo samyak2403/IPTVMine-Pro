@@ -103,6 +103,8 @@ object VegaStreamFallbackEngine {
             message = null
         )?.let { return it }
 
+        if (repoUrl.startsWith("vertex://")) return lastResortFallback
+
         // 2. Try other direct links under the same server
         val allServers = currentMeta?.linkList ?: emptyList()
         val currentServer = allServers.firstOrNull { server ->

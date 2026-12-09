@@ -99,6 +99,7 @@ import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
+import com.samyak.iptvminepro.ui.screens.movies.VertexCategoryScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieSearchScreen
 import com.samyak.iptvminepro.ui.screens.movies.MoviesScreen
 import com.samyak.iptvminepro.ui.screens.settings.DownloadsScreen
@@ -112,6 +113,7 @@ import com.samyak.iptvminepro.ui.screens.settings.SettingsScreen
 import com.samyak.iptvminepro.ui.screens.provider.AddProviderScreen
 import com.samyak.iptvminepro.ui.screens.provider.ProviderListScreen
 import com.samyak.iptvminepro.ui.screens.provider.SetupExtensionsScreen
+import com.samyak.iptvminepro.ui.screens.provider.VertexWebsiteScreen
 import com.samyak.iptvminepro.ui.theme.IPTVMineProTheme
 import com.samyak.iptvminepro.ui.viewmodel.MoviesViewModel
 import com.samyak.iptvminepro.ui.viewmodel.HomeViewModel
@@ -197,12 +199,14 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object AddProvider : Screen("add_provider", "Add Provider", { })
     object AddProviderHelp : Screen("add_provider_help", "Add Provider Sources", { })
     object ProviderList : Screen("provider_list", "Provider List", { })
+    object VertexWebsite : Screen("vertex_website", "Vertex Website", { })
+    object VertexCategory : Screen("vertex_category?providerId={providerId}&title={title}&filter={filter}", "Vertex Category", { })
     object VideoList : Screen("video_list", "My Videos", { })
     object CategoryDetail : Screen("category_detail/{categoryName}", "Category Detail", { })
     object About : Screen("about", "About App", { })
     object Extensions : Screen("extensions", "Extensions", { })
     object SetupExtensions : Screen("setup_extensions", "Extensions", { })
-    object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Movie Detail", { })
+    object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}&fallbackImage={fallbackImage}", "Movie Detail", { })
     object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
     object MovieSearch : Screen("movie_search", "Movie Search", { })
     object Downloads : Screen("downloads", "Downloads", { })
@@ -238,6 +242,8 @@ fun MainApp() {
         currentRoute != Screen.AddProvider.route &&
         currentRoute != Screen.AddProviderHelp.route &&
         currentRoute != Screen.ProviderList.route &&
+        currentRoute != Screen.VertexWebsite.route &&
+        currentRoute != Screen.VertexCategory.route &&
         currentRoute != Screen.CategoryDetail.route &&
         currentRoute != Screen.MovieDetail.route &&
         currentRoute != Screen.About.route &&
@@ -550,6 +556,7 @@ fun MainApp() {
             if (currentRoute != null && 
                 currentRoute != Screen.MovieDetail.route &&
                 currentRoute != Screen.CategoryMovies.route &&
+                currentRoute != Screen.VertexCategory.route &&
                 currentRoute != Screen.Extensions.route &&
                 currentRoute != Screen.SetupExtensions.route &&
                 currentRoute != Screen.MovieSearch.route &&
@@ -588,6 +595,7 @@ fun MainApp() {
                             val title = when (currentRoute) {
                                 Screen.Television.route -> "Television"
                                 Screen.ProviderList.route -> "Manage Providers"
+                                Screen.VertexWebsite.route -> "Vertex Website"
                                 Screen.AddProvider.route -> "Add Provider"
                                 Screen.AddProviderHelp.route -> "Add Provider Sources"
                                 Screen.About.route -> "About App"
@@ -637,6 +645,7 @@ fun MainApp() {
                                 )
                             }
                         } else if (currentRoute == Screen.ProviderList.route ||
+                            currentRoute == Screen.VertexWebsite.route ||
                             currentRoute == Screen.AddProvider.route ||
                             currentRoute == Screen.AddProviderHelp.route ||
                             currentRoute == Screen.CategoryDetail.route ||
@@ -713,7 +722,16 @@ fun MainApp() {
                                     Icon(painterResource(id = R.drawable.ic_search), contentDescription = "Search TV Channels", tint = Color.White)
                                 }
                             }
+                        } else if (currentRoute == Screen.ProviderList.route) {
+                            IconButton(onClick = { navController.navigate(Screen.VertexWebsite.route) }) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_flash),
+                                    contentDescription = "Vertex Website",
+                                    tint = Color.White
+                                )
+                            }
                         } else if (currentRoute != Screen.ProviderList.route &&
+                            currentRoute != Screen.VertexWebsite.route &&
                             currentRoute != Screen.AddProvider.route &&
                             currentRoute != Screen.AddProviderHelp.route &&
                             currentRoute != Screen.CategoryDetail.route &&
@@ -749,6 +767,7 @@ fun MainApp() {
         val currentRoute = navBackStackEntry?.destination?.route
         val isFullScreenRoute = currentRoute == Screen.MovieDetail.route ||
             currentRoute == Screen.CategoryMovies.route ||
+            currentRoute == Screen.VertexCategory.route ||
             currentRoute == Screen.Extensions.route ||
             currentRoute == Screen.SetupExtensions.route ||
             currentRoute == Screen.MovieSearch.route ||
@@ -883,17 +902,24 @@ fun MainApp() {
                 arguments = listOf(
                     navArgument("link") { type = NavType.StringType },
                     navArgument("providerUrl") { type = NavType.StringType },
-                    navArgument("scraperValue") { type = NavType.StringType }
+                    navArgument("scraperValue") { type = NavType.StringType },
+                    navArgument("fallbackImage") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = ""
+                    }
                 )
             ) { backStackEntry ->
                 val link = backStackEntry.arguments?.getString("link") ?: ""
                 val providerUrl = backStackEntry.arguments?.getString("providerUrl") ?: ""
                 val scraperValue = backStackEntry.arguments?.getString("scraperValue") ?: ""
+                val fallbackImage = backStackEntry.arguments?.getString("fallbackImage") ?: ""
                 MovieDetailScreen(
                     link = link,
                     providerUrl = providerUrl,
                     scraperValue = scraperValue,
-                    navController = navController
+                    navController = navController,
+                    fallbackImage = fallbackImage
                 )
             }
             composable(
@@ -986,6 +1012,50 @@ fun MainApp() {
                     viewModel = channelsViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onAddProvider = { navController.navigate(Screen.AddProvider.route) }
+                )
+            }
+            composable(Screen.VertexWebsite.route) {
+                VertexWebsiteScreen(
+                    onWebsiteSaved = {
+                        // Home reloads itself: HomeViewModel observes configStore, which emits on save.
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = false
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable(
+                route = Screen.VertexCategory.route,
+                arguments = listOf(
+                    navArgument("providerId") { type = NavType.StringType },
+                    navArgument("title") { type = NavType.StringType },
+                    navArgument("filter") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val providerId = backStackEntry.arguments?.getString("providerId") ?: ""
+                val title = backStackEntry.arguments?.getString("title") ?: ""
+                val filter = backStackEntry.arguments?.getString("filter") ?: ""
+                VertexCategoryScreen(
+                    providerId = providerId,
+                    categoryTitle = title,
+                    categoryFilter = filter,
+                    onNavigateBack = { navController.popBackStack() },
+                    onPostClick = { post ->
+                        val encodedId = android.net.Uri.encode(providerId)
+                        if (post.isCategoryCard) {
+                            val encodedTitle = android.net.Uri.encode(post.title)
+                            val encodedFilter = android.net.Uri.encode(post.contentUrl)
+                            navController.navigate("vertex_category?providerId=$encodedId&title=$encodedTitle&filter=$encodedFilter")
+                        } else {
+                            val encodedLink = android.net.Uri.encode(post.contentUrl)
+                            val encodedProviderUrl = android.net.Uri.encode("vertex://$providerId")
+                            val encodedImage = android.net.Uri.encode(post.imageUrl.orEmpty())
+                            navController.navigate("movie_detail?link=$encodedLink&providerUrl=$encodedProviderUrl&scraperValue=vertex&fallbackImage=$encodedImage")
+                        }
+                    }
                 )
             }
             composable(Screen.VideoList.route) {

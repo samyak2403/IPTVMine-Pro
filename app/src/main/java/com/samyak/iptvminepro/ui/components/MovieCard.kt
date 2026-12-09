@@ -9,12 +9,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -69,28 +67,31 @@ fun MovieCard(
         }
     }
 
-    Card(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(0.7f) // Movie poster ratio
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBlackTheme) Color(0xFF121212) else Color(0xFF1D1B26)
-        ),
-        border = when {
-            isFocused -> BorderStroke(2.dp, androidx.compose.material3.MaterialTheme.colorScheme.primary)
-            isBlackTheme -> BorderStroke(1.dp, Color(0xFF262626))
-            else -> null
-        },
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = if (isFocused) 8.dp else 2.dp
-        )
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.7f),
+            shape = RoundedCornerShape(10.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isBlackTheme) Color(0xFF121212) else Color(0xFF1D1B26)
+            ),
+            border = when {
+                isFocused -> BorderStroke(2.dp, androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                isBlackTheme -> BorderStroke(1.dp, Color(0xFF262626))
+                else -> null
+            },
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = if (isFocused) 8.dp else 2.dp
+            )
+        ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(resolvedImageUrl)
@@ -106,33 +107,19 @@ fun MovieCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2C2A36)) // Fallback background color
+                    .background(Color(0xFF2C2A36))
             )
-            
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.5f)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.95f))
-                        )
-                    )
-                    .padding(10.dp),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                Text(
-                    text = movie.title,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 15.sp
-                )
-            }
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = movie.title,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
     }
 }

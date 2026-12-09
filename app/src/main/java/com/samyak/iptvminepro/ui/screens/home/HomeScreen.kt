@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.PlayCircleFilled
@@ -60,6 +61,8 @@ fun HomeScreen(
     // Returning from MovieDetailScreen reuses cached data; no API call, no spinner.
     val isMoviesLoading by homeViewModel.isMoviesLoading.collectAsState()
     val moviesByCategory by homeViewModel.moviesByCategory.collectAsState()
+    val isVertexLoading by homeViewModel.isVertexLoading.collectAsState()
+    val vertexSections by homeViewModel.vertexSections.collectAsState()
     val selectedProvider by homeViewModel.selectedProvider.collectAsState()
     val selectedScraper by homeViewModel.selectedScraper.collectAsState()
 
@@ -80,8 +83,14 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val hasAnyContent = channels.isNotEmpty() ||
+            moviesByCategory.isNotEmpty() ||
+            vertexSections.isNotEmpty() ||
+            videoProviders.isNotEmpty()
+        val anyLoading = isLoading || isMoviesLoading || isVertexLoading
+
         Box(modifier = Modifier.fillMaxSize()) {
-            if ((isLoading && channels.isEmpty()) || (isMoviesLoading && moviesByCategory.isEmpty())) {
+            if (anyLoading && !hasAnyContent) {
                 com.samyak.iptvminepro.ui.components.HomeShimmerPlaceholder(
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
@@ -99,6 +108,78 @@ fun HomeScreen(
                                 count = videoProviders.size,
                                 onClick = { navController.navigate("video_list") }
                             )
+                        }
+                    }
+
+                    if (vertexSections.isNotEmpty()) {
+                        items(
+                            items = vertexSections,
+                            key = { "${it.providerId}_${it.catalog.id}" }
+                        ) { section ->
+                            val sectionTitle = if (section.catalog.isHome) {
+                                section.providerName
+                            } else {
+                                "${section.providerName} · ${section.catalog.title}"
+                            }
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val encodedId = Uri.encode(section.providerId)
+                                            val encodedTitle = Uri.encode(sectionTitle)
+                                            val encodedFilter = Uri.encode(section.catalog.filter)
+                                            navController.navigate("vertex_category?providerId=$encodedId&title=$encodedTitle&filter=$encodedFilter")
+                                        }
+                                        .padding(bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = sectionTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "View All",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    itemsIndexed(
+                                        items = section.posts,
+                                        key = { idx, post -> "${idx}_${post.contentUrl}" }
+                                    ) { _, post ->
+                                        MovieCard(
+                                            movie = VegaPost(
+                                                title = post.title,
+                                                link = post.contentUrl,
+                                                image = post.imageUrl.orEmpty()
+                                            ),
+                                            onClick = {
+                                                val encodedId = Uri.encode(section.providerId)
+                                                if (post.isCategoryCard) {
+                                                    val encodedTitle = Uri.encode(post.title)
+                                                    val encodedFilter = Uri.encode(post.contentUrl)
+                                                    navController.navigate("vertex_category?providerId=$encodedId&title=$encodedTitle&filter=$encodedFilter")
+                                                } else {
+                                                    val encodedLink = Uri.encode(post.contentUrl)
+                                                    val encodedProviderUrl = Uri.encode("vertex://${section.providerId}")
+                                                    val encodedImage = Uri.encode(post.imageUrl.orEmpty())
+                                                    navController.navigate("movie_detail?link=$encodedLink&providerUrl=$encodedProviderUrl&scraperValue=vertex&fallbackImage=$encodedImage")
+                                                }
+                                            },
+                                            modifier = Modifier.width(130.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -192,7 +273,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    } else if (!isLoading && !isMoviesLoading && moviesByCategory.isEmpty() && videoProviders.isEmpty()) {
+                    } else if (!anyLoading && !hasAnyContent) {
                         item {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(32.dp),
@@ -215,7 +296,7 @@ fun HomeScreen(
             }
 
             // Overlay loading indicator for background fetches
-            if ((isLoading && channels.isNotEmpty()) || (isMoviesLoading && moviesByCategory.isNotEmpty())) {
+            if (anyLoading && hasAnyContent) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
                     color = MaterialTheme.colorScheme.primary

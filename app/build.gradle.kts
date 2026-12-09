@@ -11,8 +11,8 @@ android {
         applicationId = "com.samyak.iptvminepro"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.1.3"
+        versionCode = 14
+        versionName = "1.1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -82,6 +82,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.zxing.android.embedded)
     implementation(libs.newpipe.extractor)
+    implementation(libs.vertex.provider.engine)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 
     implementation(project(":Player"))
