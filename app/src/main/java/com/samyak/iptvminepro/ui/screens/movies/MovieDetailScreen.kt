@@ -5,7 +5,10 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -36,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -79,9 +83,12 @@ import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundPreferenceMana
 import com.samyak.iptvminepro.ui.theme.ColorPrimary
 import com.samyak.iptvminepro.ui.theme.ColorPrimaryDark
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
+import com.samyak.iptvminepro.utils.CinemetaExtrasResolver
+import com.samyak.iptvminepro.utils.CreditPerson
 import com.samyak.iptvminepro.utils.EpisodeBadgeMeta
 import com.samyak.iptvminepro.utils.EpisodeMetadata
 import com.samyak.iptvminepro.utils.EpisodeThumbnailResolver
+import com.samyak.iptvminepro.utils.MovieExtras
 import com.samyak.iptvminepro.utils.ResolvedTrailer
 import com.samyak.iptvminepro.utils.TitleUtils
 import com.samyak.iptvminepro.utils.TrailerResolver
@@ -688,58 +695,92 @@ fun MovieDetailScreen(
                     }
                 }
 
-                // Synopsis/Description
-                if (movieMeta.synopsis.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .offset(y = (-64).dp)
-                    ) {
-                        Text(
-                            text = "Synopsis",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                val isSeries = movieMeta.type.equals("series", ignoreCase = true) ||
+                    movieMeta.linkList.any { it.episodesLink != null } ||
+                    movieMeta.linkList.any { link ->
+                        link.directLinks?.any { dl ->
+                            dl.title.contains("episode", ignoreCase = true) ||
+                            dl.title.contains("ep ", ignoreCase = true) ||
+                            Regex("(?i)\\bep?\\s*\\d{1,3}\\b").containsMatchIn(dl.title)
+                        } == true
+                    }
+
+                var selectedDetailTab by remember(cleanLink) { mutableIntStateOf(0) }
+                var movieExtras by remember(cleanLink) { mutableStateOf<MovieExtras?>(null) }
+                var isLoadingExtras by remember(cleanLink) { mutableStateOf(false) }
+
+                LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
+                    isLoadingExtras = true
+                    try {
+                        movieExtras = CinemetaExtrasResolver.fetchExtras(
+                            imdbId = movieMeta.imdbId,
+                            title = movieMeta.title,
+                            isSeries = isSeries
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = movieMeta.synopsis,
-                            fontSize = 14.sp,
-                            color = Color(0xFF9CA3AF),
-                            lineHeight = 20.sp
-                        )
+                    } finally {
+                        isLoadingExtras = false
                     }
                 }
 
-                // Links / Season Packages
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .offset(y = (-44).dp)
+                        .offset(y = (-64).dp)
                 ) {
-                    val isSeries = movieMeta.type.equals("series", ignoreCase = true) ||
-                        movieMeta.linkList.any { it.episodesLink != null } ||
-                        movieMeta.linkList.any { link ->
-                            link.directLinks?.any { dl ->
-                                dl.title.contains("episode", ignoreCase = true) ||
-                                dl.title.contains("ep ", ignoreCase = true) ||
-                                Regex("(?i)\\bep?\\s*\\d{1,3}\\b").containsMatchIn(dl.title)
-                            } == true
-                        }
+                    DetailCapsuleTabs(
+                        tabs = listOf("Overview", "Cast", "Crew", "Photos", "Similar"),
+                        selectedIndex = selectedDetailTab,
+                        onSelect = { selectedDetailTab = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    )
 
-                    var episodeMetadata by remember(cleanLink) {
-                        mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
-                    }
-                    LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
-                        if (isSeries) {
-                            episodeMetadata = EpisodeThumbnailResolver.fetchEpisodeMetadata(
-                                imdbId = movieMeta.imdbId,
-                                seriesTitle = movieMeta.title
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    when (selectedDetailTab) {
+                        0 -> {
+                            // Synopsis/Description
+                            if (movieMeta.synopsis.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                ) {
+                                    Text(
+                                        text = "Synopsis",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = movieMeta.synopsis,
+                                        fontSize = 14.sp,
+                                        color = Color(0xFF9CA3AF),
+                                        lineHeight = 20.sp
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(20.dp))
+                            }
+
+                            // Links / Season Packages
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            ) {
+                                var episodeMetadata by remember(cleanLink) {
+                                    mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
+                                }
+                                LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
+                                    if (isSeries) {
+                                        episodeMetadata = EpisodeThumbnailResolver.fetchEpisodeMetadata(
+                                            imdbId = movieMeta.imdbId,
+                                            seriesTitle = movieMeta.title
+                                        )
+                                    }
+                                }
 
                     Text(
                         text = if (isSeries) "Seasons & Episodes" else "Stream / Download Options",
@@ -1159,6 +1200,40 @@ fun MovieDetailScreen(
                                                 Text("No streaming sources available.", color = Color.Gray, fontSize = 13.sp)
                                             }
                                         }
+                                }
+                            }
+                        }
+                        1 -> {
+                            CreditsSection(
+                                title = "Cast",
+                                people = movieExtras?.cast.orEmpty(),
+                                isLoading = isLoadingExtras,
+                                emptyMessage = "No cast information available.",
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        2 -> {
+                            CreditsSection(
+                                title = "Crew",
+                                people = movieExtras?.crew.orEmpty(),
+                                isLoading = isLoadingExtras,
+                                emptyMessage = "No crew information available.",
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        3 -> {
+                            PhotosSection(
+                                photos = movieExtras?.photos.orEmpty(),
+                                isLoading = isLoadingExtras,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        4 -> {
+                            EmptyDetailTabState(
+                                message = "No similar titles available.",
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(80.dp))
@@ -1360,6 +1435,263 @@ fun MovieDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailCapsuleTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF141416))
+            .border(1.dp, Color(0xFF27272A), RoundedCornerShape(50))
+            .padding(4.dp)
+    ) {
+        val segmentWidth = maxWidth / tabs.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "detailTabIndicator"
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF0A0A0C))
+                .border(1.dp, Color(0xFF3F3F46), RoundedCornerShape(50))
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            tabs.forEachIndexed { index, title ->
+                val isSelected = selectedIndex == index
+                val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val pressScale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.96f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+                    label = "detailTabPressScale"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .scale(pressScale)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelect(index) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        color = if (isSelected) Color.White else Color(0xFF9CA3AF),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        letterSpacing = (-0.1).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditsSection(
+    title: String,
+    people: List<CreditPerson>,
+    isLoading: Boolean,
+    emptyMessage: String,
+    modifier: Modifier = Modifier
+) {
+    when {
+        isLoading && people.isEmpty() -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFF26A69A),
+                    modifier = Modifier.size(26.dp),
+                    strokeWidth = 2.5.dp
+                )
+            }
+        }
+        people.isEmpty() -> {
+            EmptyDetailTabState(message = emptyMessage, modifier = modifier)
+        }
+        else -> {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                val context = LocalContext.current
+                people.chunked(2).forEach { rowPeople ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowPeople.forEach { person ->
+                            Column(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.74f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF1A1A20)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = person.name.firstOrNull()?.uppercase() ?: "?",
+                                        color = Color(0xFF6B7280),
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (person.imageUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(person.imageUrl)
+                                                .addHeader(
+                                                    "User-Agent",
+                                                    "IPTVMinePro/1.0 (https://github.com/samyak2403/IPTVMine-Pro)"
+                                                )
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = person.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = person.name,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (person.role.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = person.role,
+                                        color = Color(0xFF9CA3AF),
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        if (rowPeople.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotosSection(
+    photos: List<String>,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    when {
+        isLoading && photos.isEmpty() -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFF26A69A),
+                    modifier = Modifier.size(26.dp),
+                    strokeWidth = 2.5.dp
+                )
+            }
+        }
+        photos.isEmpty() -> {
+            EmptyDetailTabState(message = "No photos available.", modifier = modifier)
+        }
+        else -> {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                photos.chunked(2).forEach { rowPhotos ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowPhotos.forEach { url ->
+                            AsyncImage(
+                                model = url,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1A1A20))
+                            )
+                        }
+                        if (rowPhotos.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyDetailTabState(
+    message: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = message,
+            color = Color(0xFF9CA3AF),
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

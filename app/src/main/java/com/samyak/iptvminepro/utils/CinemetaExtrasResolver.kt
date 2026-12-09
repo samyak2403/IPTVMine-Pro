@@ -4,10 +4,15 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class CreditPerson(
@@ -23,42 +28,225 @@ data class MovieExtras(
 )
 
 /**
- * Fetches Cast, Crew, and Photo URLs from Cinemeta using IMDb ID (or title search fallback).
+ * Fetches Cast, Crew, and Photo URLs by combining Cinemeta (top-billed cast & photos),
+ * Wikidata SPARQL (full cast with character roles & crew), TVMaze (series cast),
+ * and IMDb Suggestions (IMDb ID fallback & person headshots).
  */
 object CinemetaExtrasResolver {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
+
+    private val imdbIdRegex = Regex("tt\\d+")
+    private val rawWikidataIdRegex = Regex("^Q\\d+$")
+    private val personImageCache = ConcurrentHashMap<String, String>()
 
     suspend fun fetchExtras(
         imdbId: String,
         title: String,
         isSeries: Boolean
     ): MovieExtras = withContext(Dispatchers.IO) {
-        val type = if (isSeries) "series" else "movie"
-        val cleanImdb = imdbId.trim().takeIf { it.startsWith("tt") }
-            ?: searchImdbId(TitleUtils.getSearchableTitle(title), type)
-            ?: return@withContext MovieExtras()
+        val primaryType = if (isSeries) "series" else "movie"
+        val altType = if (isSeries) "movie" else "series"
+        val searchableTitle = TitleUtils.getSearchableTitle(title).ifBlank { title.trim() }
 
-        val root = getJson("https://v3-cinemeta.strem.io/meta/$type/$cleanImdb.json")
-            ?: return@withContext MovieExtras()
-        val meta = root.getAsJsonObject("meta") ?: return@withContext MovieExtras()
+        val resolvedImdb = imdbIdRegex.find(imdbId)?.value
+            ?: searchCinemetaImdbId(searchableTitle, primaryType)
+            ?: searchCinemetaImdbId(searchableTitle, altType)
+            ?: searchImdbSuggestionId(searchableTitle)
+
+        if (resolvedImdb.isNullOrBlank()) {
+            return@withContext MovieExtras()
+        }
+
+        val (cinemetaResult, wikidataResult, tvMazeCast) = coroutineScope {
+            val cinemetaDeferred = async {
+                val primaryMeta = fetchCinemetaMeta(resolvedImdb, primaryType)
+                val fallbackMeta = if (
+                    primaryMeta == null ||
+                    (parseCast(primaryMeta).isEmpty() && parseCrew(primaryMeta).isEmpty())
+                ) {
+                    fetchCinemetaMeta(resolvedImdb, altType)
+                } else {
+                    null
+                }
+                val meta = primaryMeta ?: fallbackMeta
+                if (meta == null) {
+                    Triple(emptyList<CreditPerson>(), emptyList<CreditPerson>(), emptyList<String>())
+                } else {
+                    val c = parseCast(meta).ifEmpty { fallbackMeta?.let(::parseCast).orEmpty() }
+                    val cr = parseCrew(meta).ifEmpty { fallbackMeta?.let(::parseCrew).orEmpty() }
+                    val ph = parsePhotos(meta).ifEmpty { fallbackMeta?.let(::parsePhotos).orEmpty() }
+                    Triple(c, cr, ph)
+                }
+            }
+            val wikidataDeferred = async { fetchWikidataCredits(resolvedImdb) }
+            val tvMazeDeferred = async {
+                if (isSeries) fetchTvMazeCast(resolvedImdb) else emptyList()
+            }
+            Triple(cinemetaDeferred.await(), wikidataDeferred.await(), tvMazeDeferred.await())
+        }
+
+        val (cinemetaCast, cinemetaCrew, photos) = cinemetaResult
+        val (wikidataCast, wikidataCrew) = wikidataResult
+
+        // Merge in priority order: TVMaze (series roles+images) / Cinemeta (top-billed) + Wikidata (full cast)
+        val mergedCast = mergeCredits(
+            primary = if (tvMazeCast.isNotEmpty()) tvMazeCast else cinemetaCast,
+            secondary = if (tvMazeCast.isNotEmpty()) cinemetaCast + wikidataCast else wikidataCast
+        ).take(32)
+
+        val mergedCrew = mergeCredits(
+            primary = cinemetaCrew,
+            secondary = wikidataCrew
+        ).take(20)
+
+        val (enrichedCast, enrichedCrew) = coroutineScope {
+            val castJob = async { enrichPersonImages(mergedCast, maxLookups = 24) }
+            val crewJob = async { enrichPersonImages(mergedCrew, maxLookups = 12) }
+            castJob.await() to crewJob.await()
+        }
 
         MovieExtras(
-            cast = parseCast(meta),
-            crew = parseCrew(meta),
-            photos = parsePhotos(meta)
+            cast = enrichedCast,
+            crew = enrichedCrew,
+            photos = photos
         )
     }
 
-    private fun searchImdbId(title: String, type: String): String? {
+    internal fun mergeCredits(
+        primary: List<CreditPerson>,
+        secondary: List<CreditPerson>
+    ): List<CreditPerson> {
+        val byKey = LinkedHashMap<String, CreditPerson>()
+        fun addOrEnrich(person: CreditPerson) {
+            val cleanName = person.name.trim()
+            if (cleanName.isBlank()) return
+            val key = cleanName.lowercase(Locale.US)
+            val existing = byKey[key]
+            if (existing == null) {
+                byKey[key] = person.copy(name = cleanName)
+            } else {
+                byKey[key] = existing.copy(
+                    role = existing.role.ifBlank { person.role },
+                    imageUrl = existing.imageUrl.ifBlank { person.imageUrl }
+                )
+            }
+        }
+        primary.forEach(::addOrEnrich)
+        secondary.forEach(::addOrEnrich)
+        return byKey.values.toList()
+    }
+
+    private fun fetchWikidataCredits(imdbId: String): Pair<List<CreditPerson>, List<CreditPerson>> {
+        if (!imdbIdRegex.matches(imdbId)) return emptyList<CreditPerson>() to emptyList()
+        val sparql = """
+            SELECT ?kind ?personLabel ?roleLabel ?pic WHERE {
+              {
+                SELECT ?kind ?person ?role ?pic WHERE {
+                  ?film wdt:P345 "$imdbId".
+                  ?film p:P161 ?stmt.
+                  ?stmt ps:P161 ?person.
+                  BIND("cast" AS ?kind)
+                  OPTIONAL { ?stmt pq:P453 ?role. }
+                  OPTIONAL { ?person wdt:P18 ?pic. }
+                } LIMIT 40
+              } UNION {
+                SELECT ?kind ?person ?roleLabel ?pic WHERE {
+                  ?film wdt:P345 "$imdbId".
+                  VALUES (?prop ?roleLabel) {
+                    (wdt:P57 "Director")
+                    (wdt:P58 "Writer")
+                    (wdt:P162 "Producer")
+                    (wdt:P344 "Cinematographer")
+                    (wdt:P86 "Composer")
+                  }
+                  ?film ?prop ?person.
+                  BIND("crew" AS ?kind)
+                  OPTIONAL { ?person wdt:P18 ?pic. }
+                } LIMIT 25
+              }
+              SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
+            }
+        """.trimIndent()
+
+        val encodedQuery = URLEncoder.encode(sparql, "UTF-8")
+        val url = "https://query.wikidata.org/sparql?format=json&query=$encodedQuery"
+        val root = getJson(
+            url = url,
+            accept = "application/sparql-results+json",
+            userAgent = "IPTVMinePro/1.0 (https://github.com/samyak2403/IPTVMine-Pro)"
+        ) ?: return emptyList<CreditPerson>() to emptyList()
+
+        return parseWikidataCredits(root)
+    }
+
+    internal fun parseWikidataCredits(root: JsonObject): Pair<List<CreditPerson>, List<CreditPerson>> {
+        val bindings = root.optObj("results")?.optArray("bindings")
+            ?: return emptyList<CreditPerson>() to emptyList()
+
+        val cast = mutableListOf<CreditPerson>()
+        val crew = mutableListOf<CreditPerson>()
+
+        for (el in bindings) {
+            if (!el.isJsonObject) continue
+            val row = el.asJsonObject
+            val kind = row.optObj("kind")?.optStr("value").orEmpty()
+            val name = row.optObj("personLabel")?.optStr("value").orEmpty()
+            if (name.isBlank() || rawWikidataIdRegex.matches(name)) continue
+
+            val rawRole = row.optObj("roleLabel")?.optStr("value").orEmpty()
+            val role = if (rawWikidataIdRegex.matches(rawRole)) "" else rawRole
+            val rawPic = row.optObj("pic")?.optStr("value").orEmpty()
+            val imageUrl = normalizeWikimediaImageUrl(rawPic)
+
+            val person = CreditPerson(name = name, role = role, imageUrl = imageUrl)
+            if (kind == "cast") {
+                cast.add(person)
+            } else if (kind == "crew") {
+                crew.add(person)
+            }
+        }
+
+        return mergeCredits(cast, emptyList()) to mergeCredits(crew, emptyList())
+    }
+
+    internal fun normalizeWikimediaImageUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return ""
+        val httpsUrl = if (trimmed.startsWith("http://")) {
+            "https://${trimmed.removePrefix("http://")}"
+        } else {
+            trimmed
+        }
+        val lower = httpsUrl.lowercase(Locale.US)
+        if (lower.endsWith(".tif") || lower.endsWith(".tiff") ||
+            lower.endsWith(".svg") || lower.endsWith(".ogg") ||
+            lower.endsWith(".ogv") || lower.endsWith(".webm")
+        ) {
+            return ""
+        }
+        return if (httpsUrl.contains("commons.wikimedia.org/wiki/Special:FilePath/") && !httpsUrl.contains("?")) {
+            "$httpsUrl?width=400"
+        } else {
+            httpsUrl
+        }
+    }
+
+    private fun fetchCinemetaMeta(imdbId: String, type: String): JsonObject? {
+        val root = getJson("https://v3-cinemeta.strem.io/meta/$type/$imdbId.json") ?: return null
+        return root.optObj("meta")
+    }
+
+    private fun searchCinemetaImdbId(title: String, type: String): String? {
         if (title.isBlank()) return null
         return try {
             val encoded = URLEncoder.encode(title, "UTF-8")
             val root = getJson("https://v3-cinemeta.strem.io/catalog/$type/top/search=$encoded.json")
                 ?: return null
-            val metas = root.getAsJsonArray("metas") ?: return null
+            val metas = root.optArray("metas") ?: return null
             for (el in metas) {
                 if (!el.isJsonObject) continue
                 val item = el.asJsonObject
@@ -71,8 +259,110 @@ object CinemetaExtrasResolver {
         }
     }
 
-    private fun parseCast(meta: JsonObject): List<CreditPerson> {
-        val creditsCast = meta.getAsJsonArray("credits_cast")
+    private fun searchImdbSuggestionId(title: String): String? {
+        val clean = title.trim().lowercase(Locale.US)
+        if (clean.length < 2) return null
+        return try {
+            val firstChar = if (clean[0] in 'a'..'z' || clean[0] in '0'..'9') clean[0] else 'x'
+            val encoded = URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
+            val root = getJson("https://v3.sg.media-imdb.com/suggestion/titles/$firstChar/$encoded.json")
+                ?: return null
+            val list = root.optArray("d") ?: return null
+            for (el in list) {
+                if (!el.isJsonObject) continue
+                val id = el.asJsonObject.optStr("id")
+                if (id.startsWith("tt")) return id
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchTvMazeCast(imdbId: String): List<CreditPerson> {
+        return try {
+            val root = getJson("https://api.tvmaze.com/lookup/shows?imdb=$imdbId&embed=cast")
+                ?: return emptyList()
+            val embedded = root.optObj("_embedded") ?: return emptyList()
+            val castArr = embedded.optArray("cast") ?: return emptyList()
+            castArr.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val item = el.asJsonObject
+                val person = item.optObj("person") ?: return@mapNotNull null
+                val name = person.optStr("name")
+                if (name.isBlank()) return@mapNotNull null
+                val character = item.optObj("character")?.optStr("name").orEmpty()
+                val image = person.optObj("image")?.let { img ->
+                    img.optStr("medium").ifBlank { img.optStr("original") }
+                }.orEmpty()
+                CreditPerson(name = name, role = character, imageUrl = image)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private suspend fun enrichPersonImages(
+        people: List<CreditPerson>,
+        maxLookups: Int
+    ): List<CreditPerson> {
+        if (people.isEmpty() || people.all { it.imageUrl.isNotBlank() }) return people
+        var missingSeen = 0
+        return coroutineScope {
+            people.map { person ->
+                val shouldLookup = person.imageUrl.isBlank() && missingSeen < maxLookups
+                if (person.imageUrl.isBlank()) missingSeen++
+                async {
+                    if (!shouldLookup) return@async person
+                    val img = fetchPersonImageFromImdb(person.name)
+                    if (img.isNotBlank()) person.copy(imageUrl = img) else person
+                }
+            }.awaitAll()
+        }
+    }
+
+    private fun fetchPersonImageFromImdb(name: String): String {
+        val clean = name.trim().lowercase(Locale.US)
+        if (clean.length < 2) return ""
+        personImageCache[clean]?.let { return it }
+
+        val url = try {
+            val firstChar = if (clean[0] in 'a'..'z' || clean[0] in '0'..'9') clean[0] else 'x'
+            val encoded = URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
+            val root = getJson("https://v3.sg.media-imdb.com/suggestion/$firstChar/$encoded.json")
+                ?: return ""
+            val list = root.optArray("d") ?: return ""
+            var exactMatch = ""
+            var fallbackMatch = ""
+            for (el in list) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val id = obj.optStr("id")
+                if (!id.startsWith("nm")) continue
+                val label = obj.optStr("l")
+                val imageUrl = obj.optObj("i")?.optStr("imageUrl").orEmpty()
+                if (imageUrl.isBlank()) continue
+                if (label.equals(name.trim(), ignoreCase = true)) {
+                    exactMatch = imageUrl
+                    break
+                }
+                if (fallbackMatch.isBlank()) {
+                    fallbackMatch = imageUrl
+                }
+            }
+            exactMatch.ifBlank { fallbackMatch }
+        } catch (_: Exception) {
+            ""
+        }
+
+        if (url.isNotBlank()) {
+            personImageCache[clean] = url
+        }
+        return url
+    }
+
+    internal fun parseCast(meta: JsonObject): List<CreditPerson> {
+        val creditsCast = meta.optArray("credits_cast")
         if (creditsCast != null && creditsCast.size() > 0) {
             return creditsCast.mapNotNull { el ->
                 if (!el.isJsonObject) return@mapNotNull null
@@ -83,18 +373,18 @@ object CinemetaExtrasResolver {
                 val profile = obj.optStr("profile_path").let { path ->
                     when {
                         path.startsWith("http") -> path
-                        path.startsWith("/") -> "https://image.tmdb.org/t/p/w185$path"
+                        path.startsWith("/") -> "https://image.tmdb.org/t/p/w342$path"
                         else -> ""
                     }
                 }
                 CreditPerson(name = name, role = character, imageUrl = profile)
             }
         }
-        return meta.getAsJsonArray("cast").toStringList().map { CreditPerson(name = it) }
+        return meta.optArray("cast").toStringList().map { CreditPerson(name = it) }
     }
 
-    private fun parseCrew(meta: JsonObject): List<CreditPerson> {
-        val creditsCrew = meta.getAsJsonArray("credits_crew")
+    internal fun parseCrew(meta: JsonObject): List<CreditPerson> {
+        val creditsCrew = meta.optArray("credits_crew")
         if (creditsCrew != null && creditsCrew.size() > 0) {
             return creditsCrew.mapNotNull { el ->
                 if (!el.isJsonObject) return@mapNotNull null
@@ -105,18 +395,18 @@ object CinemetaExtrasResolver {
                 val profile = obj.optStr("profile_path").let { path ->
                     when {
                         path.startsWith("http") -> path
-                        path.startsWith("/") -> "https://image.tmdb.org/t/p/w185$path"
+                        path.startsWith("/") -> "https://image.tmdb.org/t/p/w342$path"
                         else -> ""
                     }
                 }
                 CreditPerson(name = name, role = role, imageUrl = profile)
             }
         }
-        val directors = meta.getAsJsonArray("director").toStringList()
+        val directors = meta.optArray("director").toStringList()
             .map { CreditPerson(name = it, role = "Director") }
-        val writers = meta.getAsJsonArray("writer").toStringList()
+        val writers = meta.optArray("writer").toStringList()
             .map { CreditPerson(name = it, role = "Writer") }
-        return directors + writers
+        return mergeCredits(directors, writers)
     }
 
     private fun parsePhotos(meta: JsonObject): List<String> {
@@ -125,7 +415,7 @@ object CinemetaExtrasResolver {
             val url = meta.optStr(key)
             if (url.startsWith("http")) urls.add(url)
         }
-        meta.getAsJsonArray("videos")?.forEach { el ->
+        meta.optArray("videos")?.forEach { el ->
             if (el.isJsonObject) {
                 val thumb = el.asJsonObject.optStr("thumbnail")
                 if (thumb.startsWith("http")) urls.add(thumb)
@@ -134,21 +424,37 @@ object CinemetaExtrasResolver {
         return urls.toList()
     }
 
-    private fun getJson(url: String): JsonObject? {
+    private fun getJson(
+        url: String,
+        accept: String? = null,
+        userAgent: String = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ): JsonObject? {
         return try {
-            val request = Request.Builder()
+            val builder = Request.Builder()
                 .url(url)
-                .header("User-Agent", "IPTVMinePro/1.0")
-                .build()
-            client.newCall(request).execute().use { response ->
+                .header("User-Agent", userAgent)
+            if (accept != null) {
+                builder.header("Accept", accept)
+            }
+            client.newCall(builder.build()).execute().use { response ->
                 if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
+                val body = response.body.string()
                 val parsed = JsonParser.parseString(body)
                 if (parsed.isJsonObject) parsed.asJsonObject else null
             }
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun JsonObject.optObj(key: String): JsonObject? {
+        val el = get(key) ?: return null
+        return if (el.isJsonObject) el.asJsonObject else null
+    }
+
+    private fun JsonObject.optArray(key: String): JsonArray? {
+        val el = get(key) ?: return null
+        return if (el.isJsonArray) el.asJsonArray else null
     }
 
     private fun JsonObject.optStr(key: String): String {
