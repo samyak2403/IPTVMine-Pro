@@ -20,6 +20,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -800,13 +803,17 @@ fun MainApp() {
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = if (isFullScreenRoute) {
+            enterTransition = { fadeIn(animationSpec = tween(140, delayMillis = 60)) },
+            exitTransition = { fadeOut(animationSpec = tween(60)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(140, delayMillis = 60)) },
+            popExitTransition = { fadeOut(animationSpec = tween(60)) },
+            modifier = (if (isFullScreenRoute) {
                 // No top padding – content extends behind the transparent status bar
                 // Full-screen routes are always full-width so start/end = 0
                 Modifier.padding(bottom = innerPadding.calculateBottomPadding())
             } else {
                 Modifier.padding(innerPadding)
-            }
+            }).background(androidx.compose.material3.MaterialTheme.colorScheme.background)
         ) {
             composable(Screen.Home.route) {
                 val context = androidx.compose.ui.platform.LocalContext.current

@@ -1,0 +1,5 @@
+- Added Actor Detail screen with biography and official social accounts
+- Added TMDB API Key settings, Cards Per Row layout options, and System/Light/Dark theme
+- Added Photo Preview screen, Similar titles tab, and 10-segment watch progress
+- Added Dolby Atmos detection with animated player badge
+- Fixed tab-switching screen overlap and vector drawable issues
