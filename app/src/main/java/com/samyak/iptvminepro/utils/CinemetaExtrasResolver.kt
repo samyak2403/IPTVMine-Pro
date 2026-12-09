@@ -55,7 +55,8 @@ object CinemetaExtrasResolver {
     suspend fun fetchExtras(
         imdbId: String,
         title: String,
-        isSeries: Boolean
+        isSeries: Boolean,
+        tmdbApiKey: String = ""
     ): MovieExtras = withContext(Dispatchers.IO) {
         val primaryType = if (isSeries) "series" else "movie"
         val altType = if (isSeries) "movie" else "series"
@@ -65,6 +66,18 @@ object CinemetaExtrasResolver {
             ?: searchCinemetaImdbId(searchableTitle, primaryType)
             ?: searchCinemetaImdbId(searchableTitle, altType)
             ?: searchImdbSuggestionId(searchableTitle)
+
+        val cleanTmdbKey = tmdbApiKey.trim()
+        if (cleanTmdbKey.isNotEmpty() && !resolvedImdb.isNullOrBlank()) {
+            val tmdbExtras = fetchFromTmdb(
+                apiKey = cleanTmdbKey,
+                imdbId = resolvedImdb,
+                preferTv = isSeries
+            )
+            if (tmdbExtras != null && (tmdbExtras.cast.isNotEmpty() || tmdbExtras.photos.isNotEmpty())) {
+                return@withContext tmdbExtras
+            }
+        }
 
         if (resolvedImdb.isNullOrBlank()) {
             return@withContext MovieExtras()
@@ -435,6 +448,122 @@ object CinemetaExtrasResolver {
         return mergeCredits(directors, writers)
     }
 
+    private fun fetchFromTmdb(
+        apiKey: String,
+        imdbId: String,
+        preferTv: Boolean
+    ): MovieExtras? {
+        return try {
+            val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+            val findRoot = getJson(
+                "https://api.themoviedb.org/3/find/$imdbId?api_key=$encodedKey&external_source=imdb_id&language=en-US"
+            ) ?: return null
+            val movieResults = findRoot.optArray("movie_results")
+            val tvResults = findRoot.optArray("tv_results")
+
+            val (mediaType, tmdbId) = if (preferTv) {
+                val tvId = tvResults?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.optLong("id")
+                val mvId = movieResults?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.optLong("id")
+                when {
+                    tvId != null && tvId > 0L -> "tv" to tvId
+                    mvId != null && mvId > 0L -> "movie" to mvId
+                    else -> return null
+                }
+            } else {
+                val mvId = movieResults?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.optLong("id")
+                val tvId = tvResults?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.optLong("id")
+                when {
+                    mvId != null && mvId > 0L -> "movie" to mvId
+                    tvId != null && tvId > 0L -> "tv" to tvId
+                    else -> return null
+                }
+            }
+
+            val append = if (mediaType == "tv") {
+                "aggregate_credits,images,recommendations"
+            } else {
+                "credits,images,recommendations"
+            }
+            val details = getJson(
+                "https://api.themoviedb.org/3/$mediaType/$tmdbId?api_key=$encodedKey&append_to_response=$append&include_image_language=en,null&language=en-US"
+            ) ?: return null
+
+            val creditRoot = if (mediaType == "tv") details.optObj("aggregate_credits") else details.optObj("credits")
+            val cast = creditRoot?.optArray("cast")?.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val obj = el.asJsonObject
+                val name = obj.optStr("name")
+                if (name.isBlank()) return@mapNotNull null
+                val role = if (mediaType == "tv") {
+                    obj.optArray("roles")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.optStr("character").orEmpty()
+                } else {
+                    obj.optStr("character")
+                }
+                val profile = obj.optStr("profile_path").let { p ->
+                    if (p.startsWith("/")) "https://image.tmdb.org/t/p/w342$p" else ""
+                }
+                CreditPerson(name = name, role = role, imageUrl = profile)
+            }.orEmpty().take(32)
+
+            val crew = creditRoot?.optArray("crew")?.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val obj = el.asJsonObject
+                val name = obj.optStr("name")
+                if (name.isBlank()) return@mapNotNull null
+                val role = if (mediaType == "tv") {
+                    obj.optArray("jobs")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.optStr("job")
+                        ?: obj.optStr("department")
+                } else {
+                    obj.optStr("job").ifBlank { obj.optStr("department") }
+                }
+                val profile = obj.optStr("profile_path").let { p ->
+                    if (p.startsWith("/")) "https://image.tmdb.org/t/p/w342$p" else ""
+                }
+                CreditPerson(name = name, role = role, imageUrl = profile)
+            }.orEmpty().let { mergeCredits(it, emptyList()) }.take(20)
+
+            val photos = linkedSetOf<String>()
+            details.optStr("backdrop_path").takeIf { it.startsWith("/") }?.let {
+                photos.add("https://image.tmdb.org/t/p/w780$it")
+            }
+            details.optObj("images")?.optArray("backdrops")?.take(12)?.forEach { el ->
+                if (el.isJsonObject) {
+                    val path = el.asJsonObject.optStr("file_path")
+                    if (path.startsWith("/")) photos.add("https://image.tmdb.org/t/p/w780$path")
+                }
+            }
+
+            val similar = details.optObj("recommendations")?.optArray("results")?.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val obj = el.asJsonObject
+                val recTitle = obj.optStr("title").ifBlank { obj.optStr("name") }
+                if (recTitle.isBlank()) return@mapNotNull null
+                val poster = obj.optStr("poster_path").let { p ->
+                    if (p.startsWith("/")) "https://image.tmdb.org/t/p/w342$p" else ""
+                }
+                val year = obj.optStr("release_date").ifBlank { obj.optStr("first_air_date") }.take(4)
+                val ratingVal = obj.optDouble("vote_average")
+                val rating = if (ratingVal > 0.0) String.format(Locale.US, "%.1f", ratingVal) else ""
+                SimilarTitle(
+                    imdbId = "",
+                    title = recTitle,
+                    posterUrl = poster,
+                    rating = rating,
+                    year = year
+                )
+            }.orEmpty().take(16)
+
+            MovieExtras(
+                cast = cast,
+                crew = crew,
+                photos = photos.toList(),
+                similar = similar
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private data class Quadruple<A, B, C, D>(
         val first: A,
         val second: B,
@@ -579,6 +708,16 @@ object CinemetaExtrasResolver {
     private fun JsonObject.optStr(key: String): String {
         val el = get(key) ?: return ""
         return if (el.isJsonPrimitive && el.asJsonPrimitive.isString) el.asString.trim() else ""
+    }
+
+    private fun JsonObject.optLong(key: String): Long {
+        val el = get(key) ?: return 0L
+        return if (el.isJsonPrimitive && el.asJsonPrimitive.isNumber) el.asLong else 0L
+    }
+
+    private fun JsonObject.optDouble(key: String): Double {
+        val el = get(key) ?: return 0.0
+        return if (el.isJsonPrimitive && el.asJsonPrimitive.isNumber) el.asDouble else 0.0
     }
 
     private fun JsonArray?.toStringList(): List<String> {

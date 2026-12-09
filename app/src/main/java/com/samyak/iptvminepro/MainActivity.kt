@@ -97,6 +97,7 @@ import com.samyak.iptvminepro.ui.screens.settings.SupportScreen
 import com.samyak.iptvminepro.ui.screens.settings.DonateScreen
 import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
@@ -215,6 +216,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object Donate : Screen("donate", "Donate", { })
     object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
     object DetailBackgroundSettings : Screen("detail_background_settings", "Detail Background", { })
+    object TmdbApiKeySettings : Screen("tmdb_api_key_settings", "TMDB API Key", { })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -256,7 +258,8 @@ fun MainApp() {
         currentRoute != Screen.Legal.route &&
         currentRoute != Screen.VideoList.route &&
         currentRoute != Screen.DnsSettings.route &&
-        currentRoute != Screen.DetailBackgroundSettings.route
+        currentRoute != Screen.DetailBackgroundSettings.route &&
+        currentRoute != Screen.TmdbApiKeySettings.route
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != Screen.Television.route) {
@@ -599,6 +602,7 @@ fun MainApp() {
                                 Screen.Donate.route -> "Donate"
                                 Screen.DnsSettings.route -> "DNS over HTTPS"
                                 Screen.DetailBackgroundSettings.route -> "Detail Background"
+                                Screen.TmdbApiKeySettings.route -> "TMDB API Key"
                                 Screen.CategoryDetail.route -> categoryName ?: "Category"
                                 Screen.Downloads.route -> "Downloads"
                                 Screen.BugReport.route -> "Report Bug"
@@ -652,7 +656,8 @@ fun MainApp() {
                             currentRoute == Screen.WatchHistory.route ||
                             currentRoute == Screen.Legal.route ||
                             currentRoute == Screen.DnsSettings.route ||
-                            currentRoute == Screen.DetailBackgroundSettings.route
+                            currentRoute == Screen.DetailBackgroundSettings.route ||
+                            currentRoute == Screen.TmdbApiKeySettings.route
                         ) {
                             FilledIconButton(
                                 onClick = { navController.popBackStack() },
@@ -729,7 +734,8 @@ fun MainApp() {
                             currentRoute != Screen.WatchHistory.route &&
                             currentRoute != Screen.Legal.route &&
                             currentRoute != Screen.DnsSettings.route &&
-                            currentRoute != Screen.DetailBackgroundSettings.route
+                            currentRoute != Screen.DetailBackgroundSettings.route &&
+                            currentRoute != Screen.TmdbApiKeySettings.route
                         ) {
                             IconButton(onClick = { 
                                 navController.navigate(Screen.MovieSearch.route)
@@ -859,7 +865,8 @@ fun MainApp() {
                     onNavigateToSupport = { navController.navigate(Screen.Support.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
                     onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) },
-                    onNavigateToDetailBackgroundSettings = { navController.navigate(Screen.DetailBackgroundSettings.route) }
+                    onNavigateToDetailBackgroundSettings = { navController.navigate(Screen.DetailBackgroundSettings.route) },
+                    onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) }
                 ) 
             }
             composable(Screen.DnsSettings.route) {
@@ -869,6 +876,9 @@ fun MainApp() {
             }
             composable(Screen.DetailBackgroundSettings.route) {
                 DetailBackgroundSettingsScreen()
+            }
+            composable(Screen.TmdbApiKeySettings.route) {
+                TmdbApiKeySettingsScreen()
             }
             composable(Screen.Support.route) {
                 SupportScreen(

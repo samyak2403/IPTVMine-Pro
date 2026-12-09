@@ -713,13 +713,18 @@ fun MovieDetailScreen(
                 var movieExtras by remember(cleanLink) { mutableStateOf<MovieExtras?>(null) }
                 var isLoadingExtras by remember(cleanLink) { mutableStateOf(false) }
 
-                LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
+                val tmdbApiKey = remember(context) {
+                    com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeyPreferenceManager.getApiKey(context)
+                }
+
+                LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries, tmdbApiKey) {
                     isLoadingExtras = true
                     try {
                         movieExtras = CinemetaExtrasResolver.fetchExtras(
                             imdbId = movieMeta.imdbId,
                             title = movieMeta.title,
-                            isSeries = isSeries
+                            isSeries = isSeries,
+                            tmdbApiKey = tmdbApiKey
                         )
                     } finally {
                         isLoadingExtras = false

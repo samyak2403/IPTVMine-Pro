@@ -147,5 +147,8 @@
     <string name="section_detail_screen">Details &amp; Trailer</string>
     <string name="setting_detail_background">Detail Screen Background</string>
     <string name="desc_detail_background">Choose Official Trailer or Image backdrop</string>
+    <string name="section_metadata">Metadata</string>
+    <string name="setting_tmdb_api_key">TMDB API Key</string>
+    <string name="desc_tmdb_api_key">Optional custom key for story metadata</string>
     <string name="title_select_startup_tab">Select Startup Tab</string>
 </resources>

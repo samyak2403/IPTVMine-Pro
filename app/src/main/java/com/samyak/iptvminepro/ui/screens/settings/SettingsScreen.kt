@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Security
@@ -122,7 +123,8 @@ fun SettingsScreen(
     onNavigateToSupport: () -> Unit,
     onNavigateToDonate: () -> Unit,
     onNavigateToDnsSettings: () -> Unit,
-    onNavigateToDetailBackgroundSettings: () -> Unit
+    onNavigateToDetailBackgroundSettings: () -> Unit,
+    onNavigateToTmdbApiKeySettings: () -> Unit
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -151,6 +153,7 @@ fun SettingsScreen(
     val isBlackThemePref by ThemePreferenceManager.observeBlackTheme(context)
     val startupTab by StartupTabPreferenceManager.observeStartupTab(context)
     val detailBackgroundMode by DetailBackgroundPreferenceManager.observeMode(context)
+    val customTmdbKey by TmdbApiKeyPreferenceManager.observeApiKey(context)
     var showStartupTabSheet by remember { mutableStateOf(false) }
 
     Column(
@@ -261,6 +264,24 @@ fun SettingsScreen(
                 isBlackTheme = isBlackTheme,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToDetailBackgroundSettings
+            )
+        }
+
+        // 3b. Metadata
+        SettingsSection(title = stringResource(id = R.string.section_metadata)) {
+            val hasCustomKey = customTmdbKey.isNotBlank()
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_tmdb_api_key),
+                subtitle = stringResource(id = R.string.desc_tmdb_api_key),
+                icon = Icons.Filled.Key,
+                iconTint = BadgeCyan,
+                trailingText = if (hasCustomKey) "Custom" else "Default",
+                statusDotColor = if (hasCustomKey) BadgeGreen else BadgeGray,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isBlackTheme,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToTmdbApiKeySettings
             )
         }
 
