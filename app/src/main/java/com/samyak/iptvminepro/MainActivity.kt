@@ -98,6 +98,7 @@ import com.samyak.iptvminepro.ui.screens.settings.DonateScreen
 import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
+import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieSearchScreen
 import com.samyak.iptvminepro.ui.screens.movies.MoviesScreen
@@ -203,6 +204,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object Extensions : Screen("extensions", "Extensions", { })
     object SetupExtensions : Screen("setup_extensions", "Extensions", { })
     object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Movie Detail", { })
+    object PhotoPreview : Screen("photo_preview?initialIndex={initialIndex}&title={title}&fallbackUrl={fallbackUrl}", "Photo Preview", { })
     object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
     object MovieSearch : Screen("movie_search", "Movie Search", { })
     object Downloads : Screen("downloads", "Downloads", { })
@@ -240,6 +242,7 @@ fun MainApp() {
         currentRoute != Screen.ProviderList.route &&
         currentRoute != Screen.CategoryDetail.route &&
         currentRoute != Screen.MovieDetail.route &&
+        currentRoute != Screen.PhotoPreview.route &&
         currentRoute != Screen.About.route &&
         currentRoute != Screen.Support.route &&
         currentRoute != Screen.Donate.route &&
@@ -549,6 +552,7 @@ fun MainApp() {
             
             if (currentRoute != null && 
                 currentRoute != Screen.MovieDetail.route &&
+                currentRoute != Screen.PhotoPreview.route &&
                 currentRoute != Screen.CategoryMovies.route &&
                 currentRoute != Screen.Extensions.route &&
                 currentRoute != Screen.SetupExtensions.route &&
@@ -748,6 +752,7 @@ fun MainApp() {
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
         val isFullScreenRoute = currentRoute == Screen.MovieDetail.route ||
+            currentRoute == Screen.PhotoPreview.route ||
             currentRoute == Screen.CategoryMovies.route ||
             currentRoute == Screen.Extensions.route ||
             currentRoute == Screen.SetupExtensions.route ||
@@ -894,6 +899,31 @@ fun MainApp() {
                     providerUrl = providerUrl,
                     scraperValue = scraperValue,
                     navController = navController
+                )
+            }
+            composable(
+                route = Screen.PhotoPreview.route,
+                arguments = listOf(
+                    navArgument("initialIndex") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("fallbackUrl") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { backStackEntry ->
+                val initialIndex = backStackEntry.arguments?.getInt("initialIndex") ?: 0
+                val title = backStackEntry.arguments?.getString("title") ?: ""
+                val fallbackUrl = backStackEntry.arguments?.getString("fallbackUrl") ?: ""
+                val photos = remember(backStackEntry) {
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.get<ArrayList<String>>("photo_preview_urls")
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: listOfNotNull(fallbackUrl.takeIf { it.isNotBlank() })
+                }
+                PhotoPreviewScreen(
+                    photos = photos,
+                    initialIndex = initialIndex,
+                    title = title,
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(

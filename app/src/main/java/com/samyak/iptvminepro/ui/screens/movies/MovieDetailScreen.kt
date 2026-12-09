@@ -1,6 +1,7 @@
 package com.samyak.iptvminepro.ui.screens.movies
 
 import android.app.Activity
+import android.net.Uri
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -34,6 +35,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,6 +92,7 @@ import com.samyak.iptvminepro.utils.EpisodeBadgeMeta
 import com.samyak.iptvminepro.utils.EpisodeMetadata
 import com.samyak.iptvminepro.utils.EpisodeThumbnailResolver
 import com.samyak.iptvminepro.utils.MovieExtras
+import com.samyak.iptvminepro.utils.SimilarTitle
 import com.samyak.iptvminepro.utils.ResolvedTrailer
 import com.samyak.iptvminepro.utils.TitleUtils
 import com.samyak.iptvminepro.utils.TrailerResolver
@@ -1222,15 +1226,75 @@ fun MovieDetailScreen(
                             )
                         }
                         3 -> {
+                            val photosList = movieExtras?.photos.orEmpty()
                             PhotosSection(
-                                photos = movieExtras?.photos.orEmpty(),
+                                photos = photosList,
                                 isLoading = isLoadingExtras,
+                                onPhotoClick = { index ->
+                                    if (index in photosList.indices) {
+                                        navController.currentBackStackEntry?.savedStateHandle?.set(
+                                            "photo_preview_urls",
+                                            ArrayList(photosList)
+                                        )
+                                        val fallback = Uri.encode(photosList[index])
+                                        val encodedTitle = Uri.encode(movieMeta.title)
+                                        navController.navigate(
+                                            "photo_preview?initialIndex=$index&title=$encodedTitle&fallbackUrl=$fallback"
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
                         4 -> {
-                            EmptyDetailTabState(
-                                message = "No similar titles available.",
+                            SimilarSection(
+                                titles = movieExtras?.similar.orEmpty(),
+                                isLoading = isLoadingExtras,
+                                onTitleClick = { item ->
+                                    if (resolvingStream) return@SimilarSection
+                                    scope.launch {
+                                        resolvingStream = true
+                                        streamStatusText = "Finding \"${item.title}\"..."
+                                        try {
+                                            val searchResults = runner.getSearchPosts(
+                                                repoUrl = providerUrl,
+                                                providerValue = scraperValue,
+                                                query = TitleUtils.getSearchableTitle(item.title).ifBlank { item.title },
+                                                page = 1
+                                            )
+                                            val targetNorm = TitleUtils.getSearchableTitle(item.title)
+                                                .ifBlank { item.title }
+                                                .lowercase()
+                                            val bestMatch = searchResults.firstOrNull { post ->
+                                                val postNorm = TitleUtils.getSearchableTitle(post.title)
+                                                    .ifBlank { post.title }
+                                                    .lowercase()
+                                                postNorm == targetNorm || postNorm.contains(targetNorm)
+                                            } ?: searchResults.firstOrNull()
+                                            if (bestMatch != null) {
+                                                val encodedLink = Uri.encode(bestMatch.link)
+                                                val encodedProviderUrl = Uri.encode(providerUrl)
+                                                navController.navigate(
+                                                    "movie_detail?link=$encodedLink&providerUrl=$encodedProviderUrl&scraperValue=$scraperValue"
+                                                )
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    "\"${item.title}\" not found on this provider",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } catch (e: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                "Search failed: ${e.message ?: "Unknown error"}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } finally {
+                                            resolvingStream = false
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -1623,6 +1687,7 @@ private fun CreditsSection(
 private fun PhotosSection(
     photos: List<String>,
     isLoading: Boolean,
+    onPhotoClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     when {
@@ -1648,12 +1713,13 @@ private fun PhotosSection(
                 modifier = modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                photos.chunked(2).forEach { rowPhotos ->
+                photos.chunked(2).forEachIndexed { rowIndex, rowPhotos ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        rowPhotos.forEach { url ->
+                        rowPhotos.forEachIndexed { colIndex, url ->
+                            val globalIndex = rowIndex * 2 + colIndex
                             AsyncImage(
                                 model = url,
                                 contentDescription = null,
@@ -1663,9 +1729,143 @@ private fun PhotosSection(
                                     .aspectRatio(16f / 9f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF1A1A20))
+                                    .clickable { onPhotoClick(globalIndex) }
                             )
                         }
                         if (rowPhotos.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimilarSection(
+    titles: List<SimilarTitle>,
+    isLoading: Boolean,
+    onTitleClick: (SimilarTitle) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when {
+        isLoading && titles.isEmpty() -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFF26A69A),
+                    modifier = Modifier.size(26.dp),
+                    strokeWidth = 2.5.dp
+                )
+            }
+        }
+        titles.isEmpty() -> {
+            EmptyDetailTabState(message = "No similar titles available.", modifier = modifier)
+        }
+        else -> {
+            val context = LocalContext.current
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Similar",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                titles.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowItems.forEach { item ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onTitleClick(item) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.70f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF1A1A20)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Movie,
+                                        contentDescription = null,
+                                        tint = Color(0xFF4B5563),
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    if (item.posterUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(item.posterUrl)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = item.title,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (item.rating.isNotBlank() || item.year.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (item.rating.isNotBlank()) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Star,
+                                                contentDescription = null,
+                                                tint = Color(0xFFF5C518),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = item.rating,
+                                                color = Color(0xFF9CA3AF),
+                                                fontSize = 12.sp
+                                            )
+                                            if (item.year.isNotBlank()) {
+                                                Text(
+                                                    text = " • ${item.year}",
+                                                    color = Color(0xFF9CA3AF),
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = item.year,
+                                                color = Color(0xFF9CA3AF),
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (rowItems.size == 1) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

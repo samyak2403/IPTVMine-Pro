@@ -21,10 +21,19 @@ data class CreditPerson(
     val imageUrl: String = ""
 )
 
+data class SimilarTitle(
+    val imdbId: String,
+    val title: String,
+    val posterUrl: String = "",
+    val rating: String = "",
+    val year: String = ""
+)
+
 data class MovieExtras(
     val cast: List<CreditPerson> = emptyList(),
     val crew: List<CreditPerson> = emptyList(),
-    val photos: List<String> = emptyList()
+    val photos: List<String> = emptyList(),
+    val similar: List<SimilarTitle> = emptyList()
 )
 
 /**
@@ -73,13 +82,20 @@ object CinemetaExtrasResolver {
                     null
                 }
                 val meta = primaryMeta ?: fallbackMeta
+                val resolvedType = if (primaryMeta != null) primaryType else altType
                 if (meta == null) {
-                    Triple(emptyList<CreditPerson>(), emptyList<CreditPerson>(), emptyList<String>())
+                    Quadruple(
+                        emptyList<CreditPerson>(),
+                        emptyList<CreditPerson>(),
+                        emptyList<String>(),
+                        emptyList<String>() to resolvedType
+                    )
                 } else {
                     val c = parseCast(meta).ifEmpty { fallbackMeta?.let(::parseCast).orEmpty() }
                     val cr = parseCrew(meta).ifEmpty { fallbackMeta?.let(::parseCrew).orEmpty() }
                     val ph = parsePhotos(meta).ifEmpty { fallbackMeta?.let(::parsePhotos).orEmpty() }
-                    Triple(c, cr, ph)
+                    val genres = parseGenres(meta).ifEmpty { fallbackMeta?.let(::parseGenres).orEmpty() }
+                    Quadruple(c, cr, ph, genres to resolvedType)
                 }
             }
             val wikidataDeferred = async { fetchWikidataCredits(resolvedImdb) }
@@ -89,7 +105,8 @@ object CinemetaExtrasResolver {
             Triple(cinemetaDeferred.await(), wikidataDeferred.await(), tvMazeDeferred.await())
         }
 
-        val (cinemetaCast, cinemetaCrew, photos) = cinemetaResult
+        val (cinemetaCast, cinemetaCrew, photos, genreInfo) = cinemetaResult
+        val (genres, resolvedType) = genreInfo
         val (wikidataCast, wikidataCrew) = wikidataResult
 
         // Merge in priority order: TVMaze (series roles+images) / Cinemeta (top-billed) + Wikidata (full cast)
@@ -103,16 +120,25 @@ object CinemetaExtrasResolver {
             secondary = wikidataCrew
         ).take(20)
 
-        val (enrichedCast, enrichedCrew) = coroutineScope {
+        val (enrichedCast, enrichedCrew, similarTitles) = coroutineScope {
             val castJob = async { enrichPersonImages(mergedCast, maxLookups = 24) }
             val crewJob = async { enrichPersonImages(mergedCrew, maxLookups = 12) }
-            castJob.await() to crewJob.await()
+            val similarJob = async {
+                fetchSimilarTitles(
+                    currentImdbId = resolvedImdb,
+                    currentTitle = title,
+                    type = resolvedType,
+                    genres = genres
+                )
+            }
+            Triple(castJob.await(), crewJob.await(), similarJob.await())
         }
 
         MovieExtras(
             cast = enrichedCast,
             crew = enrichedCrew,
-            photos = photos
+            photos = photos,
+            similar = similarTitles
         )
     }
 
@@ -407,6 +433,99 @@ object CinemetaExtrasResolver {
         val writers = meta.optArray("writer").toStringList()
             .map { CreditPerson(name = it, role = "Writer") }
         return mergeCredits(directors, writers)
+    }
+
+    private data class Quadruple<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D
+    )
+
+    private fun parseGenres(meta: JsonObject): List<String> {
+        return meta.optArray("genres").toStringList()
+            .ifEmpty { meta.optArray("genre").toStringList() }
+    }
+
+    private fun fetchSimilarTitles(
+        currentImdbId: String,
+        currentTitle: String,
+        type: String,
+        genres: List<String>
+    ): List<SimilarTitle> {
+        val primaryGenre = genres.firstOrNull()?.trim().orEmpty()
+        val url = if (primaryGenre.isNotEmpty()) {
+            val encodedGenre = URLEncoder.encode(primaryGenre, "UTF-8").replace("+", "%20")
+            "https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encodedGenre.json"
+        } else {
+            "https://v3-cinemeta.strem.io/catalog/$type/top.json"
+        }
+        val root = getJson(url) ?: return emptyList()
+        return parseSimilarTitles(
+            root = root,
+            currentImdbId = currentImdbId,
+            currentTitle = currentTitle,
+            targetGenres = genres
+        )
+    }
+
+    internal fun parseSimilarTitles(
+        root: JsonObject,
+        currentImdbId: String,
+        currentTitle: String,
+        targetGenres: List<String>
+    ): List<SimilarTitle> {
+        val metas = root.optArray("metas") ?: return emptyList()
+        val normalizedCurrentTitle = TitleUtils.getSearchableTitle(currentTitle)
+            .ifBlank { currentTitle.trim() }
+            .lowercase(Locale.US)
+        val targetGenreSet = targetGenres.map { it.trim().lowercase(Locale.US) }.toSet()
+
+        data class ScoredItem(val item: SimilarTitle, val overlap: Int, val index: Int)
+
+        val scored = mutableListOf<ScoredItem>()
+        metas.forEachIndexed { idx, el ->
+            if (!el.isJsonObject) return@forEachIndexed
+            val obj = el.asJsonObject
+            val id = obj.optStr("imdb_id").ifBlank { obj.optStr("id") }
+            val name = obj.optStr("name")
+            if (name.isBlank()) return@forEachIndexed
+            if (currentImdbId.isNotBlank() && id.equals(currentImdbId, ignoreCase = true)) {
+                return@forEachIndexed
+            }
+            if (normalizedCurrentTitle.isNotBlank() &&
+                name.trim().lowercase(Locale.US) == normalizedCurrentTitle
+            ) {
+                return@forEachIndexed
+            }
+            val poster = obj.optStr("poster")
+            val rating = obj.optStr("imdbRating")
+            val year = obj.optStr("releaseInfo").ifBlank { obj.optStr("year") }
+            val itemGenres = obj.optArray("genres").toStringList()
+                .ifEmpty { obj.optArray("genre").toStringList() }
+            val overlap = if (targetGenreSet.isEmpty()) 0 else {
+                itemGenres.count { it.lowercase(Locale.US) in targetGenreSet }
+            }
+            scored.add(
+                ScoredItem(
+                    item = SimilarTitle(
+                        imdbId = id,
+                        title = name,
+                        posterUrl = poster,
+                        rating = rating,
+                        year = year
+                    ),
+                    overlap = overlap,
+                    index = idx
+                )
+            )
+        }
+
+        return scored
+            .sortedWith(compareByDescending<ScoredItem> { it.overlap }.thenBy { it.index })
+            .map { it.item }
+            .distinctBy { it.imdbId.ifBlank { it.title.lowercase(Locale.US) } }
+            .take(16)
     }
 
     private fun parsePhotos(meta: JsonObject): List<String> {

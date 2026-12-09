@@ -100,6 +100,48 @@ class CinemetaExtrasResolverTest {
     }
 
     @Test
+    fun `parseSimilarTitles ranks by genre overlap and excludes current title`() {
+        val json = """
+            {
+              "metas": [
+                {
+                  "imdb_id": "tt1375666",
+                  "name": "Inception",
+                  "genres": ["Action", "Sci-Fi"],
+                  "imdbRating": "8.8"
+                },
+                {
+                  "imdb_id": "tt0816692",
+                  "name": "Interstellar",
+                  "genres": ["Adventure", "Drama", "Sci-Fi"],
+                  "imdbRating": "8.7",
+                  "releaseInfo": "2014"
+                },
+                {
+                  "imdb_id": "tt0133093",
+                  "name": "The Matrix",
+                  "genres": ["Action", "Sci-Fi"],
+                  "imdbRating": "8.7",
+                  "releaseInfo": "1999"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val similar = CinemetaExtrasResolver.parseSimilarTitles(
+            root = JsonParser.parseString(json).asJsonObject,
+            currentImdbId = "tt1375666",
+            currentTitle = "Inception",
+            targetGenres = listOf("Action", "Sci-Fi")
+        )
+
+        assertEquals(2, similar.size)
+        assertEquals("The Matrix", similar[0].title)
+        assertEquals("Interstellar", similar[1].title)
+        assertFalse(similar.any { it.imdbId == "tt1375666" })
+    }
+
+    @Test
     fun `live fetchExtras for Suriya 47 and Inception returns more than 3 cast members`() = runBlocking {
         val suriyaExtras = CinemetaExtrasResolver.fetchExtras(
             imdbId = "tt38192494",
@@ -111,6 +153,7 @@ class CinemetaExtrasResolverTest {
             suriyaExtras.cast.size > 3
         )
         assertTrue(suriyaExtras.crew.isNotEmpty())
+        assertTrue("Expected similar titles for Suriya 47", suriyaExtras.similar.isNotEmpty())
 
         val inceptionExtras = CinemetaExtrasResolver.fetchExtras(
             imdbId = "tt1375666",
@@ -121,5 +164,6 @@ class CinemetaExtrasResolverTest {
             "Expected > 3 cast for Inception, got ${inceptionExtras.cast.size}",
             inceptionExtras.cast.size > 3
         )
+        assertTrue("Expected similar titles for Inception", inceptionExtras.similar.isNotEmpty())
     }
 }
