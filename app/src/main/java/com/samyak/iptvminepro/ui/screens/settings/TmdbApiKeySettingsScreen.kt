@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
+import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
 
 @Composable
 fun TmdbApiKeySettingsScreen() {
@@ -47,16 +48,29 @@ fun TmdbApiKeySettingsScreen() {
     val focusManager = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
     val isBlackTheme = LocalIsBlackTheme.current
+    val isDarkTheme = LocalIsDarkTheme.current
     val scrollState = rememberScrollState()
 
     val savedKey by TmdbApiKeyPreferenceManager.observeApiKey(context)
     var inputKey by remember(savedKey) { mutableStateOf(savedKey) }
     var showKey by remember { mutableStateOf(false) }
 
-    val screenBackground = if (isBlackTheme) Color.Black else MaterialTheme.colorScheme.background
-    val cardBackground = if (isBlackTheme) Color(0xFF141416) else Color.White
-    val cardBorderColor = if (isBlackTheme) Color(0xFF262629) else Color(0xFFE5E5EA)
-    val fieldBackground = if (isBlackTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val screenBackground = when {
+        isBlackTheme -> Color.Black
+        isDarkTheme -> Color(0xFF0F0F12)
+        else -> MaterialTheme.colorScheme.background
+    }
+    val cardBackground = when {
+        isBlackTheme -> Color(0xFF141416)
+        isDarkTheme -> Color(0xFF1C1C1E)
+        else -> Color.White
+    }
+    val cardBorderColor = when {
+        isBlackTheme -> Color(0xFF262629)
+        isDarkTheme -> Color(0xFF2C2C2E)
+        else -> Color(0xFFE5E5EA)
+    }
+    val fieldBackground = if (isBlackTheme || isDarkTheme) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val accentCyan = Color(0xFF32ADE6)
     val activeGreen = Color(0xFF34C759)
 

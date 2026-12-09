@@ -1,8 +1,13 @@
 package com.samyak.iptvminepro.ui.components
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -20,7 +25,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -31,66 +35,75 @@ import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 fun ChannelCard(channel: Channel, onClick: () -> Unit) {
     val isBlackTheme = LocalIsBlackTheme.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (isFocused) 1.05f else 1.0f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.95f
+            isFocused -> 1.05f
+            else -> 1.0f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = if (isPressed) Spring.StiffnessHigh else Spring.StiffnessMediumLow
+        ),
+        label = "channelCardScale"
+    )
 
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1f)
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBlackTheme) Color(0xFF121212) else MaterialTheme.colorScheme.surface
-        ),
-        border = when {
-            isFocused -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            isBlackTheme -> BorderStroke(1.dp, Color(0xFF262626))
-            else -> null
-        },
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = if (isFocused) 8.dp else 2.dp
-        )
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        Card(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isBlackTheme) Color(0xFF141416) else MaterialTheme.colorScheme.surface
+            ),
+            border = when {
+                isFocused -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                isBlackTheme -> BorderStroke(0.75.dp, Color(0xFF262629))
+                else -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            },
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = if (isFocused) 6.dp else 1.dp
+            )
         ) {
             AsyncImage(
                 model = channel.logoUrl,
                 contentDescription = channel.name,
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isBlackTheme) Color(0xFF1E1E1E) else Color.LightGray),
+                    .fillMaxSize()
+                    .background(if (isBlackTheme) Color(0xFF141416) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
                 contentScale = ContentScale.Fit
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = channel.name,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = channel.category,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = channel.name,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = (-0.1).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+        )
     }
 }

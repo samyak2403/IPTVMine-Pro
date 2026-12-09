@@ -46,6 +46,7 @@ fun HomeScreen(
     onChannelClick: (Channel) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
     val channels by viewModel.channels.observeAsState(emptyList())
     val isLoading by viewModel.isLoading.observeAsState(false)
     val errorMessage by viewModel.error.observeAsState(null)
@@ -86,7 +87,7 @@ fun HomeScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
             } else {
-                val chunkedChannels = remember(channels) { channels.chunked(2) }
+                val chunkedChannels = remember(channels, tvColumns) { channels.chunked(tvColumns) }
 
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
@@ -175,7 +176,7 @@ fun HomeScreen(
                         }
                         items(chunkedChannels) { rowChannels ->
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 rowChannels.forEach { channel ->
@@ -185,8 +186,8 @@ fun HomeScreen(
                                         })
                                     }
                                 }
-                                if (rowChannels.size < 2) {
-                                    repeat(2 - rowChannels.size) {
+                                if (rowChannels.size < tvColumns) {
+                                    repeat(tvColumns - rowChannels.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }

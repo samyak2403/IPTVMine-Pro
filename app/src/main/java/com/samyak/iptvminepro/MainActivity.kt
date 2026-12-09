@@ -98,6 +98,7 @@ import com.samyak.iptvminepro.ui.screens.settings.DonateScreen
 import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         setContent {
             val context = androidx.compose.ui.platform.LocalContext.current
+            val themeMode by com.samyak.iptvminepro.ui.theme.ThemePreferenceManager.observeThemeMode(context)
             val isBlackTheme by com.samyak.iptvminepro.ui.theme.ThemePreferenceManager.observeBlackTheme(context)
             val uiMode by com.samyak.iptvminepro.ui.theme.UiModePreferenceManager.observeUiMode(context)
             val isTv = com.samyak.iptvminepro.ui.theme.UiModePreferenceManager.isTvMode(context)
@@ -169,7 +171,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
-                IPTVMineProTheme(blackTheme = isBlackTheme) {
+                IPTVMineProTheme(
+                    themeMode = themeMode,
+                    blackTheme = isBlackTheme
+                ) {
                     MainApp()
                 }
             }
@@ -217,6 +222,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
     object DetailBackgroundSettings : Screen("detail_background_settings", "Detail Background", { })
     object TmdbApiKeySettings : Screen("tmdb_api_key_settings", "TMDB API Key", { })
+    object GridLayoutSettings : Screen("grid_layout_settings", "Cards Per Row", { })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -259,7 +265,8 @@ fun MainApp() {
         currentRoute != Screen.VideoList.route &&
         currentRoute != Screen.DnsSettings.route &&
         currentRoute != Screen.DetailBackgroundSettings.route &&
-        currentRoute != Screen.TmdbApiKeySettings.route
+        currentRoute != Screen.TmdbApiKeySettings.route &&
+        currentRoute != Screen.GridLayoutSettings.route
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != Screen.Television.route) {
@@ -413,17 +420,30 @@ fun MainApp() {
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             if (showBottomBar) {
                 val isBlackThemeActive = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
+                val isDarkThemeActive = com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme.current
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isBlackThemeActive) Color.Black else Color.White)
+                        .background(
+                            when {
+                                isBlackThemeActive -> Color.Black
+                                isDarkThemeActive -> Color(0xFF1C1C1E)
+                                else -> Color.White
+                            }
+                        )
                 ) {
                     // Thin top border/divider
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(if (isBlackThemeActive) Color(0xFF1E1E1E) else Color(0xFFE5E7EB))
+                            .background(
+                                when {
+                                    isBlackThemeActive -> Color(0xFF1E1E1E)
+                                    isDarkThemeActive -> Color(0xFF2C2C2E)
+                                    else -> Color(0xFFE5E7EB)
+                                }
+                            )
                     )
 
                     Row(
@@ -487,7 +507,7 @@ fun MainApp() {
                                                 .border(
                                                     width = 2.dp,
                                                     color = if (selected) {
-                                                        if (isBlackThemeActive) Color.White else Color(0xFF004D40)
+                                                        if (isBlackThemeActive || isDarkThemeActive) Color.White else Color(0xFF004D40)
                                                     } else {
                                                         Color(0xFF26A69A)
                                                     },
@@ -530,8 +550,8 @@ fun MainApp() {
 
                                 val iconTint = when {
                                     selected -> Color.White
-                                    isFocused -> if (isBlackThemeActive) Color.White else Color(0xFF00695C)
-                                    isBlackThemeActive -> Color(0xFFA5A5A5)
+                                    isFocused -> if (isBlackThemeActive || isDarkThemeActive) Color.White else Color(0xFF00695C)
+                                    isBlackThemeActive || isDarkThemeActive -> Color(0xFFA5A5A5)
                                     else -> Color(0xFF6B7280)
                                 }
                                 CompositionLocalProvider(
@@ -603,6 +623,7 @@ fun MainApp() {
                                 Screen.DnsSettings.route -> "DNS over HTTPS"
                                 Screen.DetailBackgroundSettings.route -> "Detail Background"
                                 Screen.TmdbApiKeySettings.route -> "TMDB API Key"
+                                Screen.GridLayoutSettings.route -> "Cards Per Row"
                                 Screen.CategoryDetail.route -> categoryName ?: "Category"
                                 Screen.Downloads.route -> "Downloads"
                                 Screen.BugReport.route -> "Report Bug"
@@ -657,7 +678,8 @@ fun MainApp() {
                             currentRoute == Screen.Legal.route ||
                             currentRoute == Screen.DnsSettings.route ||
                             currentRoute == Screen.DetailBackgroundSettings.route ||
-                            currentRoute == Screen.TmdbApiKeySettings.route
+                            currentRoute == Screen.TmdbApiKeySettings.route ||
+                            currentRoute == Screen.GridLayoutSettings.route
                         ) {
                             FilledIconButton(
                                 onClick = { navController.popBackStack() },
@@ -735,7 +757,8 @@ fun MainApp() {
                             currentRoute != Screen.Legal.route &&
                             currentRoute != Screen.DnsSettings.route &&
                             currentRoute != Screen.DetailBackgroundSettings.route &&
-                            currentRoute != Screen.TmdbApiKeySettings.route
+                            currentRoute != Screen.TmdbApiKeySettings.route &&
+                            currentRoute != Screen.GridLayoutSettings.route
                         ) {
                             IconButton(onClick = { 
                                 navController.navigate(Screen.MovieSearch.route)
@@ -745,7 +768,11 @@ fun MainApp() {
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = if (com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current) Color.Black else Color(0xFF26A69A),
+                        containerColor = when {
+                            com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current -> Color.Black
+                            com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme.current -> Color(0xFF141416)
+                            else -> Color(0xFF26A69A)
+                        },
                         titleContentColor = Color.White,
                         actionIconContentColor = Color.White,
                         navigationIconContentColor = Color.White
@@ -866,7 +893,8 @@ fun MainApp() {
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
                     onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) },
                     onNavigateToDetailBackgroundSettings = { navController.navigate(Screen.DetailBackgroundSettings.route) },
-                    onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) }
+                    onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) },
+                    onNavigateToGridLayoutSettings = { navController.navigate(Screen.GridLayoutSettings.route) }
                 ) 
             }
             composable(Screen.DnsSettings.route) {
@@ -879,6 +907,9 @@ fun MainApp() {
             }
             composable(Screen.TmdbApiKeySettings.route) {
                 TmdbApiKeySettingsScreen()
+            }
+            composable(Screen.GridLayoutSettings.route) {
+                GridLayoutSettingsScreen()
             }
             composable(Screen.Support.route) {
                 SupportScreen(

@@ -45,6 +45,7 @@ fun CategoryMoviesScreen(
 ) {
     val isBlackTheme = LocalIsBlackTheme.current
     val context = LocalContext.current
+    val movieColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeMovieColumns(context)
 
     // ViewModel scoped to this NavBackStackEntry — survives back-nav from MovieDetail
     val viewModel: CategoryMoviesViewModel = viewModel()
@@ -174,12 +175,12 @@ fun CategoryMoviesScreen(
                     // Initial load: show shimmer skeleton grid instead of a plain spinner
                     GridShimmerPlaceholder(
                         modifier = Modifier.fillMaxSize(),
-                        columns = 3,
+                        columns = movieColumns,
                         rows = 5
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Fixed(movieColumns),
                         state = gridState,
                         contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,7 +195,7 @@ fun CategoryMoviesScreen(
                         }
 
                         if (isLoading && movies.isNotEmpty()) {
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(3) }) {
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(movieColumns) }) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

@@ -1,0 +1,69 @@
+package com.samyak.iptvminepro.ui.screens.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.MutableStateFlow
+
+object GridLayoutPreferenceManager {
+    private const val PREFS_NAME = "app_settings"
+    private const val KEY_TV_COLUMNS = "tv_grid_columns"
+    private const val KEY_MOVIE_COLUMNS = "movie_grid_columns"
+
+    const val DEFAULT_TV_COLUMNS = 4
+    const val DEFAULT_MOVIE_COLUMNS = 3
+
+    private var _tvColumnsFlow: MutableStateFlow<Int>? = null
+    private var _movieColumnsFlow: MutableStateFlow<Int>? = null
+
+    private fun getPrefs(context: Context): SharedPreferences {
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private fun getOrCreateTvFlow(context: Context): MutableStateFlow<Int> {
+        val current = _tvColumnsFlow
+        if (current != null) return current
+        return MutableStateFlow(getTvColumns(context)).also { _tvColumnsFlow = it }
+    }
+
+    private fun getOrCreateMovieFlow(context: Context): MutableStateFlow<Int> {
+        val current = _movieColumnsFlow
+        if (current != null) return current
+        return MutableStateFlow(getMovieColumns(context)).also { _movieColumnsFlow = it }
+    }
+
+    fun getTvColumns(context: Context): Int {
+        return getPrefs(context).getInt(KEY_TV_COLUMNS, DEFAULT_TV_COLUMNS).coerceIn(1, 4)
+    }
+
+    fun setTvColumns(context: Context, columns: Int) {
+        val clamped = columns.coerceIn(1, 4)
+        getPrefs(context).edit().putInt(KEY_TV_COLUMNS, clamped).apply()
+        getOrCreateTvFlow(context).value = clamped
+    }
+
+    fun getMovieColumns(context: Context): Int {
+        return getPrefs(context).getInt(KEY_MOVIE_COLUMNS, DEFAULT_MOVIE_COLUMNS).coerceIn(1, 3)
+    }
+
+    fun setMovieColumns(context: Context, columns: Int) {
+        val clamped = columns.coerceIn(1, 3)
+        getPrefs(context).edit().putInt(KEY_MOVIE_COLUMNS, clamped).apply()
+        getOrCreateMovieFlow(context).value = clamped
+    }
+
+    @Composable
+    fun observeTvColumns(context: Context): State<Int> {
+        val flow = remember(context) { getOrCreateTvFlow(context) }
+        return flow.collectAsState()
+    }
+
+    @Composable
+    fun observeMovieColumns(context: Context): State<Int> {
+        val flow = remember(context) { getOrCreateMovieFlow(context) }
+        return flow.collectAsState()
+    }
+}

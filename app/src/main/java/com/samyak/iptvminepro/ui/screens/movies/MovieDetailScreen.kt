@@ -86,6 +86,8 @@ import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundPreferenceMana
 import com.samyak.iptvminepro.ui.theme.ColorPrimary
 import com.samyak.iptvminepro.ui.theme.ColorPrimaryDark
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
+import com.samyak.iptvminepro.ui.components.SegmentedWatchProgressBar
+import com.samyak.player.WatchHistoryRepository
 import com.samyak.iptvminepro.utils.CinemetaExtrasResolver
 import com.samyak.iptvminepro.utils.CreditPerson
 import com.samyak.iptvminepro.utils.EpisodeBadgeMeta
@@ -163,6 +165,29 @@ fun MovieDetailScreen(
     var meta by remember { mutableStateOf<VegaMeta?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    var watchProgressFraction by remember(cleanLink) { mutableStateOf(0f) }
+    val detailLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(detailLifecycleOwner, cleanLink, link) {
+        fun refreshProgress() {
+            val entry = WatchHistoryRepository.getWatchHistory(context).firstOrNull {
+                it.link == cleanLink || it.link == link
+            }
+            watchProgressFraction = if (entry != null && entry.duration > 0L) {
+                (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }
+        refreshProgress()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshProgress()
+            }
+        }
+        detailLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { detailLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Episodes state
     var episodesMap by remember { mutableStateOf<Map<String, List<VegaLink>>>(emptyMap()) }
@@ -695,6 +720,25 @@ fun MovieDetailScreen(
                                     modifier = Modifier.height(28.dp)
                                 )
                             }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val progressPercent = (watchProgressFraction * 100).toInt().coerceIn(0, 100)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SegmentedWatchProgressBar(
+                                progress = watchProgressFraction,
+                                segmentHeight = 10.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "$progressPercent%",
+                                color = if (progressPercent > 0) Color.White else Color(0xFF9CA3AF),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }

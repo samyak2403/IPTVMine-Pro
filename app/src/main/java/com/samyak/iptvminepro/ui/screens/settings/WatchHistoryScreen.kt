@@ -1,9 +1,14 @@
 package com.samyak.iptvminepro.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -35,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import androidx.compose.foundation.BorderStroke
+import com.samyak.iptvminepro.ui.components.SegmentedWatchProgressBar
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.player.WatchHistoryEntry
 import com.samyak.player.WatchHistoryRepository
@@ -47,6 +52,7 @@ fun WatchHistoryScreen(
     onClearClickRegistered: (() -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val movieColumns by GridLayoutPreferenceManager.observeMovieColumns(context)
     var historyList by remember { mutableStateOf<List<WatchHistoryEntry>>(emptyList()) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -107,7 +113,7 @@ fun WatchHistoryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Fixed(movieColumns),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -179,7 +185,20 @@ fun WatchHistoryMovieCard(
 ) {
     val isBlackTheme = LocalIsBlackTheme.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (isFocused) 1.05f else 1.0f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.96f
+            isFocused -> 1.05f
+            else -> 1.0f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = if (isPressed) Spring.StiffnessHigh else Spring.StiffnessMediumLow
+        ),
+        label = "watchHistoryCardScale"
+    )
     val context = LocalContext.current
 
     val resolvedImageUrl = remember(entry.imageUrl) {
@@ -218,7 +237,11 @@ fun WatchHistoryMovieCard(
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isBlackTheme) Color(0xFF121212) else Color(0xFF1D1B26)
@@ -251,26 +274,32 @@ fun WatchHistoryMovieCard(
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF2C2A36))
             )
-            
-            // Delete overlay button (top right)
-            IconButton(
-                onClick = onDeleteClick,
+
+            // Crisp circular remove button (top right)
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(24.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(6.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(onClick = onDeleteClick),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Remove",
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
-            
-            // Bottom overlay content (gradient background + title + progress capsule)
-            val progressFraction = if (entry.duration > 0) entry.position.toFloat() / entry.duration.toFloat() else 0f
+
+            // Bottom overlay content (gradient + title + 10-segment progress meter)
+            val progressFraction = if (entry.duration > 0) {
+                (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
             val progressPercent = (progressFraction * 100).toInt().coerceIn(0, 100)
 
             Box(
@@ -290,13 +319,13 @@ fun WatchHistoryMovieCard(
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = entry.title,
                         color = Color.White,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         lineHeight = 14.sp
@@ -306,27 +335,16 @@ fun WatchHistoryMovieCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Capsule shape progress bar
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.24f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                                    .fillMaxHeight()
-                                    .background(Color(0xFF26A69A))
-                            )
-                        }
+                        SegmentedWatchProgressBar(
+                            progress = progressFraction,
+                            modifier = Modifier.weight(1f)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "$progressPercent%",
                             color = Color.White,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

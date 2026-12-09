@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 val LocalIsBlackTheme = staticCompositionLocalOf { false }
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 private val MaterialBlackColorScheme = darkColorScheme(
     primary = ColorPrimary,
@@ -41,69 +42,102 @@ private val MaterialBlackColorScheme = darkColorScheme(
 
 private val DarkColorScheme = darkColorScheme(
     primary = ColorPrimary,
+    onPrimary = Color.Black,
+    primaryContainer = ColorPrimaryDark,
+    onPrimaryContainer = Color.White,
     secondary = Secondary,
+    onSecondary = Color.Black,
     tertiary = CoolBlue,
-    background = BackgroundColor,
-    surface = TvCardBackground,
-    onPrimary = TextColor,
-    onSecondary = TextColor,
-    onTertiary = TextColor,
-    onBackground = TextColor,
-    onSurface = TextColor
+    onTertiary = Color.White,
+    background = Color(0xFF0F0F12),
+    onBackground = Color.White,
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0xFF9CA3AF),
+    outline = Color(0xFF3A3A3C),
+    outlineVariant = Color(0xFF2C2C2E)
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = ColorPrimary,
-    secondary = Secondary,
-    tertiary = CoolBlue,
-    background = Color.White,
-    surface = Color(0xFFF5F5F5),
     onPrimary = Color.White,
+    secondary = Secondary,
     onSecondary = Color.Black,
+    tertiary = CoolBlue,
     onTertiary = Color.White,
-    onBackground = Color.Black,
-    onSurface = Color.Black
+    background = Color(0xFFF2F2F7),
+    onBackground = Color(0xFF111827),
+    surface = Color.White,
+    onSurface = Color(0xFF111827),
+    surfaceVariant = Color(0xFFE5E5EA),
+    onSurfaceVariant = Color(0xFF6B7280),
+    outline = Color(0xFFD1D1D6),
+    outlineVariant = Color(0xFFE5E5EA)
 )
 
 @Composable
 fun IPTVMineProTheme(
+    themeMode: AppThemeMode = ThemePreferenceManager.getThemeMode(LocalContext.current),
     blackTheme: Boolean = ThemePreferenceManager.isBlackTheme(LocalContext.current),
-    darkTheme: Boolean = false,
+    darkTheme: Boolean? = null,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val resolvedDark = darkTheme ?: when (themeMode) {
+        AppThemeMode.SYSTEM -> systemDark
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+    val effectiveBlack = blackTheme && resolvedDark
+
     val colorScheme = when {
-        blackTheme -> MaterialBlackColorScheme
+        effectiveBlack -> MaterialBlackColorScheme
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (resolvedDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColorScheme
+        resolvedDark -> DarkColorScheme
         else -> LightColorScheme
     }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            if (blackTheme) {
-                window.statusBarColor = android.graphics.Color.BLACK
-                window.navigationBarColor = android.graphics.Color.BLACK
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = false
-                    isAppearanceLightNavigationBars = false
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            when {
+                effectiveBlack -> {
+                    window.statusBarColor = android.graphics.Color.BLACK
+                    window.navigationBarColor = android.graphics.Color.BLACK
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = false
+                        isAppearanceLightNavigationBars = false
+                    }
                 }
-            } else {
-                window.statusBarColor = ColorPrimary.toArgb()
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = false
+                resolvedDark -> {
+                    window.statusBarColor = Color(0xFF141416).toArgb()
+                    window.navigationBarColor = Color(0xFF1C1C1E).toArgb()
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = false
+                        isAppearanceLightNavigationBars = false
+                    }
+                }
+                else -> {
+                    window.statusBarColor = ColorPrimary.toArgb()
+                    window.navigationBarColor = android.graphics.Color.WHITE
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = false
+                        isAppearanceLightNavigationBars = true
+                    }
                 }
             }
         }
     }
 
     CompositionLocalProvider(
-        LocalIsBlackTheme provides blackTheme
+        LocalIsBlackTheme provides effectiveBlack,
+        LocalIsDarkTheme provides resolvedDark
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

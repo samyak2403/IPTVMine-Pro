@@ -138,6 +138,8 @@
     <string name="donate_upi_copied">UPI ID copied to clipboard</string>
     <!-- Appearance -->
     <string name="section_appearance">Appearance</string>
+    <string name="setting_theme_mode">Theme</string>
+    <string name="desc_theme_mode">Follow system or choose Light or Dark</string>
     <string name="setting_material_black_theme">Material Black Theme</string>
     <string name="desc_material_black_theme">Pure AMOLED black background across all screens</string>
     <string name="setting_tv_ui_mode">Android TV Interface</string>
@@ -150,5 +152,8 @@
     <string name="section_metadata">Metadata</string>
     <string name="setting_tmdb_api_key">TMDB API Key</string>
     <string name="desc_tmdb_api_key">Optional custom key for story metadata</string>
+    <string name="section_layout">Layout</string>
+    <string name="setting_grid_layout">Cards Per Row</string>
+    <string name="desc_grid_layout">Customize TV and movie grid columns</string>
     <string name="title_select_startup_tab">Select Startup Tab</string>
 </resources>

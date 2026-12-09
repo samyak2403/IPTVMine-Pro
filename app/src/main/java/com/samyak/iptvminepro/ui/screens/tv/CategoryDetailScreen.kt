@@ -26,6 +26,7 @@ fun CategoryDetailScreen(
     val channels by viewModel.channels.observeAsState(emptyList())
     val isLoading by viewModel.isLoading.observeAsState(false)
     val context = androidx.compose.ui.platform.LocalContext.current
+    val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
 
     // Hoist resource string so it isn't queried via LocalContext inside the click lambda
     val msgMatchNotLive = stringResource(id = R.string.msg_match_not_live)
@@ -52,10 +53,10 @@ fun CategoryDetailScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 160.dp),
+                columns = GridCells.Fixed(tvColumns),
                 contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filteredChannels) { channel ->

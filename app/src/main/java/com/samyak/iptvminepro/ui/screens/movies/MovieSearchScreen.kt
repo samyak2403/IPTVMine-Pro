@@ -49,6 +49,7 @@ fun MovieSearchScreen(
 ) {
     val isBlackTheme = LocalIsBlackTheme.current
     val context = LocalContext.current
+    val movieColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeMovieColumns(context)
     val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
@@ -324,7 +325,7 @@ fun MovieSearchScreen(
                                 }
                             } else {
                                 LazyVerticalGrid(
-                                    columns = GridCells.Fixed(3),
+                                    columns = GridCells.Fixed(movieColumns),
                                     state = gridState,
                                     contentPadding = PaddingValues(16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -345,7 +346,7 @@ fun MovieSearchScreen(
                                     }
 
                                     if (isLoading && movies.isNotEmpty()) {
-                                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(3) }) {
+                                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(movieColumns) }) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()

@@ -48,6 +48,7 @@ import com.samyak.iptvminepro.download.DownloadManager
 import com.samyak.iptvminepro.download.DownloadStatus
 import com.samyak.iptvminepro.download.DownloadTask
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
+import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
 import com.samyak.player.PlayerActivity
 import kotlinx.coroutines.launch
 import java.io.File
@@ -59,6 +60,7 @@ import java.util.Locale
 fun DownloadsScreen(navController: NavController) {
     val context = LocalContext.current
     val isBlackTheme = LocalIsBlackTheme.current
+    val isDarkSurface = isBlackTheme || LocalIsDarkTheme.current
     val tasks by DownloadManager.downloadTasks.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -103,7 +105,7 @@ fun DownloadsScreen(navController: NavController) {
                     )
                 }
             },
-            isBlackTheme = isBlackTheme,
+            isBlackTheme = isDarkSurface,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -193,7 +195,7 @@ fun DownloadsScreen(navController: NavController) {
         StorageUsageBar(
             usedBytes = storageStats.first,
             totalBytes = storageStats.second,
-            isBlackTheme = isBlackTheme
+            isBlackTheme = isDarkSurface
         )
     }
 }
@@ -445,11 +447,18 @@ fun DownloadingItem(
     onCancel: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
+    val isBlackTheme = LocalIsBlackTheme.current
+    val isDarkTheme = LocalIsDarkTheme.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = if (isBlackTheme) Color(0xFF121212) else Color.White),
-        border = if (isBlackTheme) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF242424)) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = when {
+                isBlackTheme -> Color(0xFF121212)
+                isDarkTheme -> MaterialTheme.colorScheme.surface
+                else -> Color.White
+            }
+        ),
+        border = if (isBlackTheme || isDarkTheme) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF242424)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(12.dp)
     ) {
@@ -567,11 +576,18 @@ fun DownloadedItem(
 ) {
     var showConfirmDelete by remember { mutableStateOf(false) }
 
-    val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
+    val isBlackTheme = LocalIsBlackTheme.current
+    val isDarkTheme = LocalIsDarkTheme.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = if (isBlackTheme) Color(0xFF121212) else Color.White),
-        border = if (isBlackTheme) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF242424)) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = when {
+                isBlackTheme -> Color(0xFF121212)
+                isDarkTheme -> MaterialTheme.colorScheme.surface
+                else -> Color.White
+            }
+        ),
+        border = if (isBlackTheme || isDarkTheme) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF242424)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(12.dp)
     ) {

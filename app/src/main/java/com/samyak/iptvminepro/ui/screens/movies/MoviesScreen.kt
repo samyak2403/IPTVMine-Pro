@@ -40,6 +40,7 @@ fun MoviesScreen(
     onMovieClick: (VegaPost, VegaProvider, Provider) -> Unit
 ) {
     val context = LocalContext.current
+    val movieColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeMovieColumns(context)
 
     // Refresh active/preferred provider and load data only when missing or changed
     LaunchedEffect(Unit) {
@@ -261,7 +262,7 @@ fun MoviesScreen(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Fixed(movieColumns),
                         state = gridState,
                         contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -283,7 +284,7 @@ fun MoviesScreen(
 
                         // Loading footer
                         if (isLoading && movies.isNotEmpty()) {
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(3) }) {
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(movieColumns) }) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

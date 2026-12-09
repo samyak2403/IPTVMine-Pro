@@ -13,8 +13,9 @@ class SearchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val context = androidx.compose.ui.platform.LocalContext.current
+            val themeMode by com.samyak.iptvminepro.ui.theme.ThemePreferenceManager.observeThemeMode(context)
             val isBlackTheme by com.samyak.iptvminepro.ui.theme.ThemePreferenceManager.observeBlackTheme(context)
-            IPTVMineProTheme(blackTheme = isBlackTheme) {
+            IPTVMineProTheme(themeMode = themeMode, blackTheme = isBlackTheme) {
                 SearchScreen(
                     onChannelClick = { channel ->
                         if (channel.streamUrl.isEmpty()) {
