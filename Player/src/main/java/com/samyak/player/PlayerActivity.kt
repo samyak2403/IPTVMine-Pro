@@ -29,6 +29,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
 import android.media.AudioManager
 import android.view.WindowManager
 import android.widget.ImageButton
@@ -52,6 +53,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import com.samyak.player.audio.DolbyAtmosDetector
 import com.samyak.player.dns.DnsPreferenceManager
 import com.samyak.player.net.Http403RetryPlanner
 import com.samyak.player.net.HttpSecurityUtils
@@ -136,6 +138,10 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var nextEpisodeFillProgress: ProgressBar
     private lateinit var nextEpisodeText: TextView
     private var hasAutoPlayedNextEpisode = false
+    private lateinit var dolbyAtmosBadge: View
+    private val dolbyAtmosHandler = Handler(Looper.getMainLooper())
+    private val hideDolbyAtmosRunnable = Runnable { hideDolbyAtmosBadgeAnimated() }
+    private var lastAnnouncedAtmosTrackKey: String? = null
     private lateinit var videoTitle: TextView
     private lateinit var exoLiveText: TextView
     private lateinit var topController: LinearLayout
@@ -226,6 +232,7 @@ class PlayerActivity : AppCompatActivity() {
         private const val SCALE_MODE_FIT = 0
         private const val SCALE_MODE_FILL = 1
         private const val SCALE_MODE_ZOOM = 2
+        private const val DOLBY_ATMOS_BADGE_DURATION_MS = 3500L
 
         // PiP Actions
         private const val ACTION_PIP_PLAY = "com.samyak2403.iptvmine.PIP_PLAY"
@@ -515,6 +522,7 @@ class PlayerActivity : AppCompatActivity() {
         nextEpisodeFillProgress = findViewById(R.id.nextEpisodeFillProgress)
         nextEpisodeText = findViewById(R.id.nextEpisodeText)
         nextEpisodeOverlay.setOnClickListener { playNextEpisode() }
+        dolbyAtmosBadge = findViewById(R.id.dolbyAtmosBadge)
 
         // Volume and brightness control overlays
         brightnessControlPanel = findViewById(R.id.brightness_control_panel)
@@ -732,6 +740,61 @@ class PlayerActivity : AppCompatActivity() {
         audioTrackBtn.setOnClickListener {
             showAudioTrackSelector()
         }
+    }
+
+    private fun updateDolbyAtmosBadge(tracks: Tracks?) {
+        if (!::dolbyAtmosBadge.isInitialized || tracks == null) {
+            hideDolbyAtmosBadgeImmediate()
+            return
+        }
+        val selectedAtmosKey = DolbyAtmosDetector.getSelectedAtmosTrackKey(tracks)
+        val isSupported = DolbyAtmosDetector.isDeviceDolbyAtmosSupported(this)
+        if (DolbyAtmosDetector.shouldShowDolbyAtmosBadge(selectedAtmosKey, isSupported)) {
+            if (selectedAtmosKey != lastAnnouncedAtmosTrackKey) {
+                lastAnnouncedAtmosTrackKey = selectedAtmosKey
+                showDolbyAtmosBadgeAnimated()
+            }
+        } else {
+            lastAnnouncedAtmosTrackKey = null
+            hideDolbyAtmosBadgeImmediate()
+        }
+    }
+
+    private fun showDolbyAtmosBadgeAnimated() {
+        dolbyAtmosHandler.removeCallbacks(hideDolbyAtmosRunnable)
+        dolbyAtmosBadge.animate().cancel()
+        val slideOffsetPx = 12f * resources.displayMetrics.density
+        dolbyAtmosBadge.alpha = 0f
+        dolbyAtmosBadge.translationY = -slideOffsetPx
+        dolbyAtmosBadge.visibility = View.VISIBLE
+        dolbyAtmosBadge.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(300L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        dolbyAtmosHandler.postDelayed(hideDolbyAtmosRunnable, DOLBY_ATMOS_BADGE_DURATION_MS)
+    }
+
+    private fun hideDolbyAtmosBadgeAnimated() {
+        if (!::dolbyAtmosBadge.isInitialized || dolbyAtmosBadge.visibility != View.VISIBLE) return
+        val slideOffsetPx = 8f * resources.displayMetrics.density
+        dolbyAtmosBadge.animate().cancel()
+        dolbyAtmosBadge.animate()
+            .alpha(0f)
+            .translationY(-slideOffsetPx)
+            .setDuration(320L)
+            .withEndAction {
+                dolbyAtmosBadge.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun hideDolbyAtmosBadgeImmediate() {
+        dolbyAtmosHandler.removeCallbacks(hideDolbyAtmosRunnable)
+        if (!::dolbyAtmosBadge.isInitialized) return
+        dolbyAtmosBadge.animate().cancel()
+        dolbyAtmosBadge.visibility = View.GONE
     }
 
     private fun updateAudioTrackButtonVisibility() {
@@ -1310,6 +1373,7 @@ class PlayerActivity : AppCompatActivity() {
                             updateAudioTrackButtonVisibility()
                             updateSubtitleButtonVisibility()
                             updateVideoQualityButtonVisibility()
+                            updateDolbyAtmosBadge(player?.currentTracks)
                         }
                         Player.STATE_BUFFERING -> {
                             progressBar.visibility = View.VISIBLE
@@ -1346,6 +1410,7 @@ class PlayerActivity : AppCompatActivity() {
                     updateAudioTrackButtonVisibility()
                     updateSubtitleButtonVisibility()
                     updateVideoQualityButtonVisibility()
+                    updateDolbyAtmosBadge(tracks)
                 }
 
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -2665,6 +2730,8 @@ class PlayerActivity : AppCompatActivity() {
         playerView.visibility = View.VISIBLE
         progressBar.visibility = View.VISIBLE
         if (::videoQualityBtn.isInitialized) videoQualityBtn.visibility = View.GONE
+        lastAnnouncedAtmosTrackKey = null
+        hideDolbyAtmosBadgeImmediate()
         setupPlayer()
     }
 
@@ -3219,6 +3286,7 @@ class PlayerActivity : AppCompatActivity() {
             playerCookieJar.clearSession()
             seekThumbnailProvider.release()
             hidePanelsHandler.removeCallbacksAndMessages(null)
+            dolbyAtmosHandler.removeCallbacksAndMessages(null)
             progressBarHandler?.removeCallbacksAndMessages(null)
             progressBarHandler = null
             progressBarRunnable = null

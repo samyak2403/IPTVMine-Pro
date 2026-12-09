@@ -136,6 +136,33 @@
             android:text="50%" />
     </LinearLayout>
 
+    <!-- Brief animated Dolby Atmos badge shown in top-end corner when supported -->
+    <FrameLayout
+        android:id="@+id/dolbyAtmosBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="20dp"
+        android:background="@drawable/dolby_atmos_badge_bg"
+        android:elevation="12dp"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/dolbyAtmosLogo"
+            android:layout_width="96dp"
+            android:layout_height="24dp"
+            android:contentDescription="@string/dolby_atmos"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_logo_dolby_atmos"
+            app:tint="@android:color/white" />
+    </FrameLayout>
+
     <!-- Disney+/Hotstar style "Next Episode" overlay. Lives outside the auto-hiding
          controller so it can pop up near the end of an episode and stay visible. -->
     <RelativeLayout

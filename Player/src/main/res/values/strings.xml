@@ -168,5 +168,6 @@
     
     <!-- TV Mode -->
     <string name="channel_preview">Channel Preview</string>
+    <string name="dolby_atmos">Dolby Atmos</string>
 
 </resources>
