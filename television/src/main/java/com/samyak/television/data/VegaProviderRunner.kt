@@ -519,7 +519,7 @@ class VegaProviderRunner(private val context: Context) {
             val isActuallyLoaded = try {
                 val check = evalJsAsync("""
                     const m = (typeof window.vegaModules !== 'undefined') ? window.vegaModules['$escapedProviderValue'] : null;
-                    const epLoaded = !${checkEpisodes} || !!m['episodes'];
+                    const epLoaded = !${checkEpisodes} || !!(m && m['episodes']);
                     const isReady = !!m && (!!m['catalog'] || !!m['posts']) && !!m['stream'] && epLoaded;
                     window.AndroidBridge.onResult('__CALLBACK_ID__', isReady ? '1' : '0');
                 """.trimIndent())
@@ -902,13 +902,22 @@ class VegaProviderRunner(private val context: Context) {
 
     suspend fun getMeta(repoUrl: String, providerValue: String, link: String): VegaMeta = runnerMutex.withLock {
         loadScraperInternal(repoUrl, providerValue)
-        val safeLink = link.replace("\\", "\\\\").replace("'", "\\'")
+        val safeLink = link
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+        val escapedPV = providerValue
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
         val jsCode = """
             try {
                 if (!window.providerContext) {
                     window.providerContext = {};
                 }
-                const mod = (window.vegaModules && window.vegaModules['$providerValue']) ? window.vegaModules['$providerValue']['meta'] : null;
+                const mod = (window.vegaModules && window.vegaModules['$escapedPV']) ? window.vegaModules['$escapedPV']['meta'] : null;
                 let fn = null;
                 if (typeof mod === 'function') {
                     fn = mod;
@@ -929,9 +938,9 @@ class VegaProviderRunner(private val context: Context) {
                     window.AndroidBridge.onResult('__CALLBACK_ID__', '{}');
                     return;
                 }
-                window.providerGlobal = window.__vegaGetProviderGlobal('$providerValue');
-                const localContext = window.__vegaMakeLocalContext('$providerValue');
-                const res = await fn({ link: '$safeLink', provider: '$providerValue', providerValue: '$providerValue', signal: window.__vegaCreateSignal(), providerContext: localContext });
+                window.providerGlobal = window.__vegaGetProviderGlobal('$escapedPV');
+                const localContext = window.__vegaMakeLocalContext('$escapedPV');
+                const res = await fn({ link: '$safeLink', provider: '$escapedPV', providerValue: '$escapedPV', signal: window.__vegaCreateSignal(), providerContext: localContext });
                 window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(res || {}));
             } catch(e) {
                 console.error("Error in getMeta:", e);
@@ -1317,9 +1326,11 @@ class VegaProviderRunner(private val context: Context) {
         }
 
         loadScraperInternal(repoUrl, providerValue, requireEpisodes = true)
+        var firstPassError: Exception? = null
         var links = try {
             runEpisodesJs()
         } catch (e: Exception) {
+            firstPassError = e
             Log.w(TAG, "First getEpisodes pass failed for $providerValue: ${e.message}")
             emptyList()
         }
@@ -1332,6 +1343,8 @@ class VegaProviderRunner(private val context: Context) {
                 loadedScrapers.remove(cacheKey)
                 loadScraperInternal(repoUrl, providerValue, requireEpisodes = true)
                 links = runEpisodesJs()
+            } else if (firstPassError != null) {
+                throw firstPassError
             }
         }
 

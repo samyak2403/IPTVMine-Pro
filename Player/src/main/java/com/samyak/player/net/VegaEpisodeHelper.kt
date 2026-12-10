@@ -111,7 +111,7 @@ object VegaEpisodeHelper {
             if (!el.isJsonObject) continue
             val item = el.asJsonObject
             val rawTitle = item.optNonNullString("title", "name", "label") ?: ""
-            val episodesLink = item.optNonNullString("episodesLink", "episodeLink", "link", "sourceLink", "url", "href", "streamLink")
+            val episodesLink = item.optLinkString("episodesLink", "episodeLink", "link", "sourceLink", "url", "href", "streamLink")
             val itemImage = item.optNonNullString("image", "thumbnail", "poster", "poster_path")
             val itemDuration = item.optNonNullString("duration", "runtime", "time")
             val itemDate = item.optNonNullString("date", "releaseDate", "airDate", "aired")
@@ -125,7 +125,7 @@ object VegaEpisodeHelper {
                 for (dEntry in dEl.asJsonArray) {
                     if (!dEntry.isJsonObject) continue
                     val dObj = dEntry.asJsonObject
-                    val dLink = dObj.optNonNullString("link", "sourceLink", "url", "href", "streamLink") ?: ""
+                    val dLink = dObj.optLinkString("link", "sourceLink", "url", "href", "streamLink") ?: ""
                     if (dLink.isBlank()) continue
                     directLinks.add(
                         ParsedDirectLink(
@@ -167,6 +167,21 @@ object VegaEpisodeHelper {
             val el = get(key) ?: continue
             if (el.isJsonNull || !el.isJsonPrimitive) continue
             val value = cleanOptionalField(el.asString)
+            if (value != null) return value
+        }
+        return null
+    }
+
+    private fun JsonObject.optLinkString(vararg keys: String): String? {
+        for (key in keys) {
+            val el = get(key) ?: continue
+            if (el.isJsonNull) continue
+            val raw = when {
+                el.isJsonPrimitive -> el.asString
+                el.isJsonObject && el.asJsonObject.size() > 0 -> el.toString()
+                else -> null
+            }
+            val value = cleanOptionalField(raw)
             if (value != null) return value
         }
         return null

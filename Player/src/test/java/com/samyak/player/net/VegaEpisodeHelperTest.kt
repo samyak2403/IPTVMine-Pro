@@ -75,4 +75,30 @@ class VegaEpisodeHelperTest {
         val onlyNoticeEpisodes = listOf("Download Episode 1", "Click here Episode 2")
         assertEquals(onlyNoticeEpisodes, VegaEpisodeHelper.filterRealEpisodes(onlyNoticeEpisodes) { it })
     }
+
+    @Test
+    fun `parseEpisodeLinksJson preserves structured object links without dropping episodes`() {
+        val raw = """
+            [
+              {
+                "title": "Episode 1",
+                "link": {
+                  "hubcloud": "https://hubcloud.example.com/ep1",
+                  "vegadrive": "https://vegadrive.example.com/ep1"
+                }
+              },
+              {
+                "title": "Episode 2",
+                "link": "https://hubcloud.example.com/ep2"
+              }
+            ]
+        """.trimIndent()
+
+        val links = VegaEpisodeHelper.parseEpisodeLinksJson(raw)
+        assertEquals(2, links.size)
+        assertEquals("Episode 1", links[0].title)
+        assertEquals("{\"hubcloud\":\"https://hubcloud.example.com/ep1\",\"vegadrive\":\"https://vegadrive.example.com/ep1\"}", links[0].episodesLink)
+        assertEquals("Episode 2", links[1].title)
+        assertEquals("https://hubcloud.example.com/ep2", links[1].episodesLink)
+    }
 }

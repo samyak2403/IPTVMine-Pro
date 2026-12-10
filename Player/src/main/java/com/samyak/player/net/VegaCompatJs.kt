@@ -69,6 +69,124 @@ object VegaCompatJs {
                 return parts;
             }
 
+            function normalizeHtmlForDomParser(rawHtml) {
+                const str = String(rawHtml || '');
+                if (!str || (!str.includes('</p') && !str.includes('</P'))) return str;
+                const blockCloseP = /^(address|article|aside|blockquote|center|details|dialog|dir|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hgroup|hr|li|listing|main|menu|nav|ol|p|pre|section|table|ul)$/i;
+                let inP = false;
+                let out = '';
+                let i = 0;
+                const len = str.length;
+                while (i < len) {
+                    const lt = str.indexOf('<', i);
+                    if (lt === -1) {
+                        out += str.slice(i);
+                        break;
+                    }
+                    if (lt > i) out += str.slice(i, lt);
+                    if (str.startsWith('<!--', lt)) {
+                        const end = str.indexOf('-->', lt + 4);
+                        const stop = end === -1 ? len : end + 3;
+                        out += str.slice(lt, stop);
+                        i = stop;
+                        continue;
+                    }
+                    let q = null;
+                    let gt = -1;
+                    for (let j = lt + 1; j < len; j++) {
+                        const ch = str[j];
+                        if (q) {
+                            if (ch === q) q = null;
+                        } else if (ch === '"' || ch === "'") {
+                            q = ch;
+                        } else if (ch === '>') {
+                            gt = j;
+                            break;
+                        }
+                    }
+                    if (gt === -1) {
+                        out += str.slice(lt);
+                        break;
+                    }
+                    const tag = str.slice(lt, gt + 1);
+                    const rawMatch = tag.match(/^<\s*(\/?)\s*([a-zA-Z0-9]+)/);
+                    if (!rawMatch) {
+                        out += tag;
+                        i = gt + 1;
+                        continue;
+                    }
+                    const isClosing = rawMatch[1] === '/';
+                    const tagName = rawMatch[2].toLowerCase();
+                    if (!isClosing && (tagName === 'script' || tagName === 'style' || tagName === 'textarea')) {
+                        const closeRe = new RegExp('</\\s*' + tagName + '\\s*>', 'i');
+                        const rest = str.slice(gt + 1);
+                        const cm = closeRe.exec(rest);
+                        const stop = cm ? gt + 1 + cm.index + cm[0].length : len;
+                        out += tag + str.slice(gt + 1, stop);
+                        i = stop;
+                        continue;
+                    }
+                    if (tagName === 'p') {
+                        if (isClosing) {
+                            if (inP) {
+                                inP = false;
+                                out += tag;
+                            }
+                            // Drop unmatched </p> so DOMParser does not synthesize empty <p></p>
+                        } else {
+                            inP = true;
+                            out += tag;
+                        }
+                    } else {
+                        if (!isClosing && inP && blockCloseP.test(tagName)) {
+                            inP = false;
+                        } else if (isClosing && /^(div|section|article|main|aside|header|footer|body|td|th|li|blockquote)$/.test(tagName)) {
+                            inP = false;
+                        }
+                        out += tag;
+                    }
+                    i = gt + 1;
+                }
+                return out;
+            }
+
+            function splitLeadingCombinatorStep(expr) {
+                let paren = 0, bracket = 0, quote = null;
+                for (let i = 0; i < expr.length; i++) {
+                    const ch = expr[i];
+                    if (quote) {
+                        if (ch === quote && expr[i - 1] !== '\\') quote = null;
+                    } else if (ch === '"' || ch === "'") {
+                        quote = ch;
+                    } else if (ch === '(') {
+                        paren++;
+                    } else if (ch === ')') {
+                        if (paren > 0) paren--;
+                    } else if (ch === '[') {
+                        bracket++;
+                    } else if (ch === ']') {
+                        if (bracket > 0) bracket--;
+                    } else if (paren === 0 && bracket === 0) {
+                        if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '>' || ch === '+' || ch === '~') {
+                            return { head: expr.slice(0, i), tail: expr.slice(i) };
+                        }
+                    }
+                }
+                return { head: expr, tail: '' };
+            }
+
+            function sliceFilteredByPseudo(filteredElements, pseudo, eqIdx) {
+                if (pseudo === 'first') return filteredElements.length > 0 ? [filteredElements[0]] : [];
+                if (pseudo === 'last') return filteredElements.length > 0 ? [filteredElements[filteredElements.length - 1]] : [];
+                if (pseudo.startsWith('eq(')) {
+                    const idx = eqIdx < 0 ? filteredElements.length + eqIdx : eqIdx;
+                    return (idx >= 0 && idx < filteredElements.length) ? [filteredElements[idx]] : [];
+                }
+                if (pseudo === 'odd') return filteredElements.filter((_, i) => i % 2 === 1);
+                if (pseudo === 'even') return filteredElements.filter((_, i) => i % 2 === 0);
+                return filteredElements;
+            }
+
             function applyPostSelectorTail(filteredElements, rawRight, root) {
                 const hasLeadingSpace = /^\s/.test(rawRight || "");
                 const rightPart = (rawRight || "").trim();
@@ -83,26 +201,41 @@ object VegaCompatJs {
                     const subSelector = (firstChar === '>' || firstChar === '+' || firstChar === '~')
                         ? rightPart.replace(/^[>+~]\s*/, '')
                         : rightPart;
-                    filteredElements.forEach(el => {
-                        let rightElements = [];
-                        if (firstChar === '>') {
-                            rightElements = Array.from(el.children || []).filter(ch => safeMatches(ch, subSelector, root.ownerDocument || root));
-                        } else if (firstChar === '+') {
-                            const nxt = el.nextElementSibling;
-                            if (nxt && safeMatches(nxt, subSelector, root.ownerDocument || root)) {
-                                rightElements = [nxt];
-                            }
-                        } else if (firstChar === '~') {
-                            let nxt = el.nextElementSibling;
-                            while (nxt) {
-                                if (safeMatches(nxt, subSelector, root.ownerDocument || root)) {
-                                    rightElements.push(nxt);
+                    const docRoot = root ? (root.ownerDocument || root) : document;
+                    if (firstChar === '>' || firstChar === '+' || firstChar === '~') {
+                        const split = splitLeadingCombinatorStep(subSelector);
+                        const stepSelector = split.head || '*';
+                        const nextTail = split.tail;
+                        const matchedSteps = [];
+                        filteredElements.forEach(el => {
+                            if (firstChar === '>') {
+                                Array.from(el.children || []).forEach(ch => {
+                                    if (safeMatches(ch, stepSelector, docRoot) && !seen.has(ch)) {
+                                        seen.add(ch);
+                                        matchedSteps.push(ch);
+                                    }
+                                });
+                            } else if (firstChar === '+') {
+                                const nxt = el.nextElementSibling;
+                                if (nxt && safeMatches(nxt, stepSelector, docRoot) && !seen.has(nxt)) {
+                                    seen.add(nxt);
+                                    matchedSteps.push(nxt);
                                 }
-                                nxt = nxt.nextElementSibling;
+                            } else {
+                                let nxt = el.nextElementSibling;
+                                while (nxt) {
+                                    if (safeMatches(nxt, stepSelector, docRoot) && !seen.has(nxt)) {
+                                        seen.add(nxt);
+                                        matchedSteps.push(nxt);
+                                    }
+                                    nxt = nxt.nextElementSibling;
+                                }
                             }
-                        } else {
-                            rightElements = safeQuery(el, rightPart);
-                        }
+                        });
+                        return nextTail ? applyPostSelectorTail(matchedSteps, nextTail, root) : matchedSteps;
+                    }
+                    filteredElements.forEach(el => {
+                        const rightElements = safeQuery(el, rightPart);
                         rightElements.forEach(rel => {
                             if (!seen.has(rel)) {
                                 seen.add(rel);
@@ -112,18 +245,49 @@ object VegaCompatJs {
                     });
                     return finalResults;
                 }
-                if (rightPart.includes(':not(') || rightPart.includes(':contains(') || /:(first|last|eq\(\d+\)|odd|even)/.test(rightPart)) {
+                const pseudoHeadMatch = rightPart.match(/^:(first|last|eq\((-?\d+)\)|odd|even)(?![a-zA-Z0-9_-])(.*)$/);
+                if (pseudoHeadMatch) {
+                    const sliced = sliceFilteredByPseudo(
+                        filteredElements,
+                        pseudoHeadMatch[1],
+                        pseudoHeadMatch[2] !== undefined ? parseInt(pseudoHeadMatch[2], 10) : -1
+                    );
+                    return applyPostSelectorTail(sliced, pseudoHeadMatch[3] || "", root);
+                }
+                if (rightPart.includes(':not(') || rightPart.includes(':contains(') || rightPart.includes(':has(') || /:(first|last|eq\(-?\d+\)|odd|even)(?![a-zA-Z0-9_-])/.test(rightPart)) {
                     const allCandidates = safeQuery(root, '*' + rightPart);
                     const allowed = new Set(allCandidates);
                     return filteredElements.filter(el => allowed.has(el));
                 }
-                return filteredElements.filter(el => safeMatches(el, rightPart, root.ownerDocument || root));
+                return filteredElements.filter(el => safeMatches(el, rightPart, (root && root.ownerDocument) || root));
+            }
+
+            function sortInDocumentOrder(nodes) {
+                if (!nodes || nodes.length <= 1) return nodes;
+                return nodes.sort((a, b) => {
+                    if (a === b) return 0;
+                    if (a && a.compareDocumentPosition && b) {
+                        const pos = a.compareDocumentPosition(b);
+                        if (pos & 4) return -1;
+                        if (pos & 2) return 1;
+                    }
+                    return 0;
+                });
             }
 
             function safeQuery(root, selector) {
                 if (!selector || !root) return [];
                 const parts = splitByComma(selector);
                 if (parts.length > 1) {
+                    const needsCustom = selector.includes(':contains') ||
+                        selector.includes(':has(') ||
+                        /:(first|last|eq\(|odd|even)(?![a-zA-Z0-9_-])/.test(selector) ||
+                        parts.some(p => /^[>+~]/.test(p.trim()));
+                    if (!needsCustom && root.querySelectorAll) {
+                        try {
+                            return Array.from(root.querySelectorAll(selector));
+                        } catch (e) {}
+                    }
                     const results = [];
                     const seen = new Set();
                     parts.forEach(part => {
@@ -135,10 +299,15 @@ object VegaCompatJs {
                             }
                         });
                     });
-                    return results;
+                    return sortInDocumentOrder(results);
                 }
 
                 selector = selector.trim();
+                if (!selector) return [];
+
+                if ((selector[0] === '>' || selector[0] === '+' || selector[0] === '~') && root.nodeType === 1) {
+                    return applyPostSelectorTail([root], selector, root.parentNode || root);
+                }
 
                 const notContainsRegex = /:not\(:contains\((['"]?)(.*?)\1\)\)/;
                 const notMatch = selector.match(notContainsRegex);
@@ -168,25 +337,43 @@ object VegaCompatJs {
                     return applyPostSelectorTail(filteredElements, rawRight, root);
                 }
 
-                const eqMatch = selector.match(/^(.*?):(first|last|eq\((\d+)\)|odd|even)(.*)$/);
+                const hasIdx = selector.indexOf(':has(');
+                if (hasIdx !== -1) {
+                    let depth = 0, quote = null, endIdx = -1;
+                    for (let i = hasIdx + 5; i < selector.length; i++) {
+                        const ch = selector[i];
+                        if (quote) {
+                            if (ch === quote && selector[i - 1] !== '\\') quote = null;
+                        } else if (ch === '"' || ch === "'") {
+                            quote = ch;
+                        } else if (ch === '(') {
+                            depth++;
+                        } else if (ch === ')') {
+                            if (depth === 0) {
+                                endIdx = i;
+                                break;
+                            }
+                            depth--;
+                        }
+                    }
+                    if (endIdx !== -1) {
+                        const leftPart = selector.substring(0, hasIdx).trim() || "*";
+                        const innerSel = selector.substring(hasIdx + 5, endIdx).trim();
+                        const rawRight = selector.substring(endIdx + 1);
+                        const leftElements = safeQuery(root, leftPart);
+                        const filteredElements = leftElements.filter(el => safeQuery(el, innerSel).length > 0);
+                        return applyPostSelectorTail(filteredElements, rawRight, root);
+                    }
+                }
+
+                const eqMatch = selector.match(/^(.*?):(first|last|eq\((-?\d+)\)|odd|even)(?![a-zA-Z0-9_-])(.*)$/);
                 if (eqMatch) {
                     const baseSel = eqMatch[1].trim() || "*";
                     const pseudo = eqMatch[2];
                     const eqIdx = eqMatch[3] !== undefined ? parseInt(eqMatch[3], 10) : -1;
                     const rawRight = eqMatch[4] || "";
                     const baseEls = safeQuery(root, baseSel);
-                    let picked = [];
-                    if (pseudo === 'first') {
-                        if (baseEls.length > 0) picked = [baseEls[0]];
-                    } else if (pseudo === 'last') {
-                        if (baseEls.length > 0) picked = [baseEls[baseEls.length - 1]];
-                    } else if (pseudo === 'odd') {
-                        picked = baseEls.filter((_, i) => i % 2 === 1);
-                    } else if (pseudo === 'even') {
-                        picked = baseEls.filter((_, i) => i % 2 === 0);
-                    } else if (eqIdx >= 0 && eqIdx < baseEls.length) {
-                        picked = [baseEls[eqIdx]];
-                    }
+                    const picked = sliceFilteredByPseudo(baseEls, pseudo, eqIdx);
                     return applyPostSelectorTail(picked, rawRight, root);
                 }
 
@@ -205,7 +392,7 @@ object VegaCompatJs {
                     if (parts.length > 1) {
                         return parts.some(p => safeMatches(el, p, doc));
                     }
-                    if (!selector.includes(':contains') && !/:(first|last|eq\(|odd|even)/.test(selector)) {
+                    if (!selector.includes(':contains') && !selector.includes(':has(') && !/:(first|last|eq\(|odd|even)(?![a-zA-Z0-9_-])/.test(selector)) {
                         return el.matches(selector);
                     }
                     const simpleContainsRegex = /^([^:\s]+):contains\((['"]?)(.*?)\2\)${'$'}/;
@@ -215,7 +402,14 @@ object VegaCompatJs {
                         const text = match[3];
                         return el.matches(baseSelector) && (el.textContent || "").includes(text);
                     }
-                    const allMatched = safeQuery(doc || el.ownerDocument || document, selector);
+                    let rootNode = el;
+                    while (rootNode.parentNode) {
+                        rootNode = rootNode.parentNode;
+                    }
+                    const searchRoot = (rootNode && rootNode.nodeType === 9)
+                        ? rootNode
+                        : (rootNode && rootNode.nodeType === 1 ? rootNode : (doc || el.ownerDocument || document));
+                    const allMatched = safeQuery(searchRoot, selector);
                     return allMatched.includes(el);
                 } catch (e) {
                     return false;
@@ -954,7 +1148,7 @@ object VegaCompatJs {
                 Buffer: window.Buffer,
                 cheerio: {
                     load: function(html) {
-                        const safeHtml = html || '';
+                        const safeHtml = normalizeHtmlForDomParser(html || '');
                         const parser = new DOMParser();
                         const doc = parser.parseFromString(safeHtml, 'text/html');
 
@@ -968,19 +1162,35 @@ object VegaCompatJs {
 
                                 let elements;
                                 if (context) {
-                                    let rawContext;
+                                    let contextList = [];
                                     if (typeof context === 'string') {
                                         const tempDiv = doc.createElement('div');
                                         tempDiv.innerHTML = context;
-                                        rawContext = tempDiv;
+                                        contextList = [tempDiv];
+                                    } else if (Array.isArray(context)) {
+                                        contextList = context.map(c => c && (c._el || c)).filter(Boolean);
                                     } else if (context.jquery || context.length !== undefined) {
-                                        rawContext = context[0] ? (context[0]._el || context[0]) : null;
+                                        for (let i = 0; i < context.length; i++) {
+                                            const item = context[i];
+                                            const raw = item && (item._el || item);
+                                            if (raw) contextList.push(raw);
+                                        }
                                     } else if (context._el) {
-                                        rawContext = context._el;
+                                        contextList = [context._el];
                                     } else {
-                                        rawContext = context;
+                                        contextList = [context];
                                     }
-                                    elements = rawContext ? safeQuery(rawContext, selector) : [];
+                                    elements = [];
+                                    const seen = new Set();
+                                    contextList.forEach(rawContext => {
+                                        safeQuery(rawContext, selector).forEach(hit => {
+                                            if (!seen.has(hit)) {
+                                                seen.add(hit);
+                                                elements.push(hit);
+                                            }
+                                        });
+                                    });
+                                    if (contextList.length > 1) sortInDocumentOrder(elements);
                                 } else {
                                     elements = safeQuery(doc, selector);
                                 }
@@ -1091,7 +1301,7 @@ object VegaCompatJs {
                             if (elements.length === 0) return undefined;
                             const all = {};
                             const el = elements[0];
-                            if (el && el.attributes) {
+                            if (el && el.nodeType === 1 && el.attributes) {
                                 for (const attr of el.attributes) {
                                     all[attr.name] = attr.value;
                                 }
@@ -1101,10 +1311,17 @@ object VegaCompatJs {
                         if (elements.length === 0) return value !== undefined ? this : undefined;
                         if (!name) return undefined;
                         if (value !== undefined) {
-                            elements.forEach(el => el.setAttribute(name, value));
+                            elements.forEach(el => {
+                                if (el && el.nodeType === 1 && el.setAttribute) {
+                                    el.setAttribute(name, value);
+                                }
+                            });
                             return this;
                         }
-                        return elements[0].hasAttribute(name) ? elements[0].getAttribute(name) : undefined;
+                        const firstEl = elements[0];
+                        return (firstEl && firstEl.nodeType === 1 && firstEl.hasAttribute && firstEl.hasAttribute(name))
+                            ? firstEl.getAttribute(name)
+                            : undefined;
                     },
                     prop: function(name, value) {
                         if (elements.length === 0) return value !== undefined ? this : undefined;
@@ -1119,18 +1336,45 @@ object VegaCompatJs {
                     },
                     find: function(selector) {
                         const found = [];
-                        elements.forEach(el => {
-                            safeQuery(el, selector).forEach(subEl => {
+                        const seen = new Set();
+                        const pushUnique = function(subEl) {
+                            if (subEl && !seen.has(subEl)) {
+                                seen.add(subEl);
                                 found.push(subEl);
+                            }
+                        };
+                        if (typeof selector === 'string') {
+                            elements.forEach(el => {
+                                safeQuery(el, selector).forEach(pushUnique);
                             });
-                        });
+                            if (elements.length > 1) sortInDocumentOrder(found);
+                        } else if (selector) {
+                            const targets = [];
+                            if (selector instanceof Node || selector instanceof Element) {
+                                targets.push(selector);
+                            } else if (selector._el) {
+                                targets.push(selector._el);
+                            } else if (typeof selector.length === 'number') {
+                                for (let i = 0; i < selector.length; i++) {
+                                    const t = selector[i] && (selector[i]._el || selector[i]);
+                                    if (t) targets.push(t);
+                                }
+                            }
+                            targets.forEach(t => {
+                                if (elements.some(el => el !== t && el.contains && el.contains(t))) {
+                                    pushUnique(t);
+                                }
+                            });
+                        }
                         return wrapElements(found, doc, this);
                     },
                     next: function(selector) {
                         const nextEls = [];
+                        const seen = new Set();
                         elements.forEach(el => {
                             const next = el.nextElementSibling;
-                            if (next && (!selector || safeMatches(next, selector, doc))) {
+                            if (next && !seen.has(next) && (!selector || safeMatches(next, selector, doc))) {
+                                seen.add(next);
                                 nextEls.push(next);
                             }
                         });
@@ -1138,22 +1382,84 @@ object VegaCompatJs {
                     },
                     prev: function(selector) {
                         const prevEls = [];
+                        const seen = new Set();
                         elements.forEach(el => {
                             const prev = el.previousElementSibling;
-                            if (prev && (!selector || safeMatches(prev, selector, doc))) {
+                            if (prev && !seen.has(prev) && (!selector || safeMatches(prev, selector, doc))) {
+                                seen.add(prev);
                                 prevEls.push(prev);
                             }
                         });
                         return wrapElements(prevEls, doc, this);
                     },
-                    nextUntil: function(selector) {
+                    nextUntil: function(selector, filterSelector) {
                         const els = [];
+                        const seen = new Set();
+                        const stopSet = new Set();
+                        if (selector && typeof selector !== 'string') {
+                            if (selector._el) stopSet.add(selector._el);
+                            else if (selector.nodeType) stopSet.add(selector);
+                            else if (typeof selector.length === 'number') {
+                                for (let i = 0; i < selector.length; i++) {
+                                    const raw = selector[i] && (selector[i]._el || selector[i]);
+                                    if (raw) stopSet.add(raw);
+                                }
+                            }
+                        }
                         elements.forEach(el => {
                             let next = el.nextElementSibling;
                             while (next) {
-                                if (selector && safeMatches(next, selector, doc)) break;
-                                els.push(next);
+                                if (typeof selector === 'string' && safeMatches(next, selector, doc)) break;
+                                if (stopSet.size > 0 && stopSet.has(next)) break;
+                                if ((!filterSelector || safeMatches(next, filterSelector, doc)) && !seen.has(next)) {
+                                    seen.add(next);
+                                    els.push(next);
+                                }
                                 next = next.nextElementSibling;
+                            }
+                        });
+                        return wrapElements(els, doc, this);
+                    },
+                    prevUntil: function(selector, filterSelector) {
+                        const els = [];
+                        const seen = new Set();
+                        const stopSet = new Set();
+                        if (selector && typeof selector !== 'string') {
+                            if (selector._el) stopSet.add(selector._el);
+                            else if (selector.nodeType) stopSet.add(selector);
+                            else if (typeof selector.length === 'number') {
+                                for (let i = 0; i < selector.length; i++) {
+                                    const raw = selector[i] && (selector[i]._el || selector[i]);
+                                    if (raw) stopSet.add(raw);
+                                }
+                            }
+                        }
+                        elements.forEach(el => {
+                            let prev = el.previousElementSibling;
+                            while (prev) {
+                                if (typeof selector === 'string' && safeMatches(prev, selector, doc)) break;
+                                if (stopSet.size > 0 && stopSet.has(prev)) break;
+                                if ((!filterSelector || safeMatches(prev, filterSelector, doc)) && !seen.has(prev)) {
+                                    seen.add(prev);
+                                    els.push(prev);
+                                }
+                                prev = prev.previousElementSibling;
+                            }
+                        });
+                        return wrapElements(els, doc, this);
+                    },
+                    parentsUntil: function(selector, filterSelector) {
+                        const els = [];
+                        const seen = new Set();
+                        elements.forEach(el => {
+                            let par = el.parentElement;
+                            while (par) {
+                                if (typeof selector === 'string' && safeMatches(par, selector, doc)) break;
+                                if ((!filterSelector || safeMatches(par, filterSelector, doc)) && !seen.has(par)) {
+                                    seen.add(par);
+                                    els.push(par);
+                                }
+                                par = par.parentElement;
                             }
                         });
                         return wrapElements(els, doc, this);
@@ -1256,9 +1562,18 @@ object VegaCompatJs {
                         return this;
                     },
                     map: function(callback) {
-                        const res = Array.from(elements).map((el, idx) => {
+                        const res = [];
+                        Array.from(elements).forEach((el, idx) => {
                             const mockNode = createMockNode(el);
-                            return callback.call(mockNode, idx, mockNode);
+                            const out = callback.call(mockNode, idx, mockNode);
+                            if (out === null || out === undefined) return;
+                            if (Array.isArray(out)) {
+                                out.forEach(item => {
+                                    if (item !== null && item !== undefined) res.push(item);
+                                });
+                            } else {
+                                res.push(out);
+                            }
                         });
                         function wrapMapResult(arr) {
                             const nativeSlice = arr.slice;
@@ -1285,16 +1600,25 @@ object VegaCompatJs {
                         }
                         return this;
                     },
+                    has: function(selector) {
+                        if (typeof selector === 'string') {
+                            return wrapElements(elements.filter(el => safeQuery(el, selector).length > 0), doc, this);
+                        }
+                        const rawTarget = selector && (selector._el || (selector[0] && (selector[0]._el || selector[0])) || (selector.nodeType ? selector : null));
+                        if (!rawTarget) return wrapElements([], doc, this);
+                        return wrapElements(elements.filter(el => el !== rawTarget && el.contains && el.contains(rawTarget)), doc, this);
+                    },
                     html: function() {
                         if (elements.length === 0) return "";
-                        return elements[0].innerHTML;
+                        const first = elements[0];
+                        return (first && first.innerHTML !== undefined) ? first.innerHTML : "";
                     },
                     val: function() {
                         if (elements.length === 0) return undefined;
                         return elements[0].value;
                     },
                     hasClass: function(className) {
-                        return elements.some(el => el.classList && el.classList.contains(className));
+                        return elements.some(el => el && el.nodeType === 1 && el.classList && el.classList.contains(className));
                     },
                     is: function(selector) {
                         return elements.some(el => safeMatches(el, selector, doc));
@@ -1389,6 +1713,24 @@ object VegaCompatJs {
                         if (typeof selector === 'string') {
                             return wrapElements(elements.filter(el => !safeMatches(el, selector, doc)), doc, this);
                         }
+                        if (typeof selector === 'function') {
+                            return wrapElements(elements.filter((el, idx) => {
+                                const mockNode = createMockNode(el);
+                                return !selector.call(mockNode, idx, mockNode);
+                            }), doc, this);
+                        }
+                        if (selector) {
+                            const exclude = new Set();
+                            if (selector._el) exclude.add(selector._el);
+                            else if (selector.nodeType) exclude.add(selector);
+                            else if (typeof selector.length === 'number') {
+                                for (let i = 0; i < selector.length; i++) {
+                                    const raw = selector[i] && (selector[i]._el || selector[i]);
+                                    if (raw) exclude.add(raw);
+                                }
+                            }
+                            return wrapElements(elements.filter(el => !exclude.has(el)), doc, this);
+                        }
                         return this;
                     },
                     add: function(selector, context) {
@@ -1417,7 +1759,7 @@ object VegaCompatJs {
                         } else if (selector) {
                             pushEl(selector);
                         }
-                        return wrapElements(combined, doc, this);
+                        return wrapElements(sortInDocumentOrder(combined), doc, this);
                     },
                     index: function() {
                         if (elements.length === 0) return -1;

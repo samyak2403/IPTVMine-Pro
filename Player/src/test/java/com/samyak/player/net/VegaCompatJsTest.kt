@@ -54,4 +54,31 @@ class VegaCompatJsTest {
         assertTrue(nextMethod.contains("const next = el.nextElementSibling;"))
         assertFalse(nextMethod.contains("while (next)"))
     }
+
+    @Test
+    fun `buildCompatJs includes p-tag normalization and modern cheerio traversal fixes`() {
+        val js = VegaCompatJs.buildCompatJs("Mozilla/5.0 TestAgent", isTv = false)
+
+        // Ensure unmatched </p> normalization is active inside cheerio.load
+        assertTrue(js.contains("function normalizeHtmlForDomParser(rawHtml)"))
+        assertTrue(js.contains("const safeHtml = normalizeHtmlForDomParser(html || '');"))
+
+        // Boundary-safe pseudo selectors (:first-child must not trigger :first) and negative :eq(-1)
+        assertTrue(js.contains("eq\\((-?\\d+)\\)|odd|even)(?![a-zA-Z0-9_-])"))
+        assertTrue(js.contains("function sliceFilteredByPseudo"))
+        assertTrue(js.contains("function splitLeadingCombinatorStep"))
+
+        // Leading combinators, :has(...), multi-element context, map null/undefined skip, extra traversal methods
+        assertTrue(js.contains("(selector[0] === '>' || selector[0] === '+' || selector[0] === '~')"))
+        assertTrue(js.contains("selector.indexOf(':has(')"))
+        assertTrue(js.contains("prevUntil: function"))
+        assertTrue(js.contains("parentsUntil: function"))
+        assertTrue(js.contains("has: function"))
+        assertTrue(js.contains("if (out === null || out === undefined) return;"))
+        assertTrue(js.contains("firstEl.nodeType === 1 && firstEl.hasAttribute"))
+        // Comma-separated selectors must preserve DOM document order (fixes hdhub4u dropping Ep 1..N-1)
+        assertTrue(js.contains("function sortInDocumentOrder(nodes)"))
+        assertTrue(js.contains("a.compareDocumentPosition(b)"))
+        assertTrue(js.contains("return sortInDocumentOrder(results);"))
+    }
 }
