@@ -130,6 +130,13 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var backBtn: ImageButton
     private lateinit var playPauseBtn: ImageButton
     private lateinit var fullScreenBtn: ImageButton
+    private lateinit var lockBtn: ImageButton
+    private lateinit var unlockBtn: ImageButton
+    private var isScreenLocked = false
+    private val lockOverlayHandler = Handler(Looper.getMainLooper())
+    private val hideUnlockBtnRunnable = Runnable {
+        if (::unlockBtn.isInitialized) unlockBtn.visibility = View.GONE
+    }
     private lateinit var repeatBtn: ImageButton
     private lateinit var prevBtn: ImageButton
     private lateinit var nextBtn: ImageButton
@@ -523,6 +530,8 @@ class PlayerActivity : AppCompatActivity() {
         nextEpisodeText = findViewById(R.id.nextEpisodeText)
         nextEpisodeOverlay.setOnClickListener { playNextEpisode() }
         dolbyAtmosBadge = findViewById(R.id.dolbyAtmosBadge)
+        unlockBtn = findViewById(R.id.unlockBtn)
+        unlockBtn.setOnClickListener { toggleScreenLock(false) }
 
         // Volume and brightness control overlays
         brightnessControlPanel = findViewById(R.id.brightness_control_panel)
@@ -537,6 +546,8 @@ class PlayerActivity : AppCompatActivity() {
         backBtn = playerView.findViewById(R.id.backBtn)
         playPauseBtn = playerView.findViewById(R.id.playPauseBtn)
         fullScreenBtn = playerView.findViewById(R.id.fullScreenBtn)
+        lockBtn = playerView.findViewById(R.id.lockBtn)
+        lockBtn.setOnClickListener { toggleScreenLock(true) }
         repeatBtn = playerView.findViewById(R.id.repeatBtn)
         prevBtn = playerView.findViewById(R.id.prevBtn)
         nextBtn = playerView.findViewById(R.id.nextBtn)
@@ -740,6 +751,29 @@ class PlayerActivity : AppCompatActivity() {
         audioTrackBtn.setOnClickListener {
             showAudioTrackSelector()
         }
+    }
+
+    private fun toggleScreenLock(locked: Boolean) {
+        isScreenLocked = locked
+        playerView.useController = !locked
+        playerView.isDoubleTapEnabled = !locked
+        if (locked) {
+            playerView.hideController()
+            brightnessControlPanel.visibility = View.GONE
+            volumeControlPanel.visibility = View.GONE
+            showUnlockButtonBriefly()
+        } else {
+            lockOverlayHandler.removeCallbacks(hideUnlockBtnRunnable)
+            if (::unlockBtn.isInitialized) unlockBtn.visibility = View.GONE
+            playerView.showController()
+        }
+    }
+
+    private fun showUnlockButtonBriefly() {
+        if (!::unlockBtn.isInitialized) return
+        lockOverlayHandler.removeCallbacks(hideUnlockBtnRunnable)
+        unlockBtn.visibility = View.VISIBLE
+        lockOverlayHandler.postDelayed(hideUnlockBtnRunnable, 3000L)
     }
 
     private fun updateDolbyAtmosBadge(tracks: Tracks?) {
@@ -3077,9 +3111,10 @@ class PlayerActivity : AppCompatActivity() {
             playerView.useController = false
             topController.visibility = View.GONE
             bottomController.visibility = View.GONE
+            if (::unlockBtn.isInitialized) unlockBtn.visibility = View.GONE
         } else {
-            // Show controls when exiting PiP
-            playerView.useController = true
+            // Show controls when exiting PiP (unless screen is locked)
+            playerView.useController = !isScreenLocked
             topController.visibility = View.VISIBLE
             bottomController.visibility = View.VISIBLE
         }
@@ -3287,6 +3322,7 @@ class PlayerActivity : AppCompatActivity() {
             seekThumbnailProvider.release()
             hidePanelsHandler.removeCallbacksAndMessages(null)
             dolbyAtmosHandler.removeCallbacksAndMessages(null)
+            lockOverlayHandler.removeCallbacksAndMessages(null)
             progressBarHandler?.removeCallbacksAndMessages(null)
             progressBarHandler = null
             progressBarRunnable = null
@@ -3368,6 +3404,12 @@ class PlayerActivity : AppCompatActivity() {
         })
 
         playerView.setOnTouchListener { _, event ->
+            if (isScreenLocked) {
+                if (event.action == MotionEvent.ACTION_UP) {
+                    showUnlockButtonBriefly()
+                }
+                return@setOnTouchListener true
+            }
             swipeGestureDetector.onTouchEvent(event)
 
             val action = event.action

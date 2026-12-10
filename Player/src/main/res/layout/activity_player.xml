@@ -163,6 +163,23 @@
             app:tint="@android:color/white" />
     </FrameLayout>
 
+    <!-- Floating Unlock button shown briefly on tap while screen is locked -->
+    <ImageButton
+        android:id="@+id/unlockBtn"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_alignParentStart="true"
+        android:layout_centerVertical="true"
+        android:layout_marginStart="36dp"
+        android:background="@drawable/dolby_atmos_badge_bg"
+        android:contentDescription="@string/lock"
+        android:elevation="12dp"
+        android:padding="14dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_lock"
+        android:visibility="gone"
+        app:tint="@android:color/white" />
+
     <!-- Disney+/Hotstar style "Next Episode" overlay. Lives outside the auto-hiding
          controller so it can pop up near the end of an episode and stay visible. -->
     <RelativeLayout

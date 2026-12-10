@@ -133,6 +133,17 @@
         -->
 
         <ImageButton
+            android:id="@+id/lockBtn"
+            android:layout_width="45dp"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/lock"
+            android:focusable="true"
+            android:nextFocusUp="@+id/playPauseBtn"
+            android:src="@drawable/ic_baseline_lock_open"
+            app:tint="@color/white" />
+
+        <ImageButton
             android:id="@+id/repeatBtn"
             android:layout_width="45dp"
             android:layout_height="match_parent"
