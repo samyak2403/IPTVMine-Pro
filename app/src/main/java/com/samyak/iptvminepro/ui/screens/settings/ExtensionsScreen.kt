@@ -384,11 +384,22 @@ fun ExtensionItem(
     onAction: (Boolean) -> Unit
 ) {
     val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
+    val isDarkTheme = com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isBlackTheme) Color(0xFF121212) else Color.White),
-        border = if (isBlackTheme) BorderStroke(1.dp, Color(0xFF242424)) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = when {
+                isBlackTheme -> Color(0xFF121212)
+                isDarkTheme -> MaterialTheme.colorScheme.surface
+                else -> Color.White
+            }
+        ),
+        border = when {
+            isBlackTheme -> BorderStroke(1.dp, Color(0xFF242424))
+            isDarkTheme -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            else -> null
+        },
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
@@ -400,8 +411,19 @@ fun ExtensionItem(
             // Extension Logo
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (isBlackTheme) Color(0xFF1E1E1E) else Color(0xFFF8FAFC),
-                border = BorderStroke(1.dp, if (isBlackTheme) Color(0xFF2E2E2E) else Color(0xFFE2E8F0)),
+                color = when {
+                    isBlackTheme -> Color(0xFF1E1E1E)
+                    isDarkTheme -> MaterialTheme.colorScheme.surfaceVariant
+                    else -> Color(0xFFF8FAFC)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        isBlackTheme -> Color(0xFF2E2E2E)
+                        isDarkTheme -> MaterialTheme.colorScheme.outline
+                        else -> Color(0xFFE2E8F0)
+                    }
+                ),
                 modifier = Modifier.size(48.dp)
             ) {
                 val iconUrl = remember(extension.icon) {
