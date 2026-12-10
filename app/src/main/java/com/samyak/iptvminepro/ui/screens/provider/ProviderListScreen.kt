@@ -149,14 +149,23 @@ fun ProviderListScreen(
                             stringResource(id = R.string.total_channels_count, channelCount)
                         }
                         val isBlackTheme = com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme.current
+                        val isDarkTheme = com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme.current
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isBlackTheme) Color(0xFF121212) else Color.White
+                                containerColor = when {
+                                    isBlackTheme -> Color(0xFF121212)
+                                    isDarkTheme -> MaterialTheme.colorScheme.surface
+                                    else -> Color.White
+                                }
                             ),
-                            border = if (isBlackTheme) BorderStroke(1.dp, Color(0xFF242424)) else null,
+                            border = when {
+                                isBlackTheme -> BorderStroke(1.dp, Color(0xFF242424))
+                                isDarkTheme -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                else -> null
+                            },
                             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -202,7 +211,7 @@ fun ProviderListScreen(
                                           Spacer(modifier = Modifier.width(8.dp))
                                           // Provider Type Badge
                                           Surface(
-                                              color = if (isBlackTheme) {
+                                              color = if (isBlackTheme || isDarkTheme) {
                                                   if (provider.safeType == com.samyak.iptvminepro.model.ProviderType.IPTV) Color(0xFF003737) else Color(0xFF2C1654)
                                               } else {
                                                   if (provider.safeType == com.samyak.iptvminepro.model.ProviderType.IPTV) Color(0xFFE0F7FA) else Color(0xFFEDE7F6)
@@ -211,7 +220,7 @@ fun ProviderListScreen(
                                           ) {
                                               Text(
                                                   text = provider.safeType.name,
-                                                  color = if (isBlackTheme) {
+                                                  color = if (isBlackTheme || isDarkTheme) {
                                                       if (provider.safeType == com.samyak.iptvminepro.model.ProviderType.IPTV) Color(0xFF80DEEA) else Color(0xFFD1C4E9)
                                                   } else {
                                                       if (provider.safeType == com.samyak.iptvminepro.model.ProviderType.IPTV) Color(0xFF006064) else Color(0xFF512DA8)
@@ -223,12 +232,12 @@ fun ProviderListScreen(
                                           }
                                           Spacer(modifier = Modifier.width(4.dp))
                                           Surface(
-                                              color = if (isBlackTheme) Color(0xFF004D40) else Color(0xFFE0F2F1),
+                                              color = if (isBlackTheme || isDarkTheme) Color(0xFF004D40) else Color(0xFFE0F2F1),
                                               shape = RoundedCornerShape(8.dp)
                                           ) {
                                               Text(
                                                   text = statusText,
-                                                  color = if (isBlackTheme) Color(0xFF80CBC4) else Color(0xFF00796B),
+                                                  color = if (isBlackTheme || isDarkTheme) Color(0xFF80CBC4) else Color(0xFF00796B),
                                                   style = MaterialTheme.typography.labelSmall,
                                                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                   fontWeight = FontWeight.Bold
