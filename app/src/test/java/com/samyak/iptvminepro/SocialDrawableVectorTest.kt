@@ -23,7 +23,8 @@ class SocialDrawableVectorTest {
             "ic_tiktok.xml",
             "ic_web.xml",
             "ic_imdb.xml",
-            "ic_wikipedia.xml"
+            "ic_wikipedia.xml",
+            "ic_github.xml"
         )
 
         val pathDataRegex = Regex("""android:pathData="([^"]*)"""")

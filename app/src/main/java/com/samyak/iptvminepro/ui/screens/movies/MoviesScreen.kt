@@ -130,39 +130,6 @@ fun MoviesScreen(
                 }
             }
         } else {
-            // Provider dropdown (only when multiple providers)
-            if (vegaProvidersList.size > 1) {
-                var dropdownExpanded by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { dropdownExpanded = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text(selectedProvider?.title ?: "Select Provider")
-                    }
-                    DropdownMenu(
-                        expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false },
-                        modifier = Modifier.fillMaxWidth(0.9f)
-                    ) {
-                        vegaProvidersList.forEach { provider ->
-                            DropdownMenuItem(
-                                text = { Text(provider.title) },
-                                onClick = {
-                                    viewModel.selectProvider(provider)
-                                    dropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
             // Scraper tabs
             if (scrapers.isNotEmpty()) {
                 LazyRow(
