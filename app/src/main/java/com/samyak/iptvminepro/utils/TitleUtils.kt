@@ -22,8 +22,11 @@ object TitleUtils {
         Regex("(?i)\\b360p\\b") to "360p"
     )
     private val seasonRegex = Regex("(?i)\\b(?:season|s)\\s*[-:.]?\\s*(\\d{1,2})\\b")
+    private val seCombinedRegex = Regex("(?i)\\bS(\\d{1,2})\\s*[-._]?\\s*E(?:P|pisode)?\\s*(\\d{1,3})\\b")
     private val seEpRegex = Regex("(?i)\\bS\\d{1,2}\\s*E(\\d{1,3})\\b")
     private val episodeRegex = Regex("(?i)\\b(?:episode|ep|e)\\s*[-:.#]?\\s*(\\d{1,3})\\b")
+    private val bareEpisodeAfterSeparatorRegex =
+        Regex("(?:\\s-\\s|\\()(?!0{4})0*([1-9]\\d{0,2})(?!\\d)(?=\\s*(?:$|\\(|\\)|-|\\[))")
     private val digitsRegex = Regex("(\\d+)")
     private val sizeRegex = Regex("(?i)\\b(\\d+(?:\\.\\d+)?\\s*(?:GB|MB|TB))\\b")
 
@@ -151,5 +154,61 @@ object TitleUtils {
             .replace(Regex("[-–—:|]+"), " ")
             .replace("\\s+".toRegex(), " ")
             .trim()
+    }
+
+    /**
+     * Parses the first positive integer from a raw numeric metadata field (e.g. `"2"` or `"05"`).
+     */
+    fun parsePositiveInt(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        return digitsRegex.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    /**
+     * Extracts (seasonNumber, episodeNumber) from one or more watch-history title or link-fragment strings.
+     */
+    fun extractSeasonAndEpisode(vararg sources: String?): Pair<Int?, Int?> {
+        var season: Int? = null
+        var episode: Int? = null
+        for (raw in sources) {
+            val clean = cleanTitle(raw)
+            if (clean.isEmpty()) continue
+            val combined = seCombinedRegex.find(clean)
+            if (combined != null) {
+                if (season == null) season = combined.groupValues[1].toIntOrNull()
+                if (episode == null) episode = combined.groupValues[2].toIntOrNull()
+            }
+            if (season == null) {
+                season = seasonRegex.find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            if (episode == null) {
+                episode = seEpRegex.find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: episodeRegex.find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            if (episode == null && season != null) {
+                episode = bareEpisodeAfterSeparatorRegex.find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+            if (season != null && episode != null) break
+        }
+        return season to episode
+    }
+
+    /**
+     * Formats the detail-screen Resume button label:
+     * - Movies (`isSeries == false`): `"Resume"`
+     * - Series (`isSeries == true`): `"Resume S1 E1"` when episode is known (defaults season to 1),
+     *   `"Resume S1"` if only season is known, otherwise `"Resume"`.
+     */
+    fun formatResumeLabel(
+        isSeries: Boolean,
+        seasonNumber: Int?,
+        episodeNumber: Int?
+    ): String {
+        if (!isSeries) return "Resume"
+        return when {
+            episodeNumber != null -> "Resume S${seasonNumber ?: 1} E$episodeNumber"
+            seasonNumber != null -> "Resume S$seasonNumber"
+            else -> "Resume"
+        }
     }
 }

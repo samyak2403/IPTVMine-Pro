@@ -237,4 +237,52 @@ class TitleUtilsAndStreamTest {
         assertTrue(patched.contains("typeof meta !== \"undefined\" && meta"))
         assertFalse(patched.contains("|| (meta &&"))
     }
+
+    @Test
+    fun testResumeLabelAndSeasonEpisodeExtraction() {
+        // Movie always shows "Resume"
+        assertEquals("Resume", TitleUtils.formatResumeLabel(isSeries = false, seasonNumber = null, episodeNumber = null))
+        assertEquals("Resume", TitleUtils.formatResumeLabel(isSeries = false, seasonNumber = 1, episodeNumber = 1))
+
+        // Standard "Season X - Episode Y"
+        val (s1, e1) = TitleUtils.extractSeasonAndEpisode("Season 1 - Episode 1 (1080p)")
+        assertEquals(1, s1)
+        assertEquals(1, e1)
+        assertEquals("Resume S1 E1", TitleUtils.formatResumeLabel(isSeries = true, seasonNumber = s1, episodeNumber = e1))
+
+        // Compact S02E05 without whitespace
+        val (s2, e2) = TitleUtils.extractSeasonAndEpisode("Money.Heist.S02E05.1080p.WEB-DL")
+        assertEquals(2, s2)
+        assertEquals(5, e2)
+        assertEquals("Resume S2 E5", TitleUtils.formatResumeLabel(isSeries = true, seasonNumber = s2, episodeNumber = e2))
+
+        // DirectLink playlist format: "Show - Season 03 [Hindi] (EP 09)"
+        val (s3, e3) = TitleUtils.extractSeasonAndEpisode("Stranger Things - Season 03 [Hindi] (EP 09)")
+        assertEquals(3, s3)
+        assertEquals(9, e3)
+        assertEquals("Resume S3 E9", TitleUtils.formatResumeLabel(isSeries = true, seasonNumber = s3, episodeNumber = e3))
+
+        // Bare episode number after season separator: "Season 2 - 04 (V-Cloud)"
+        val (s4, e4) = TitleUtils.extractSeasonAndEpisode("Season 2 - 04 (V-Cloud)")
+        assertEquals(2, s4)
+        assertEquals(4, e4)
+        assertEquals("Resume S2 E4", TitleUtils.formatResumeLabel(isSeries = true, seasonNumber = s4, episodeNumber = e4))
+
+        // Single-season series without explicit season number defaults to S1
+        val (s5, e5) = TitleUtils.extractSeasonAndEpisode("Complete Series [720p] - Episode 07")
+        assertNull(s5)
+        assertEquals(7, e5)
+        assertEquals("Resume S1 E7", TitleUtils.formatResumeLabel(isSeries = true, seasonNumber = s5, episodeNumber = e5))
+
+        // Quality / file size strings do not false-positive as bare episode numbers
+        val (s6, e6) = TitleUtils.extractSeasonAndEpisode("Proxies - 480p [500MB] (V-Cloud)")
+        assertNull(s6)
+        assertNull(e6)
+        assertEquals("Resume", TitleUtils.formatResumeLabel(isSeries = true, seasonNumber = s6, episodeNumber = e6))
+
+        // Raw positive integer parsing for scraper metadata fields
+        assertEquals(2, TitleUtils.parsePositiveInt("02"))
+        assertNull(TitleUtils.parsePositiveInt("0"))
+        assertNull(TitleUtils.parsePositiveInt(null))
+    }
 }
