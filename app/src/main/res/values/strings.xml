@@ -3,23 +3,32 @@
     <!-- About Screen -->
     <string name="about_app_logo_desc">App Logo</string>
     <string name="about_version">Version %1$s (%2$d)</string>
+    <string name="about_version_badge">Version %1$s · Build %2$d</string>
     <string name="about_tagline">Your ultimate IPTV experience.</string>
     <string name="about_copyright">© %1$d Samyak</string>
     <string name="about_updates_title">App Updates</string>
-    <string name="about_shizuku_ready">Shizuku Ready (Silent Install)</string>
-    <string name="about_shizuku_permission">Shizuku Permission Needed</string>
-    <string name="about_shizuku_inactive">Shizuku Inactive (Browser Fallback)</string>
-    <string name="about_shizuku_grant">Grant Shizuku</string>
+    <string name="about_updates_subtitle_shizuku">Silent install via Shizuku</string>
+    <string name="about_updates_subtitle_standard">GitHub Releases</string>
+    <string name="about_shizuku_ready">Shizuku Ready</string>
+    <string name="about_shizuku_permission">Needs Permission</string>
+    <string name="about_shizuku_inactive">Standard Mode</string>
+    <string name="about_shizuku_grant">Grant Shizuku Access</string>
     <string name="about_check_updates">Check for Updates</string>
     <string name="about_checking_updates">Checking GitHub Releases…</string>
-    <string name="about_up_to_date">Up to date (%1$s)</string>
-    <string name="about_update_available">Update available: %1$s</string>
+    <string name="about_up_to_date">You\'re on the latest version (%1$s)</string>
+    <string name="about_update_available">Update Available</string>
     <string name="about_silent_install">Silent Update (Shizuku)</string>
-    <string name="about_download_release">Open Release Page</string>
-    <string name="about_downloading_apk">Downloading APK (%1$d%%)…</string>
+    <string name="about_download_release">Download from GitHub</string>
+    <string name="about_downloading_apk">Downloading APK</string>
     <string name="about_installing_shizuku">Installing silently via Shizuku…</string>
     <string name="about_install_success">Update installed successfully via Shizuku.</string>
     <string name="about_no_apk_found">No APK release found on GitHub.</string>
+    <string name="about_links_section">PROJECT</string>
+    <string name="about_source_code">Source Code</string>
+    <string name="about_source_repo">samyak2403/IPTVMine-Pro</string>
+    <string name="about_all_releases">Releases &amp; Changelog</string>
+    <string name="about_license_label">License</string>
+    <string name="about_license_mit">MIT</string>
 
     <!-- Add Provider Screen -->
     <string name="add_provider_icon_desc">Add Provider</string>
