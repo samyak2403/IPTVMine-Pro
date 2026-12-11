@@ -99,6 +99,7 @@ import com.samyak.iptvminepro.ui.screens.settings.ExtensionsScreen
 import com.samyak.iptvminepro.ui.screens.settings.SupportScreen
 import com.samyak.iptvminepro.ui.screens.settings.DonateScreen
 import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.SpeedTestScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
@@ -225,6 +226,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object Support : Screen("support", "Support", { })
     object Donate : Screen("donate", "Donate", { })
     object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
+    object SpeedTest : Screen("speed_test", "Speed Test", { })
     object DetailBackgroundSettings : Screen("detail_background_settings", "Detail Background", { })
     object TmdbApiKeySettings : Screen("tmdb_api_key_settings", "TMDB API Key", { })
     object GridLayoutSettings : Screen("grid_layout_settings", "Cards Per Row", { })
@@ -270,6 +272,7 @@ fun MainApp() {
         currentRoute != Screen.Legal.route &&
         currentRoute != Screen.VideoList.route &&
         currentRoute != Screen.DnsSettings.route &&
+        currentRoute != Screen.SpeedTest.route &&
         currentRoute != Screen.DetailBackgroundSettings.route &&
         currentRoute != Screen.TmdbApiKeySettings.route &&
         currentRoute != Screen.GridLayoutSettings.route
@@ -628,6 +631,7 @@ fun MainApp() {
                                 Screen.Support.route -> "Support"
                                 Screen.Donate.route -> "Donate"
                                 Screen.DnsSettings.route -> "DNS over HTTPS"
+                                Screen.SpeedTest.route -> "Speed Test"
                                 Screen.DetailBackgroundSettings.route -> "Detail Background"
                                 Screen.TmdbApiKeySettings.route -> "TMDB API Key"
                                 Screen.GridLayoutSettings.route -> "Cards Per Row"
@@ -684,6 +688,7 @@ fun MainApp() {
                             currentRoute == Screen.WatchHistory.route ||
                             currentRoute == Screen.Legal.route ||
                             currentRoute == Screen.DnsSettings.route ||
+                            currentRoute == Screen.SpeedTest.route ||
                             currentRoute == Screen.DetailBackgroundSettings.route ||
                             currentRoute == Screen.TmdbApiKeySettings.route ||
                             currentRoute == Screen.GridLayoutSettings.route
@@ -751,6 +756,15 @@ fun MainApp() {
                                     Icon(painterResource(id = R.drawable.ic_search), contentDescription = "Search TV Channels", tint = Color.White)
                                 }
                             }
+                        } else if (currentRoute == Screen.DnsSettings.route) {
+                            IconButton(onClick = { navController.navigate(Screen.SpeedTest.route) }) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_speed_test),
+                                    contentDescription = "Speed Test",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         } else if (currentRoute == Screen.Settings.route) {
                             IconButton(onClick = {
                                 try {
@@ -787,6 +801,7 @@ fun MainApp() {
                             currentRoute != Screen.WatchHistory.route &&
                             currentRoute != Screen.Legal.route &&
                             currentRoute != Screen.DnsSettings.route &&
+                            currentRoute != Screen.SpeedTest.route &&
                             currentRoute != Screen.DetailBackgroundSettings.route &&
                             currentRoute != Screen.TmdbApiKeySettings.route &&
                             currentRoute != Screen.GridLayoutSettings.route
@@ -937,6 +952,9 @@ fun MainApp() {
                 DnsSettingsScreen(
                     onBack = { navController.popBackStack() }
                 )
+            }
+            composable(Screen.SpeedTest.route) {
+                SpeedTestScreen()
             }
             composable(Screen.DetailBackgroundSettings.route) {
                 DetailBackgroundSettingsScreen()
