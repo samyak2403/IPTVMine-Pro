@@ -78,6 +78,7 @@ graph TD
 - **Local Downloads**: Manage offline VOD downloads with progress tracking and storage control.
 - **Watch History & Bookmarks**: Keep track of recently played channels, movies, and current playback resume positions.
 - **Mobile-TV Pairing**: Scan and pair with your Android TV module to synchronize and cast provider content.
+- **Optional Shizuku Silent Updater**: In **Settings > About App**, check for GitHub Releases updates and install new APKs silently via [Shizuku](https://shizuku.rikka.app/) without manual package installer prompts (falls back to the release page when Shizuku is inactive).
 
 ### 📺 Android TV Experience (`television`)
 - **Leanback Engine & Compose**: Fluid 10ft user interface tailored for standard remote control D-pads.
@@ -104,6 +105,7 @@ graph TD
 - **Async Execution**: [Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html) & Flow
 - **Image Loading**: [Coil](https://coil-kt.github.io/coil/)
 - **Animations**: [Lottie for Compose](https://github.com/airbnb/lottie-android)
+- **Privileged Updates (Optional)**: [Shizuku API](https://github.com/RikkaApps/Shizuku-API)
 
 ---
 

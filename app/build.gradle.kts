@@ -82,6 +82,8 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.zxing.android.embedded)
     implementation(libs.newpipe.extractor)
+    implementation(libs.rikka.shizuku.api)
+    implementation(libs.rikka.shizuku.provider)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 
     implementation(project(":Player"))
