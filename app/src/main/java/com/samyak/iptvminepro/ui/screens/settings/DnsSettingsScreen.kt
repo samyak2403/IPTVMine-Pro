@@ -1,34 +1,60 @@
 package com.samyak.iptvminepro.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.outlined.GppBad
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samyak.iptvminepro.network.DnsMode
 import com.samyak.iptvminepro.network.DnsPreferenceManager
+import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
+import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,18 +63,41 @@ fun DnsSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    val isBlackTheme = LocalIsBlackTheme.current
+    val isDarkTheme = LocalIsDarkTheme.current
+    val isDark = isBlackTheme || isDarkTheme
+
+    val pageBackground = when {
+        isBlackTheme -> Color.Black
+        isDarkTheme -> Color(0xFF0E0E10)
+        else -> Color(0xFFF5F6F8)
+    }
+    val cardColor = when {
+        isBlackTheme -> Color(0xFF111114)
+        isDarkTheme -> MaterialTheme.colorScheme.surface
+        else -> Color.White
+    }
+    val borderColor = when {
+        isBlackTheme -> Color.White.copy(alpha = 0.08f)
+        isDarkTheme -> Color.White.copy(alpha = 0.09f)
+        else -> Color(0xFFE2E8F0)
+    }
 
     var currentMode by remember { mutableStateOf(DnsPreferenceManager.getMode(context)) }
     var customUrl by remember { mutableStateOf(DnsPreferenceManager.getCustomUrl(context)) }
     var isTesting by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testSuccess by remember { mutableStateOf<Boolean?>(null) }
+    var activeTestJob by remember { mutableStateOf<Job?>(null) }
 
     fun runTest(mode: DnsMode, url: String? = null) {
-        scope.launch {
+        activeTestJob?.cancel()
+        activeTestJob = scope.launch {
             isTesting = true
             testResult = null
             testSuccess = null
@@ -56,9 +105,9 @@ fun DnsSettingsScreen(
             isTesting = false
             testSuccess = success
             testResult = when {
-                latency == -1L -> "Please enter a valid DoH URL"
+                latency == -1L -> "Enter a valid HTTPS DoH URL"
                 success -> "Resolving in ${latency}ms"
-                else -> "Failed to reach resolver"
+                else -> "Resolver unreachable"
             }
         }
     }
@@ -70,290 +119,468 @@ fun DnsSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(pageBackground)
             .verticalScroll(scrollState)
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-            // Informational Banner Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .padding(top = 2.dp)
+        // Unified Live Encryption Status & Latency Card
+        DnsStatusCard(
+            currentMode = currentMode,
+            isTesting = isTesting,
+            testSuccess = testSuccess,
+            testResult = testResult,
+            cardColor = cardColor,
+            borderColor = borderColor,
+            isDark = isDark,
+            onTestClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                runTest(currentMode, if (currentMode == DnsMode.CUSTOM) customUrl else null)
+            }
+        )
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        Text(
+            text = "DNS RESOLVER",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.6.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+        )
+
+        // Inset Grouped Resolver List
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cardColor,
+            border = BorderStroke(0.75.dp, borderColor),
+            shadowElevation = if (isDark) 0.dp else 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val entries = DnsMode.entries
+                entries.forEachIndexed { index, mode ->
+                    val isSelected = currentMode == mode
+                    DnsResolverRow(
+                        mode = mode,
+                        isSelected = isSelected,
+                        isDark = isDark,
+                        customUrl = customUrl,
+                        onCustomUrlChange = { customUrl = it },
+                        onSaveCustomUrl = {
+                            keyboardController?.hide()
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            DnsPreferenceManager.setCustomUrl(context, customUrl)
+                            Toast.makeText(context, "Custom DoH URL saved", Toast.LENGTH_SHORT).show()
+                            runTest(DnsMode.CUSTOM, customUrl)
+                        },
+                        onSelect = {
+                            if (currentMode != mode) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentMode = mode
+                                DnsPreferenceManager.setMode(context, mode)
+                                runTest(mode, if (mode == DnsMode.CUSTOM) customUrl else null)
+                            }
+                        }
                     )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = "Encrypted DNS Protection",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "DNS over HTTPS (DoH) encrypts all domain name lookups with TLS. This stops ISPs and local networks from tracking your activity, prevents DNS poisoning, and unblocks restricted media providers.",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
-                            lineHeight = 18.sp
+                    if (index < entries.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 16.dp),
+                            thickness = 0.5.dp,
+                            color = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
                         )
                     }
                 }
             }
+        }
 
-            // Live Status & Quick Test Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 20.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = "DNS over HTTPS encrypts domain lookups via TLS so your ISP and local network cannot inspect or tamper with requests.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun DnsStatusCard(
+    currentMode: DnsMode,
+    isTesting: Boolean,
+    testSuccess: Boolean?,
+    testResult: String?,
+    cardColor: Color,
+    borderColor: Color,
+    isDark: Boolean,
+    onTestClick: () -> Unit
+) {
+    val isProtected = currentMode != DnsMode.OFF
+    val accentColor by animateColorAsState(
+        targetValue = when {
+            !isProtected -> MaterialTheme.colorScheme.error
+            testSuccess == false -> Color(0xFFF59E0B)
+            else -> MaterialTheme.colorScheme.primary
+        },
+        label = "dnsStatusAccent"
+    )
+
+    val testInteraction = remember { MutableInteractionSource() }
+    val isTestPressed by testInteraction.collectIsPressedAsState()
+    val testScale by animateFloatAsState(
+        targetValue = if (isTestPressed) 0.94f else 1f,
+        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessHigh),
+        label = "dnsTestScale"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(0.75.dp, borderColor),
+        shadowElevation = if (isDark) 0.dp else 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Surface(
+                    shape = RoundedCornerShape(13.dp),
+                    color = accentColor.copy(alpha = if (isDark) 0.18f else 0.12f),
+                    modifier = Modifier.size(46.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Active Resolver",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            fontWeight = FontWeight.SemiBold
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isProtected) Icons.Filled.Security else Icons.Outlined.GppBad,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(23.dp)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = currentMode.title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (currentMode == DnsMode.OFF) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                        if (testResult != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (testSuccess == true) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = if (testSuccess == true) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = testResult ?: "",
-                                    fontSize = 12.sp,
-                                    color = if (testSuccess == true) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
                     }
+                }
 
-                    Button(
-                        onClick = { runTest(currentMode, customUrl) },
-                        enabled = !isTesting,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isProtected) "Encrypted DNS Active" else "System Default DNS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = currentMode.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Tactile pill Test button
+                Surface(
+                    onClick = onTestClick,
+                    enabled = !isTesting,
+                    interactionSource = testInteraction,
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = testScale
+                        scaleY = testScale
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
                     ) {
                         if (isTesting) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(14.dp),
+                                color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Testing",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Filled.Speed,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = "Test", fontSize = 13.sp)
+                            Text(
+                                text = "Test",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
             }
 
-            Text(
-                text = "SELECT DNS RESOLVER",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.06f)
             )
 
-            // Resolver Options List
-            DnsMode.entries.forEach { mode ->
-                val isSelected = currentMode == mode
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 5.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            currentMode = mode
-                            DnsPreferenceManager.setMode(context, mode)
-                            Toast
-                                .makeText(context, "DNS set to ${mode.title}", Toast.LENGTH_SHORT)
-                                .show()
-                            runTest(mode, if (mode == DnsMode.CUSTOM) customUrl else null)
-                        }
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(
-                                    width = 1.5.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                            } else Modifier
-                        ),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = {
-                                    currentMode = mode
-                                    DnsPreferenceManager.setMode(context, mode)
-                                    Toast.makeText(context, "DNS set to ${mode.title}", Toast.LENGTH_SHORT).show()
-                                    runTest(mode, if (mode == DnsMode.CUSTOM) customUrl else null)
-                                },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = MaterialTheme.colorScheme.primary
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = mode.title,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (mode.badge.isNotEmpty()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                            },
-                                            contentColor = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        ) {
-                                            Text(
-                                                text = mode.badge,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = mode.subtitle,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    lineHeight = 17.sp
-                                )
-                            }
-                        }
+            Spacer(modifier = Modifier.height(10.dp))
 
-                        // Expandable Custom URL Input
-                        if (mode == DnsMode.CUSTOM) {
-                            AnimatedVisibility(visible = isSelected) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 14.dp, start = 12.dp, end = 12.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = customUrl,
-                                        onValueChange = { customUrl = it },
-                                        label = { Text("DoH Endpoint URL") },
-                                        placeholder = { Text("https://example.com/dns-query") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Uri,
-                                            imeAction = ImeAction.Done
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onDone = {
-                                                keyboardController?.hide()
-                                                DnsPreferenceManager.setCustomUrl(context, customUrl)
-                                                runTest(DnsMode.CUSTOM, customUrl)
-                                            }
-                                        ),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                keyboardController?.hide()
-                                                DnsPreferenceManager.setCustomUrl(context, customUrl)
-                                                Toast.makeText(context, "Custom DoH URL saved", Toast.LENGTH_SHORT).show()
-                                                runTest(DnsMode.CUSTOM, customUrl)
-                                            },
-                                            shape = RoundedCornerShape(8.dp)
-                                        ) {
-                                            Text("Save & Apply")
-                                        }
-                                    }
-                                }
-                            }
+            // Live latency / status strip
+            AnimatedContent(
+                targetState = Triple(isTesting, testSuccess, testResult),
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "dnsLatencyBanner"
+            ) { (testing, success, result) ->
+                val dotColor = when {
+                    testing -> MaterialTheme.colorScheme.primary
+                    success == true -> Color(0xFF16A34A)
+                    success == false -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = when {
+                                testing -> "Checking resolver latency..."
+                                result != null -> result
+                                else -> "Tap Test to check response time"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Medium,
+                            color = if (success == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (isProtected) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "TLS",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+}
+
+@Composable
+private fun DnsResolverRow(
+    mode: DnsMode,
+    isSelected: Boolean,
+    isDark: Boolean,
+    customUrl: String,
+    onCustomUrlChange: (String) -> Unit,
+    onSaveCustomUrl: () -> Unit,
+    onSelect: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessHigh),
+        label = "resolverRowPress"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0.88f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "resolverCheckScale"
+    )
+    val rowBg by animateColorAsState(
+        targetValue = when {
+            isPressed -> if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.03f)
+            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.09f else 0.05f)
+            else -> Color.Transparent
+        },
+        label = "resolverRowBg"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBg)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .selectable(
+                    selected = isSelected,
+                    onClick = onSelect,
+                    role = Role.RadioButton,
+                    interactionSource = interactionSource,
+                    indication = null
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = mode.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (mode.badge.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
+                            } else {
+                                if (isDark) Color.White.copy(alpha = 0.07f) else Color(0xFFF1F5F9)
+                            }
+                        ) {
+                            Text(
+                                text = mode.badge,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = mode.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 17.5.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        scaleX = checkScale
+                        scaleY = checkScale
+                    }
+                    .clip(CircleShape)
+                    .then(
+                        if (isSelected) {
+                            Modifier.background(MaterialTheme.colorScheme.primary)
+                        } else {
+                            Modifier.border(
+                                width = 1.5.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                shape = CircleShape
+                            )
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        // Expandable Custom URL Input
+        if (mode == DnsMode.CUSTOM) {
+            AnimatedVisibility(
+                visible = isSelected,
+                enter = expandVertically(
+                    animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+                ) + fadeIn(),
+                exit = shrinkVertically(
+                    animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+                ) + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customUrl,
+                        onValueChange = onCustomUrlChange,
+                        label = { Text("DoH Endpoint URL") },
+                        placeholder = { Text("https://example.com/dns-query") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { onSaveCustomUrl() }),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        FilledTonalButton(
+                            onClick = onSaveCustomUrl,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("Save & Test", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
