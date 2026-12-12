@@ -1,75 +1,54 @@
 # Project Bug Analysis & Tracking Registry
 
-This document records the results of a detailed static code analysis and security/compatibility review for the IPTVMine Pro project. It outlines potential bug vectors, architectural risks, and missing features/TODOs, and provides a structured registry for tracking active issues.
+This document records the results of static code analysis, security/compatibility review, and defect tracking for the IPTVMine Pro project.
 
 ---
 
 ## 📊 Project Health Overview
 
-- **Build Status**: 🟢 **SUCCESSFUL**
-  - Checked via local Gradle compilation (`.\gradlew.bat compileDebugKotlin`). The project compiles successfully with zero compile-time Kotlin errors.
+- **Current Version**: `1.1.5` (`versionCode = 15`)
+- **Build & Unit Test Status**: 🟢 **SUCCESSFUL**
+  - Verified via `.\gradlew.bat :app:testDebugUnitTest :app:compileDebugKotlin`.
+- **Compile SDK Version**: `37`
 - **Min SDK Version**: `24` (Android 7.0)
 - **Target SDK Version**: `36`
-- **Core Architectures**: MVVM, Jetpack Compose, Kotlin Coroutines, AndroidX Media3 (ExoPlayer), Headless WebView JS Bridge.
+- **Core Architectures**: MVVM, Jetpack Compose, Kotlin Coroutines, AndroidX Media3 (ExoPlayer) + `nextlib-media3ext`, Headless WebView JS Bridge.
 
 ---
 
-## 🔍 Detailed Code Analysis & Potential Bug Vectors
+## 🔍 Resolved Architectural & Compatibility Risks
 
-During the codebase review, several architectural risks, potential memory leaks, and runtime compatibility issues were identified:
+The following previously identified risks have been fixed in the codebase:
 
-### 1. ExoPlayer/Media3 & PiP Lifecycle Risks
-*File location: [PlayerActivity.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/Player/src/main/java/com/samyak/player/PlayerActivity.kt)*
-
-* **API Compatibility Crash in Broadcast Registration**:
-  On line 1265, `registerReceiver(pipReceiver, filter, RECEIVER_NOT_EXPORTED)` is called when Picture-in-Picture receiver is registered.
-  * **Risk**: The `RECEIVER_NOT_EXPORTED` flag was introduced in API level 33 (Android 13). Since the app's `minSdk` is `24`, calling this on devices running Android 8.0 to Android 12 (API levels 26–32) will result in a runtime exception (`NoSuchMethodError` or `IllegalArgumentException`), crashing the player activity when initiating PiP.
-  * **Remedy**: Wrap with an SDK check or use `ContextCompat.registerReceiver` from the AndroidX Core library, which automatically manages receiver exporting flags on compatible OS versions:
-    ```kotlin
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        registerReceiver(pipReceiver, filter, RECEIVER_NOT_EXPORTED)
-    } else {
-        registerReceiver(pipReceiver, filter)
-    }
-    ```
-
-* **Leaked Suspended Coroutines on WebView Destruction**:
-  *File location: [VegaProviderRunner.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/app/src/main/java/com/samyak/iptvminepro/provider/VegaProviderRunner.kt)*
-  * **Risk**: The runner evaluates JS asynchronously via `evalJsAsync` and suspends waiting for `deferred.await()` with a 45-second timeout. If the runner's `destroy()` method is called while a JS scraper request is actively pending, the WebView is destroyed, but the suspended coroutines in `evalJsAsync` are left waiting for the full 45-second timeout before throwing.
-  * **Remedy**: Introduce a `clearPendingCallbacks` or cancel method inside `AndroidBridge` to immediately cancel all active Deferred promises in the callback map upon runner destruction.
+1. **PiP Broadcast Registration Compatibility (`PlayerActivity.kt`)** — **Resolved**
+   - [PlayerActivity.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/Player/src/main/java/com/samyak/player/PlayerActivity.kt#L3089) now uses `androidx.core.content.ContextCompat.registerReceiver(...)` so `RECEIVER_NOT_EXPORTED` is handled safely on Android 12 and lower (`minSdk 24`).
+2. **Pending WebView JS Callbacks on Runner Destruction (`VegaProviderRunner.kt`)** — **Resolved**
+   - [VegaProviderRunner.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/app/src/main/java/com/samyak/iptvminepro/provider/VegaProviderRunner.kt#L2533-L2577) now calls `bridge.clearPendingCallbacks()` inside `destroy()` so suspended `evalJsAsync` coroutines fail fast instead of waiting for the full timeout.
+3. **Settings Navigation & Legal Screens (`SettingsScreen.kt`)** — **Resolved**
+   - [SettingsScreen.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/app/src/main/java/com/samyak/iptvminepro/ui/screens/settings/SettingsScreen.kt#L377-L445) routes Bug Report to `BugReportScreen` and Privacy Policy / Terms & Conditions / Disclaimer to `LegalDocumentScreen` (`onNavigateToLegal("privacy" | "terms" | "disclaimer")`).
 
 ---
 
-## 🛠 Missing Features & Functional Gaps (TODOs)
+## 🛠 Remaining Functional Gaps
 
-Several files contain placeholders and unimplemented functions that are currently marked with `TODO`:
-
-### 1. Settings Menu Navigation
-*File location: [SettingsScreen.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/app/src/main/java/com/samyak/iptvminepro/ui/screens/SettingsScreen.kt)*
-
-* **Bug Report Option**:
-  * **Impact**: Navigates to `BugReportScreen` to submit bug details.
-* **Legal and Disclaimers**:
-  ```kotlin
-  // Privacy Policy, Terms & Conditions, Disclaimer
-  onClick = { /* TODO */ }
-  ```
-  * **Impact**: Unimplemented links for app legal requirements.
-
-### 2. Network State Adaptability
-* **ExoPlayer Auto-Pause/Resume**:
-  The player currently handles `AudioBecomingNoisy` but does not listen for network state updates. If a user transitions from Wi-Fi to cellular or drops connection entirely, player streams will stall without a user-friendly message or automatic retry attempt once the connection is restored.
+### 1. Network State Adaptability
+*File location: [PlayerActivity.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/Player/src/main/java/com/samyak/player/PlayerActivity.kt#L1326)*
+* **ExoPlayer Auto-Pause/Resume on Connectivity Change**:
+  The player configures `setHandleAudioBecomingNoisy(true)` for audio output changes, but does not register a `ConnectivityManager.NetworkCallback` listener. If a user transitions between Wi-Fi and cellular or loses connectivity, active streams may stall without an immediate connectivity prompt or automatic retry when the network returns.
 
 ---
 
 ## 📋 Active Bug & Defect Registry
 
-This table is reserved for logging active runtime errors, UI bugs, or customer-reported issues. 
+This table logs runtime errors, UI defects, and resolved issues.
 
 | Bug ID | Description | Component | Severity | Status | Target Fix Version |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | BUG-001 | Clicking movie cards from HDHub4u extension opens empty details screen. | Scraper / VegaProviderRunner | High | Resolved | v1.0.1 |
 | BUG-002 | "Decoder failed" playback error for 10-bit HEVC on devices lacking Main 10 hardware decoder. | Player / ExoPlayer | High | Resolved | v1.1.2 |
+| BUG-003 | Tab-switching overlap on main navigation screens. | UI / Navigation | Medium | Resolved | v1.1.4 |
+| BUG-004 | Multi-episode resolution failures in Vega Cheerio shim and provider runners. | Scraper / VegaProviderRunner | High | Resolved | v1.1.5 |
+| BUG-005 | Low card and badge contrast in dark mode on `ExtensionsScreen` and `ProviderListScreen`. | UI / Theme | Low | Resolved | v1.1.5 |
 
 ---
 
