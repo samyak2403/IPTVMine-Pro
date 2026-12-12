@@ -44,24 +44,27 @@ This table logs runtime errors, UI defects, and resolved issues.
 
 | Bug ID | Description | Component | Severity | Status | Target Fix Version |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| BUG-001 | Clicking movie cards from HDHub4u extension opens empty details screen. | Scraper / VegaProviderRunner | High | Resolved | v1.0.1 |
-| BUG-002 | "Decoder failed" playback error for 10-bit HEVC on devices lacking Main 10 hardware decoder (`8cf6be0`). | Player / ExoPlayer | High | Resolved | v1.1.2 |
-| BUG-003 | Donate screen UPI app visibility, dark-theme text color, and navigation bar padding issues (`8ee97e1`). | UI / DonateScreen | Low | Resolved | v1.0.9 |
-| BUG-004 | Movie search debounce, JS string escaping, caching, and TV UI component bugs (`9a2e11c`). | Search / Vega / TV UI | Medium | Resolved | v1.1.0 |
-| BUG-005 | Vega stream link resolution failures without fallback engine (`311660b`). | Scraper / VegaStreamFallbackEngine | High | Resolved | v1.1.0 |
-| BUG-006 | `ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE` playback failure without auto-recovery (`f7a4a16`). | Player / PlayerActivity | High | Resolved | v1.1.3 |
-| BUG-007 | TV UI focus, safe-inset padding, and lifecycle bugs (`55a28f1`). | TV / OTT UI | Medium | Resolved | v1.1.4 |
-| BUG-008 | Provider fetches not mirrored and newly installed extensions not synced (`e2544bd`). | Movies / ExtensionRepository | Medium | Resolved | v1.1.4 |
-| BUG-009 | HTTP 403 playback errors and slow server selection (`e9775aa`). | Player / FastStreamSelector | High | Resolved | v1.1.4 |
-| BUG-010 | Collection and video metadata not auto-resolved via module `API_URL` (`ce9c170`). | Scraper / VegaProviderRunner | Medium | Resolved | v1.1.4 |
-| BUG-011 | `NetworkOnMainThreadException` in DNS resolution and JS evaluation timeouts (`fcd1b81`). | Network / VegaProviderRunner | High | Resolved | v1.1.4 |
-| BUG-012 | DoH/IPv4 resolution, stream reachability fallback, and connection recovery failures (`9e5cd1f`). | Player / Network | High | Resolved | v1.1.4 |
-| BUG-013 | SeekHead-chained MKV seeking, WAF bridge, and provider playback errors (`7d9c47a`). | Player / Seekbar / WAF | High | Resolved | v1.1.4 |
-| BUG-014 | `ic_wikipedia` vector path length error on `ActorDetailScreen` (`b381c14`). | UI / Drawables | Low | Resolved | v1.1.4 |
-| BUG-015 | Settings card text wrapping and section layout overlap (`9e642e9`). | UI / SettingsScreen | Low | Resolved | v1.1.4 |
-| BUG-016 | Tab-switching overlap on main navigation screens (`66adfc3`). | UI / Navigation | Medium | Resolved | v1.1.4 |
-| BUG-017 | Multi-episode resolution failures in Vega Cheerio shim and provider runners (`c1b97ad`). | Scraper / VegaProviderRunner | High | Resolved | v1.1.5 |
-| BUG-018 | Low card and badge contrast in dark mode on `ExtensionsScreen` and `ProviderListScreen` (`529e667`, `a5c1d7c`). | UI / Theme | Low | Resolved | v1.1.5 |
+| BUG-001 | Clicking movie cards from HDHub4u extension opens empty details screen. | Scraper / VegaProviderRunner | High | ✅ Resolved | v1.0.1 |
+| BUG-002 | "Decoder failed" playback error for 10-bit HEVC on devices lacking Main 10 hardware decoder (`8cf6be0`). | Player / ExoPlayer | High | ✅ Resolved | v1.1.2 |
+| BUG-003 | Donate screen UPI app visibility, dark-theme text color, and navigation bar padding issues (`8ee97e1`). | UI / DonateScreen | Low | ✅ Resolved | v1.0.9 |
+| BUG-004 | Movie search debounce, JS string escaping, caching, and TV UI component bugs (`9a2e11c`). | Search / Vega / TV UI | Medium | ✅ Resolved | v1.1.0 |
+| BUG-005 | Vega stream link resolution failures without fallback engine (`311660b`). | Scraper / VegaStreamFallbackEngine | High | ✅ Resolved | v1.1.0 |
+| BUG-006 | `ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE` playback failure without auto-recovery (`f7a4a16`). | Player / PlayerActivity | High | ✅ Resolved | v1.1.3 |
+| BUG-007 | TV UI focus, safe-inset padding, and lifecycle bugs (`55a28f1`). | TV / OTT UI | Medium | ✅ Resolved | v1.1.4 |
+| BUG-008 | Provider fetches not mirrored and newly installed extensions not synced (`e2544bd`). | Movies / ExtensionRepository | Medium | ✅ Resolved | v1.1.4 |
+| BUG-009 | HTTP 403 playback errors and slow server selection (`e9775aa`). | Player / FastStreamSelector | High | ✅ Resolved | v1.1.4 |
+| BUG-010 | Collection and video metadata not auto-resolved via module `API_URL` (`ce9c170`). | Scraper / VegaProviderRunner | Medium | ✅ Resolved | v1.1.4 |
+| BUG-011 | `NetworkOnMainThreadException` in DNS resolution and JS evaluation timeouts (`fcd1b81`). | Network / VegaProviderRunner | High | ✅ Resolved | v1.1.4 |
+| BUG-012 | DoH/IPv4 resolution, stream reachability fallback, and connection recovery failures (`9e5cd1f`). | Player / Network | High | ✅ Resolved | v1.1.4 |
+| BUG-013 | SeekHead-chained MKV seeking, WAF bridge, and provider playback errors (`7d9c47a`). | Player / Seekbar / WAF | High | ✅ Resolved | v1.1.4 |
+| BUG-014 | `ic_wikipedia` vector path length error on `ActorDetailScreen` (`b381c14`). | UI / Drawables | Low | ✅ Resolved | v1.1.4 |
+| BUG-015 | Settings card text wrapping and section layout overlap (`9e642e9`). | UI / SettingsScreen | Low | ✅ Resolved | v1.1.4 |
+| BUG-016 | Tab-switching overlap on main navigation screens (`66adfc3`). | UI / Navigation | Medium | ✅ Resolved | v1.1.4 |
+| BUG-017 | Multi-episode resolution failures in Vega Cheerio shim and provider runners (`c1b97ad`). | Scraper / VegaProviderRunner | High | ✅ Resolved | v1.1.5 |
+| BUG-018 | Low card and badge contrast in dark mode on `ExtensionsScreen` and `ProviderListScreen` (`529e667`, `a5c1d7c`). | UI / Theme | Low | ✅ Resolved | v1.1.5 |
+| BUG-019 | Missing `ConnectivityManager.NetworkCallback` listener in [PlayerActivity.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/Player/src/main/java/com/samyak/player/PlayerActivity.kt#L1326); streams stall on Wi-Fi/cellular switch or drop without connectivity prompt/auto-retry. | Player / Network | Medium | 🔴 Open | v1.1.6 |
+| BUG-020 | `HeroBackdropWithTrailer` bottom gradient in [MovieDetailScreen.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/app/src/main/java/com/samyak/iptvminepro/ui/screens/movies/MovieDetailScreen.kt#L2948-L2949) hardcodes `Color(0xFF0F0E13)` instead of `Color(0xFF000000)` when `isBlackTheme` (AMOLED Black) is enabled. | UI / MovieDetailScreen | Low | 🔴 Open | v1.1.6 |
+| BUG-021 | `DownloadManager.cancelTask()` in [DownloadManager.kt](file:///c:/Users/ADMIN/AndroidStudioProjects/IPTVMine-Pro/app/src/main/java/com/samyak/iptvminepro/download/DownloadManager.kt#L269-L294) removes the task and deletes the file without cancelling the active OkHttp `Call` / coroutine `Job`, leaving stalled reads holding a semaphore slot until timeout. | Downloads / DownloadManager | Medium | 🔴 Open | v1.1.6 |
 
 ---
 
