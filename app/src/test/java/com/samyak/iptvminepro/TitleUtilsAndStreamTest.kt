@@ -285,4 +285,60 @@ class TitleUtilsAndStreamTest {
         assertNull(TitleUtils.parsePositiveInt("0"))
         assertNull(TitleUtils.parsePositiveInt(null))
     }
+
+    @Test
+    fun testSeriesOverallProgressAndNextEpisodeContinueLabels() {
+        // Watching EP 1 to 98% (like Dark S1 E1 in screenshot) counts as 1 completed episode
+        assertTrue(TitleUtils.isWatchCompleted(position = 3_410_000L, duration = 3_480_000L))
+        assertEquals(1.0f, TitleUtils.effectiveEpisodeContribution(3_410_000L, 3_480_000L), 0.0001f)
+
+        // Mid-episode (40%) is not completed and contributes 0.40f
+        assertFalse(TitleUtils.isWatchCompleted(position = 1_200_000L, duration = 3_000_000L))
+        assertEquals(0.40f, TitleUtils.effectiveEpisodeContribution(1_200_000L, 3_000_000L), 0.0001f)
+
+        // Short 10-second clip watched for 1 second must NOT prematurely mark completed
+        assertFalse(TitleUtils.isWatchCompleted(position = 1_000L, duration = 10_000L))
+
+        // 10-episode single season (with multiple quality mirrors deduplicated to season 1):
+        // watching full EP 1 = 10% (0.10f), NOT 98%
+        val singleSeasonTotal = TitleUtils.estimateTotalSeriesEpisodes(
+            availableSeasons = setOf(1),
+            loadedCountBySeason = mapOf(1 to 10),
+            metadataCountBySeason = mapOf(1 to 10),
+            unnumberedMaxLoadedCount = 0,
+            fallbackTotalMetadataCount = 10
+        )
+        assertEquals(10, singleSeasonTotal)
+        assertEquals(
+            0.10f,
+            TitleUtils.computeSeriesOverallProgress(listOf(1.0f), singleSeasonTotal),
+            0.0001f
+        )
+
+        // Multi-season series like Dark (S1=10, S2=8, S3=8 -> 26 episodes):
+        // watching full EP 1 = 1 / 26 (~3.85%), reaching 100% only when all 26 are completed
+        val darkTotal = TitleUtils.estimateTotalSeriesEpisodes(
+            availableSeasons = setOf(1, 2, 3),
+            loadedCountBySeason = mapOf(1 to 10),
+            metadataCountBySeason = mapOf(1 to 10, 2 to 8, 3 to 8),
+            unnumberedMaxLoadedCount = 0,
+            fallbackTotalMetadataCount = 26
+        )
+        assertEquals(26, darkTotal)
+        assertEquals(
+            1f / 26f,
+            TitleUtils.computeSeriesOverallProgress(listOf(1.0f), darkTotal),
+            0.0001f
+        )
+        assertEquals(
+            1.0f,
+            TitleUtils.computeSeriesOverallProgress(List(26) { 1.0f }, darkTotal),
+            0.0001f
+        )
+
+        // CTA labels for resuming mid-episode vs continuing to next episode
+        assertEquals("Resume S1 E1", TitleUtils.formatSeriesActionLabel(isContinuingNext = false, seasonNumber = 1, episodeNumber = 1))
+        assertEquals("Continue S1 E2", TitleUtils.formatSeriesActionLabel(isContinuingNext = true, seasonNumber = 1, episodeNumber = 2))
+        assertEquals("Continue S2 E1", TitleUtils.formatSeriesActionLabel(isContinuingNext = true, seasonNumber = 2, episodeNumber = 1))
+    }
 }

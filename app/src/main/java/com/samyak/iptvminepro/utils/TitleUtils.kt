@@ -205,10 +205,97 @@ object TitleUtils {
         episodeNumber: Int?
     ): String {
         if (!isSeries) return "Resume"
+        return formatSeriesActionLabel(
+            isContinuingNext = false,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber
+        )
+    }
+
+    /**
+     * Formats a series primary CTA label (`"Resume S1 E1"` when mid-episode, or
+     * `"Continue S1 E2"` when advancing after completing the previous episode).
+     */
+    fun formatSeriesActionLabel(
+        isContinuingNext: Boolean,
+        seasonNumber: Int?,
+        episodeNumber: Int?
+    ): String {
+        val verb = if (isContinuingNext) "Continue" else "Resume"
         return when {
-            episodeNumber != null -> "Resume S${seasonNumber ?: 1} E$episodeNumber"
-            seasonNumber != null -> "Resume S$seasonNumber"
-            else -> "Resume"
+            episodeNumber != null -> "$verb S${seasonNumber ?: 1} E$episodeNumber"
+            seasonNumber != null -> "$verb S$seasonNumber"
+            else -> verb
         }
+    }
+
+    const val WATCH_COMPLETED_THRESHOLD = 0.90
+
+    /**
+     * Returns true when a media item has been watched to completion (>= 90%, or within
+     * the final 15 seconds of a >= 60-second video).
+     */
+    fun isWatchCompleted(position: Long, duration: Long): Boolean {
+        if (position <= 0L || duration <= 0L) return false
+        val ratio = position.toDouble() / duration.toDouble()
+        return ratio >= WATCH_COMPLETED_THRESHOLD ||
+            (duration >= 60_000L && (duration - position) < 15_000L)
+    }
+
+    /**
+     * Normalized `[0f, 1f]` contribution of a single watched episode toward overall
+     * series progress. Completed episodes (`>= 90%`) contribute a full `1f` so skipping
+     * end credits still allows a completed season/series to reach `100%`.
+     */
+    fun effectiveEpisodeContribution(position: Long, duration: Long): Float {
+        if (position <= 0L || duration <= 0L) return 0f
+        if (isWatchCompleted(position, duration)) return 1f
+        return (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Estimates the total number of unique episodes represented on a series detail page,
+     * deduplicating multiple quality mirrors of the same season.
+     */
+    fun estimateTotalSeriesEpisodes(
+        availableSeasons: Set<Int>,
+        loadedCountBySeason: Map<Int, Int>,
+        metadataCountBySeason: Map<Int, Int>,
+        unnumberedMaxLoadedCount: Int,
+        fallbackTotalMetadataCount: Int
+    ): Int {
+        if (availableSeasons.isNotEmpty()) {
+            val knownBySeason = HashMap<Int, Int>()
+            for (season in availableSeasons) {
+                val count = loadedCountBySeason[season]?.takeIf { it > 0 }
+                    ?: metadataCountBySeason[season]?.takeIf { it > 0 }
+                if (count != null) {
+                    knownBySeason[season] = count
+                }
+            }
+            if (knownBySeason.isEmpty()) return 0
+            val avgKnown = knownBySeason.values.average().toInt().coerceAtLeast(1)
+            return availableSeasons.sumOf { season -> knownBySeason[season] ?: avgKnown }
+        }
+
+        return unnumberedMaxLoadedCount.takeIf { it > 0 }
+            ?: metadataCountBySeason[1]?.takeIf { it > 0 }
+            ?: fallbackTotalMetadataCount.coerceAtLeast(0)
+    }
+
+    /**
+     * Computes overall `[0f, 1f]` series completion from deduplicated per-episode
+     * `[0f, 1f]` contributions divided by [totalEpisodeCount].
+     */
+    fun computeSeriesOverallProgress(
+        uniqueEpisodeContributions: Collection<Float>,
+        totalEpisodeCount: Int
+    ): Float {
+        if (uniqueEpisodeContributions.isEmpty() || totalEpisodeCount <= 0) return 0f
+        val activeWatchedCount = uniqueEpisodeContributions.count { it > 0f }
+        if (activeWatchedCount == 0) return 0f
+        val denominator = maxOf(totalEpisodeCount, activeWatchedCount)
+        val totalWatched = uniqueEpisodeContributions.sumOf { it.coerceIn(0f, 1f).toDouble() }.toFloat()
+        return (totalWatched / denominator.toFloat()).coerceIn(0f, 1f)
     }
 }

@@ -101,6 +101,7 @@ import com.samyak.iptvminepro.utils.TitleUtils
 import com.samyak.iptvminepro.utils.TrailerResolver
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,19 +168,12 @@ fun MovieDetailScreen(
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    var latestWatchEntry by remember(cleanLink) { mutableStateOf<WatchHistoryEntry?>(null) }
-    val watchProgressFraction = remember(latestWatchEntry) {
-        val entry = latestWatchEntry
-        if (entry != null && entry.duration > 0L) {
-            (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-    }
+    var seriesWatchEntries by remember(cleanLink) { mutableStateOf<List<WatchHistoryEntry>>(emptyList()) }
+    val latestWatchEntry = remember(seriesWatchEntries) { seriesWatchEntries.firstOrNull() }
     val detailLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(detailLifecycleOwner, cleanLink, link) {
         fun refreshProgress() {
-            latestWatchEntry = WatchHistoryRepository.getWatchHistory(context).firstOrNull {
+            seriesWatchEntries = WatchHistoryRepository.getWatchHistory(context).filter {
                 it.link == cleanLink || it.link == link || it.link.startsWith("$cleanLink#")
             }
         }
@@ -610,6 +604,82 @@ fun MovieDetailScreen(
             }
         } else meta?.let { movieMeta ->
             val scrollState = rememberScrollState()
+            val isSeries = remember(movieMeta) { isMetaSeries(movieMeta) }
+
+            var episodeMetadata by remember(cleanLink) {
+                mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
+            }
+            LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
+                if (isSeries) {
+                    episodeMetadata = EpisodeThumbnailResolver.fetchEpisodeMetadata(
+                        imdbId = movieMeta.imdbId,
+                        seriesTitle = movieMeta.title
+                    )
+                }
+            }
+
+            // Ensure the season of the most recently watched episode has its episodes loaded
+            // even when it isn't the default index 0 season in the dropdown.
+            LaunchedEffect(isSeries, latestWatchEntry?.link, movieMeta) {
+                val entry = latestWatchEntry ?: return@LaunchedEffect
+                if (!isSeries || movieMeta.linkList.isEmpty()) return@LaunchedEffect
+                val frag = decodeHistoryFragment(entry.link)
+                val (targetS, _) = TitleUtils.extractSeasonAndEpisode(frag, entry.title)
+                val matchedIdx = findMatchingSeasonIndex(
+                    movieMeta = movieMeta,
+                    fragment = frag,
+                    entryTitle = entry.title,
+                    targetSeason = targetS,
+                    fallbackIndex = selectedLinkIndex
+                )
+                val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(
+                    movieMeta.linkList.getOrNull(matchedIdx)?.episodesLink
+                )
+                if (cleanEp != null &&
+                    !episodesMap.containsKey(cleanEp) &&
+                    !loadingEpisodesLinks.contains(cleanEp)
+                ) {
+                    loadEpisodes(cleanEp)
+                }
+            }
+
+            val episodeWatchSnapshot = remember(seriesWatchEntries, movieMeta, episodesMap, isSeries) {
+                buildSeriesWatchSnapshot(
+                    entries = seriesWatchEntries,
+                    movieMeta = movieMeta,
+                    episodesMap = episodesMap,
+                    isSeries = isSeries,
+                    fallbackSeasonIndex = selectedLinkIndex
+                )
+            }
+
+            val watchProgressFraction = remember(
+                isSeries,
+                latestWatchEntry,
+                episodeWatchSnapshot,
+                movieMeta,
+                episodesMap,
+                episodeMetadata
+            ) {
+                if (!isSeries) {
+                    val entry = latestWatchEntry
+                    if (entry != null && entry.duration > 0L) {
+                        (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                } else {
+                    val totalEps = computeTotalSeriesEpisodesForMeta(
+                        movieMeta = movieMeta,
+                        episodesMap = episodesMap,
+                        episodeMetadata = episodeMetadata
+                    )
+                    TitleUtils.computeSeriesOverallProgress(
+                        uniqueEpisodeContributions = episodeWatchSnapshot.uniqueContributions,
+                        totalEpisodeCount = totalEps
+                    )
+                }
+            }
 
             val resolvedImageUrl = remember(movieMeta.image, cleanLink) {
                 resolveMediaImageUrl(movieMeta.image, cleanLink)
@@ -740,7 +810,11 @@ fun MovieDetailScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        val progressPercent = (watchProgressFraction * 100).toInt().coerceIn(0, 100)
+                        val progressPercent = when {
+                            watchProgressFraction <= 0f -> 0
+                            watchProgressFraction >= 0.999f -> 100
+                            else -> (watchProgressFraction * 100f).roundToInt().coerceIn(1, 99)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -760,8 +834,6 @@ fun MovieDetailScreen(
                         }
                     }
                 }
-
-                val isSeries = isMetaSeries(movieMeta)
 
                 var selectedDetailTab by remember(cleanLink) { mutableIntStateOf(0) }
                 var movieExtras by remember(cleanLink) { mutableStateOf<MovieExtras?>(null) }
@@ -833,101 +905,39 @@ fun MovieDetailScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                             ) {
-                                var episodeMetadata by remember(cleanLink) {
-                                    mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
-                                }
-                                LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
-                                    if (isSeries) {
-                                        episodeMetadata = EpisodeThumbnailResolver.fetchEpisodeMetadata(
-                                            imdbId = movieMeta.imdbId,
-                                            seriesTitle = movieMeta.title
-                                        )
-                                    }
-                                }
+                    val movieResumableEntry = if (!isSeries) {
+                        latestWatchEntry?.takeIf { it.position > 0L && movieMeta.linkList.isNotEmpty() }
+                    } else null
 
-                    val resumableEntry = latestWatchEntry?.takeIf {
-                        it.position > 0L && movieMeta.linkList.isNotEmpty()
+                    val seriesResumeTarget = remember(
+                        isSeries,
+                        latestWatchEntry,
+                        episodeWatchSnapshot,
+                        movieMeta,
+                        episodesMap,
+                        episodeMetadata,
+                        selectedLinkIndex
+                    ) {
+                        if (!isSeries) null else resolveSeriesResumeTarget(
+                            latestEntry = latestWatchEntry,
+                            snapshot = episodeWatchSnapshot,
+                            movieMeta = movieMeta,
+                            episodesMap = episodesMap,
+                            episodeMetadata = episodeMetadata,
+                            fallbackSeasonIndex = selectedLinkIndex
+                        )
                     }
-                    if (resumableEntry != null) {
-                        val resumeFragment = remember(resumableEntry.link) {
-                            if (resumableEntry.link.contains('#')) {
-                                Uri.decode(resumableEntry.link.substringAfterLast('#'))
-                            } else {
-                                ""
-                            }
-                        }
-                        val resumeLabel = remember(resumableEntry, resumeFragment, isSeries, movieMeta, episodesMap) {
-                            if (!isSeries) {
-                                "Resume"
-                            } else {
-                                var (sNum, eNum) = TitleUtils.extractSeasonAndEpisode(
-                                    resumeFragment,
-                                    resumableEntry.title
-                                )
-                                if (sNum == null || eNum == null) {
-                                    val seasonIdx = findMatchingSeasonIndex(
-                                        movieMeta = movieMeta,
-                                        fragment = resumeFragment,
-                                        entryTitle = resumableEntry.title,
-                                        targetSeason = sNum,
-                                        fallbackIndex = selectedLinkIndex
-                                    )
-                                    val matchedSeason = movieMeta.linkList.getOrNull(seasonIdx)
-                                    if (matchedSeason != null) {
-                                        if (sNum == null) {
-                                            sNum = TitleUtils.parsePositiveInt(matchedSeason.seasonNumber)
-                                                ?: TitleUtils.extractSeasonAndEpisode(matchedSeason.title).first
-                                        }
-                                        if (eNum == null) {
-                                            val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(
-                                                matchedSeason.episodesLink
-                                            )
-                                            val cleanSeason = TitleUtils.cleanTitle(matchedSeason.title)
-                                            val loadedEps = cleanEp?.let { episodesMap[it] }?.let { list ->
-                                                com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }
-                                            }
-                                            if (!loadedEps.isNullOrEmpty()) {
-                                                val idx = findMatchingEpisodeIndex(
-                                                    episodes = loadedEps,
-                                                    cleanSeasonTitle = cleanSeason,
-                                                    fragment = resumeFragment,
-                                                    targetEpisode = null
-                                                )
-                                                if (idx >= 0) {
-                                                    val ep = loadedEps[idx]
-                                                    eNum = TitleUtils.parsePositiveInt(ep.episodeNumber)
-                                                        ?: TitleUtils.extractSeasonAndEpisode("$cleanSeason - ${ep.title}").second
-                                                        ?: (idx + 1)
-                                                }
-                                            } else if (!matchedSeason.directLinks.isNullOrEmpty()) {
-                                                val idx = findMatchingDirectEpisodeIndex(
-                                                    movieTitle = movieMeta.title,
-                                                    cleanSeasonTitle = cleanSeason,
-                                                    directLinks = matchedSeason.directLinks,
-                                                    fragment = resumeFragment,
-                                                    targetEpisode = null
-                                                )
-                                                if (idx >= 0) {
-                                                    val dl = matchedSeason.directLinks[idx]
-                                                    eNum = TitleUtils.parsePositiveInt(dl.episodeNumber)
-                                                        ?: TitleUtils.extractSeasonAndEpisode("$cleanSeason - ${dl.title}").second
-                                                        ?: (idx + 1)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                TitleUtils.formatResumeLabel(
-                                    isSeries = true,
-                                    seasonNumber = sNum,
-                                    episodeNumber = eNum
-                                )
-                            }
-                        }
 
+                    val ctaLabel = when {
+                        movieResumableEntry != null -> "Resume"
+                        seriesResumeTarget != null -> seriesResumeTarget.label
+                        else -> null
+                    }
+
+                    if (ctaLabel != null) {
                         Button(
                             onClick = {
-                                if (!isSeries) {
+                                if (movieResumableEntry != null) {
                                     var chosenSeasonIdx = -1
                                     var chosenDl: VegaDirectLink? = null
                                     var chosenActionTitle = ""
@@ -937,8 +947,8 @@ fun MovieDetailScreen(
                                         for (dl in vl.directLinks.orEmpty()) {
                                             val cleanDl = TitleUtils.cleanTitle(dl.title)
                                             val actionTitle = "${movieMeta.title} - $cleanSeason ($cleanDl)"
-                                            if (resumableEntry.title.startsWith(actionTitle, ignoreCase = true) ||
-                                                (cleanSeason.isNotBlank() && resumableEntry.title.contains(cleanSeason, ignoreCase = true))
+                                            if (movieResumableEntry.title.startsWith(actionTitle, ignoreCase = true) ||
+                                                (cleanSeason.isNotBlank() && movieResumableEntry.title.contains(cleanSeason, ignoreCase = true))
                                             ) {
                                                 chosenSeasonIdx = idx
                                                 chosenDl = dl
@@ -974,24 +984,15 @@ fun MovieDetailScreen(
                                     val targetDl = chosenDl
                                     if (targetDl != null) {
                                         if (chosenSeasonIdx >= 0) selectedLinkIndex = chosenSeasonIdx
-                                        launchDirectLink(targetDl, chosenActionTitle, resumableEntry.link)
+                                        launchDirectLink(targetDl, chosenActionTitle, movieResumableEntry.link)
                                     } else {
                                         Toast.makeText(context, "No streaming sources available.", Toast.LENGTH_SHORT).show()
                                     }
-                                } else {
-                                    val (targetSeason, targetEpisode) = TitleUtils.extractSeasonAndEpisode(
-                                        resumeFragment,
-                                        resumableEntry.title
-                                    )
-                                    val matchedSeasonIdx = findMatchingSeasonIndex(
-                                        movieMeta = movieMeta,
-                                        fragment = resumeFragment,
-                                        entryTitle = resumableEntry.title,
-                                        targetSeason = targetSeason,
-                                        fallbackIndex = selectedLinkIndex
-                                    )
-                                    selectedLinkIndex = matchedSeasonIdx
-                                    val matchedSeason = movieMeta.linkList[matchedSeasonIdx]
+                                } else if (seriesResumeTarget != null) {
+                                    val target = seriesResumeTarget
+                                    val safeSeasonIdx = target.seasonIndex.coerceIn(0, movieMeta.linkList.lastIndex)
+                                    selectedLinkIndex = safeSeasonIdx
+                                    val matchedSeason = movieMeta.linkList[safeSeasonIdx]
                                     val cleanSeason = TitleUtils.cleanTitle(matchedSeason.title)
                                     val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(
                                         matchedSeason.episodesLink
@@ -1023,12 +1024,18 @@ fun MovieDetailScreen(
                                                 if (!filtered.isNullOrEmpty()) {
                                                     val playlist = buildEpisodePlaylist(filtered, cleanSeason, getResolveType)
                                                     if (playlist.isNotEmpty()) {
-                                                        val epIdx = findMatchingEpisodeIndex(
-                                                            episodes = filtered,
-                                                            cleanSeasonTitle = cleanSeason,
-                                                            fragment = resumeFragment,
-                                                            targetEpisode = targetEpisode
-                                                        ).coerceAtLeast(0)
+                                                        val epIdx = if (target.episodeListIndex in filtered.indices && target.matchFragment.isBlank()) {
+                                                            target.episodeListIndex
+                                                        } else {
+                                                            findMatchingEpisodeIndex(
+                                                                episodes = filtered,
+                                                                cleanSeasonTitle = cleanSeason,
+                                                                fragment = target.matchFragment,
+                                                                targetEpisode = target.targetEpisodeNumber
+                                                            ).let { found ->
+                                                                if (found >= 0) found else target.episodeListIndex.coerceIn(0, filtered.lastIndex)
+                                                            }
+                                                        }
                                                         val matchedEp = filtered[epIdx]
                                                         val targetLink = matchedEp.directLinks?.firstOrNull()?.link
                                                             ?: matchedEp.episodesLink
@@ -1038,7 +1045,7 @@ fun MovieDetailScreen(
                                                         resolveAndPlayEpisodeItem(
                                                             playlist = playlist,
                                                             index = playlistIdx,
-                                                            overrideMovieLink = resumableEntry.link
+                                                            overrideMovieLink = target.existingEntryLink
                                                         )
                                                         return@launch
                                                     }
@@ -1056,17 +1063,23 @@ fun MovieDetailScreen(
                                                         )
                                                     }
                                                 )
-                                                val dlIdx = findMatchingDirectEpisodeIndex(
-                                                    movieTitle = movieMeta.title,
-                                                    cleanSeasonTitle = cleanSeason,
-                                                    directLinks = dls,
-                                                    fragment = resumeFragment,
-                                                    targetEpisode = targetEpisode
-                                                ).coerceAtLeast(0)
+                                                val dlIdx = if (target.episodeListIndex in dls.indices && target.matchFragment.isBlank()) {
+                                                    target.episodeListIndex
+                                                } else {
+                                                    findMatchingDirectEpisodeIndex(
+                                                        movieTitle = movieMeta.title,
+                                                        cleanSeasonTitle = cleanSeason,
+                                                        directLinks = dls,
+                                                        fragment = target.matchFragment,
+                                                        targetEpisode = target.targetEpisodeNumber
+                                                    ).let { found ->
+                                                        if (found >= 0) found else target.episodeListIndex.coerceIn(0, dls.lastIndex)
+                                                    }
+                                                }
                                                 resolveAndPlayEpisodeItem(
                                                     playlist = seasonPlaylist,
                                                     index = dlIdx,
-                                                    overrideMovieLink = resumableEntry.link
+                                                    overrideMovieLink = target.existingEntryLink
                                                 )
                                             } else {
                                                 Toast.makeText(
@@ -1099,7 +1112,7 @@ fun MovieDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = resumeLabel,
+                                text = ctaLabel,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -1279,7 +1292,7 @@ fun MovieDetailScreen(
                                                         val cleanSeasonTitle = TitleUtils.cleanTitle(vegaLink.title)
                                                         val episodePlaylist = buildEpisodePlaylist(episodes, cleanSeasonTitle, getResolveType)
                                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                            episodes.forEach { episodeLink ->
+                                                            episodes.forEachIndexed { epListIdx, episodeLink ->
                                                                 val firstDirect = episodeLink.directLinks?.firstOrNull()
                                                                 val hasEpLink = episodeLink.episodesLink != null
                                                                 val hasDirectLinks = firstDirect != null
@@ -1303,6 +1316,19 @@ fun MovieDetailScreen(
                                                                     episodeMetadata[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
                                                                 } else null
                                                                 val displayBadgeMeta = applyEpisodeMetadata(badgeMeta, matchedEpisodeMeta)
+                                                                val effectiveSeasonNum = badgeMeta.seasonNumber
+                                                                    ?: TitleUtils.parsePositiveInt(vegaLink.seasonNumber)
+                                                                    ?: TitleUtils.extractSeasonAndEpisode(cleanSeasonTitle).first
+                                                                    ?: 1
+                                                                val effectiveEpisodeNum = badgeMeta.episodeNumber ?: (epListIdx + 1)
+                                                                val epWatchState = episodeWatchSnapshot.lookup(
+                                                                    seasonNumber = effectiveSeasonNum,
+                                                                    episodeNumber = effectiveEpisodeNum,
+                                                                    candidateFragments = listOf(
+                                                                        epActionTitle,
+                                                                        episodePlaylist.getOrNull(epIdx)?.title.orEmpty()
+                                                                    )
+                                                                )
                                                                 val thumbUrl = resolveMediaImageUrl(
                                                                     episodeLink.image?.takeIf { it.isNotBlank() }
                                                                         ?: firstDirect?.image?.takeIf { it.isNotBlank() }
@@ -1318,6 +1344,8 @@ fun MovieDetailScreen(
                                                                     isBlackTheme = isBlackTheme,
                                                                     canPlay = hasEpLink || hasDirectLinks,
                                                                     canDownload = hasEpLink || hasDirectLinks,
+                                                                    watchProgress = epWatchState?.rawProgress ?: 0f,
+                                                                    isWatchedCompleted = epWatchState?.isCompleted ?: false,
                                                                     extraDirectLinks = episodeLink.directLinks.orEmpty(),
                                                                     onPlay = playEpisode,
                                                                     onDownload = {
@@ -1421,6 +1449,16 @@ fun MovieDetailScreen(
                                                                 episodeMetadata[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
                                                             } else null
                                                             val displayBadgeMeta = applyEpisodeMetadata(badgeMeta, matchedEpisodeMeta)
+                                                            val effectiveSeasonNum = badgeMeta.seasonNumber
+                                                                ?: TitleUtils.parsePositiveInt(vegaLink.seasonNumber)
+                                                                ?: TitleUtils.extractSeasonAndEpisode(cleanSeasonTitle).first
+                                                                ?: 1
+                                                            val effectiveEpisodeNum = badgeMeta.episodeNumber ?: (dlIndex + 1)
+                                                            val epWatchState = episodeWatchSnapshot.lookup(
+                                                                seasonNumber = effectiveSeasonNum,
+                                                                episodeNumber = effectiveEpisodeNum,
+                                                                candidateFragments = listOf(epActionTitle)
+                                                            )
                                                             val thumbUrl = resolveMediaImageUrl(
                                                                 directLink.image?.takeIf { it.isNotBlank() }
                                                                     ?: vegaLink.image?.takeIf { it.isNotBlank() }
@@ -1436,6 +1474,8 @@ fun MovieDetailScreen(
                                                                 isBlackTheme = isBlackTheme,
                                                                 canPlay = true,
                                                                 canDownload = true,
+                                                                watchProgress = epWatchState?.rawProgress ?: 0f,
+                                                                isWatchedCompleted = epWatchState?.isCompleted ?: false,
                                                                 onPlay = { playEpisodeFromPlaylist(seasonPlaylist, dlIndex) },
                                                                 onDownload = { onDownloadLinkClick(directLink, epActionTitle) },
                                                                 onSelectServer = {
@@ -2263,6 +2303,8 @@ private fun MobileEpisodeCard(
     isBlackTheme: Boolean,
     canPlay: Boolean,
     canDownload: Boolean,
+    watchProgress: Float = 0f,
+    isWatchedCompleted: Boolean = false,
     extraDirectLinks: List<VegaDirectLink> = emptyList(),
     onPlay: () -> Unit,
     onDownload: () -> Unit,
@@ -2375,6 +2417,25 @@ private fun MobileEpisodeCard(
                         modifier = Modifier.size(15.dp)
                     )
                 }
+
+                if (watchProgress > 0f || isWatchedCompleted) {
+                    val fillFraction = if (isWatchedCompleted) 1f else watchProgress.coerceIn(0.04f, 1f)
+                    val barColor = if (isWatchedCompleted) Color(0xFF22C55E) else ColorPrimary
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(Color.White.copy(alpha = 0.24f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(fillFraction)
+                                .background(barColor)
+                        )
+                    }
+                }
             }
 
             Column(
@@ -2469,8 +2530,10 @@ private fun MobileEpisodeCard(
                     }
                 }
 
+                val hasWatchBadge = isWatchedCompleted || watchProgress > 0f
                 val hasBadgeMeta = meta.seasonLabel != null ||
                     meta.episodeLabel != null ||
+                    hasWatchBadge ||
                     meta.qualityBadge.isNotBlank() ||
                     !meta.bottomRightTag.isNullOrBlank() ||
                     !dateText.isNullOrBlank()
@@ -2511,6 +2574,38 @@ private fun MobileEpisodeCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                            if (isWatchedCompleted) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xFF22C55E).copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                        .border(0.5.dp, Color(0xFF22C55E).copy(alpha = 0.38f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "\u2713 Watched",
+                                        color = Color(0xFF4ADE80),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            } else if (watchProgress > 0f) {
+                                val epPct = (watchProgress * 100f).roundToInt().coerceIn(1, 99)
+                                Box(
+                                    modifier = Modifier
+                                        .background(EpisodeTealSoftBg, RoundedCornerShape(6.dp))
+                                        .border(0.5.dp, EpisodeTealSoftBorder, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "$epPct%",
+                                        color = EpisodeTealText,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                             if (meta.seasonLabel != null) {
                                 Text(
@@ -2763,6 +2858,356 @@ private fun findMatchingDirectEpisodeIndex(
     }
 
     return -1
+}
+
+private data class EpisodeWatchState(
+    val rawProgress: Float,
+    val effectiveContribution: Float,
+    val isCompleted: Boolean,
+    val entryLink: String
+)
+
+private class SeriesWatchSnapshot(
+    val bySeasonEpisode: Map<Pair<Int, Int>, EpisodeWatchState>,
+    val byNormalizedFragment: Map<String, EpisodeWatchState>,
+    val uniqueContributions: List<Float>
+) {
+    fun lookup(
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+        candidateFragments: List<String>
+    ): EpisodeWatchState? {
+        if (episodeNumber != null) {
+            bySeasonEpisode[(seasonNumber ?: 1) to episodeNumber]?.let { return it }
+        }
+        for (candidate in candidateFragments) {
+            val norm = candidate.trim().lowercase()
+            if (norm.isEmpty()) continue
+            byNormalizedFragment[norm]?.let { return it }
+            byNormalizedFragment.entries.firstOrNull { (frag, _) ->
+                frag == norm || frag.startsWith("$norm (")
+            }?.value?.let { return it }
+        }
+        return null
+    }
+}
+
+private data class LocatedHistoryEpisode(
+    val seasonIndex: Int,
+    val episodeListIndex: Int,
+    val seasonNumber: Int?,
+    val episodeNumber: Int?,
+    val fragment: String
+)
+
+private data class SeriesResumeTarget(
+    val label: String,
+    val seasonIndex: Int,
+    val episodeListIndex: Int,
+    val targetSeasonNumber: Int?,
+    val targetEpisodeNumber: Int?,
+    val existingEntryLink: String?,
+    val matchFragment: String
+)
+
+private fun decodeHistoryFragment(link: String): String {
+    return if (link.contains('#')) {
+        try {
+            Uri.decode(link.substringAfterLast('#'))
+        } catch (_: Exception) {
+            link.substringAfterLast('#')
+        }
+    } else {
+        ""
+    }
+}
+
+private fun locateHistoryEpisode(
+    entry: WatchHistoryEntry,
+    movieMeta: VegaMeta,
+    episodesMap: Map<String, List<VegaLink>>,
+    fallbackSeasonIndex: Int
+): LocatedHistoryEpisode {
+    val fragment = decodeHistoryFragment(entry.link)
+    var (sNum, eNum) = TitleUtils.extractSeasonAndEpisode(fragment, entry.title)
+    val seasonIdx = findMatchingSeasonIndex(
+        movieMeta = movieMeta,
+        fragment = fragment,
+        entryTitle = entry.title,
+        targetSeason = sNum,
+        fallbackIndex = fallbackSeasonIndex
+    )
+    var epListIdx = -1
+    val matchedSeason = movieMeta.linkList.getOrNull(seasonIdx)
+    if (matchedSeason != null) {
+        if (sNum == null) {
+            sNum = TitleUtils.parsePositiveInt(matchedSeason.seasonNumber)
+                ?: TitleUtils.extractSeasonAndEpisode(matchedSeason.title).first
+        }
+        val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(matchedSeason.episodesLink)
+        val cleanSeason = TitleUtils.cleanTitle(matchedSeason.title)
+        val loadedEps = cleanEp?.let { episodesMap[it] }?.let { list ->
+            com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }
+        }
+        if (!loadedEps.isNullOrEmpty()) {
+            epListIdx = findMatchingEpisodeIndex(loadedEps, cleanSeason, fragment, eNum)
+            if (epListIdx >= 0 && eNum == null) {
+                val ep = loadedEps[epListIdx]
+                eNum = TitleUtils.parsePositiveInt(ep.episodeNumber)
+                    ?: TitleUtils.extractSeasonAndEpisode("$cleanSeason - ${ep.title}").second
+                    ?: (epListIdx + 1)
+            }
+        } else if (!matchedSeason.directLinks.isNullOrEmpty()) {
+            epListIdx = findMatchingDirectEpisodeIndex(
+                movieTitle = movieMeta.title,
+                cleanSeasonTitle = cleanSeason,
+                directLinks = matchedSeason.directLinks,
+                fragment = fragment,
+                targetEpisode = eNum
+            )
+            if (epListIdx >= 0 && eNum == null) {
+                val dl = matchedSeason.directLinks[epListIdx]
+                eNum = TitleUtils.parsePositiveInt(dl.episodeNumber)
+                    ?: TitleUtils.extractSeasonAndEpisode("$cleanSeason - ${dl.title}").second
+                    ?: (epListIdx + 1)
+            }
+        }
+    }
+    return LocatedHistoryEpisode(
+        seasonIndex = seasonIdx,
+        episodeListIndex = epListIdx,
+        seasonNumber = sNum,
+        episodeNumber = eNum,
+        fragment = fragment
+    )
+}
+
+private fun buildSeriesWatchSnapshot(
+    entries: List<WatchHistoryEntry>,
+    movieMeta: VegaMeta,
+    episodesMap: Map<String, List<VegaLink>>,
+    isSeries: Boolean,
+    fallbackSeasonIndex: Int
+): SeriesWatchSnapshot {
+    if (!isSeries || entries.isEmpty()) {
+        return SeriesWatchSnapshot(emptyMap(), emptyMap(), emptyList())
+    }
+    val bySeasonEp = LinkedHashMap<Pair<Int, Int>, EpisodeWatchState>()
+    val byFragment = LinkedHashMap<String, EpisodeWatchState>()
+    val dedupContributions = LinkedHashMap<String, Float>()
+
+    for (entry in entries) {
+        if (entry.position <= 0L || entry.duration <= 0L) continue
+        val raw = (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+        val completed = TitleUtils.isWatchCompleted(entry.position, entry.duration)
+        val contribution = TitleUtils.effectiveEpisodeContribution(entry.position, entry.duration)
+        val located = locateHistoryEpisode(entry, movieMeta, episodesMap, fallbackSeasonIndex)
+        val state = EpisodeWatchState(
+            rawProgress = raw,
+            effectiveContribution = contribution,
+            isCompleted = completed,
+            entryLink = entry.link
+        )
+
+        val normFrag = located.fragment.trim().lowercase()
+        if (normFrag.isNotEmpty()) {
+            val prev = byFragment[normFrag]
+            if (prev == null || state.effectiveContribution > prev.effectiveContribution) {
+                byFragment[normFrag] = state
+            }
+        }
+
+        val epNum = located.episodeNumber
+        if (epNum != null) {
+            val seKey = (located.seasonNumber ?: 1) to epNum
+            val prev = bySeasonEp[seKey]
+            if (prev == null || state.effectiveContribution > prev.effectiveContribution) {
+                bySeasonEp[seKey] = state
+            }
+            val dedupKey = "se:${seKey.first}:${seKey.second}"
+            dedupContributions[dedupKey] = maxOf(dedupContributions[dedupKey] ?: 0f, contribution)
+        } else if (normFrag.isNotEmpty()) {
+            val dedupKey = "frag:$normFrag"
+            dedupContributions[dedupKey] = maxOf(dedupContributions[dedupKey] ?: 0f, contribution)
+        }
+    }
+
+    return SeriesWatchSnapshot(
+        bySeasonEpisode = bySeasonEp,
+        byNormalizedFragment = byFragment,
+        uniqueContributions = dedupContributions.values.toList()
+    )
+}
+
+private fun computeTotalSeriesEpisodesForMeta(
+    movieMeta: VegaMeta,
+    episodesMap: Map<String, List<VegaLink>>,
+    episodeMetadata: Map<Pair<Int, Int>, EpisodeMetadata>
+): Int {
+    val availableSeasons = LinkedHashSet<Int>()
+    val loadedCountBySeason = HashMap<Int, Int>()
+    var unnumberedMaxLoaded = 0
+
+    for (vl in movieMeta.linkList) {
+        val seasonNum = TitleUtils.parsePositiveInt(vl.seasonNumber)
+            ?: TitleUtils.extractSeasonAndEpisode(vl.title).first
+        if (seasonNum != null) {
+            availableSeasons.add(seasonNum)
+        }
+
+        val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(vl.episodesLink)
+        val loadedCount = if (cleanEp != null) {
+            episodesMap[cleanEp]?.let { list ->
+                com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }.size
+            } ?: 0
+        } else {
+            vl.directLinks?.size ?: 0
+        }
+
+        if (loadedCount > 0) {
+            if (seasonNum != null) {
+                loadedCountBySeason[seasonNum] = maxOf(loadedCountBySeason[seasonNum] ?: 0, loadedCount)
+            } else {
+                unnumberedMaxLoaded = maxOf(unnumberedMaxLoaded, loadedCount)
+            }
+        }
+    }
+
+    val metadataCountBySeason = HashMap<Int, Int>()
+    for ((season, _) in episodeMetadata.keys) {
+        if (season > 0) {
+            metadataCountBySeason[season] = (metadataCountBySeason[season] ?: 0) + 1
+        }
+    }
+
+    return TitleUtils.estimateTotalSeriesEpisodes(
+        availableSeasons = availableSeasons,
+        loadedCountBySeason = loadedCountBySeason,
+        metadataCountBySeason = metadataCountBySeason,
+        unnumberedMaxLoadedCount = unnumberedMaxLoaded,
+        fallbackTotalMetadataCount = episodeMetadata.size
+    )
+}
+
+private fun findSeasonIndexByNumber(movieMeta: VegaMeta, targetSeasonNumber: Int): Int {
+    return movieMeta.linkList.indexOfFirst { vl ->
+        val vlSeason = TitleUtils.parsePositiveInt(vl.seasonNumber)
+            ?: TitleUtils.extractSeasonAndEpisode(vl.title).first
+        vlSeason == targetSeasonNumber
+    }
+}
+
+private fun resolveSeriesResumeTarget(
+    latestEntry: WatchHistoryEntry?,
+    snapshot: SeriesWatchSnapshot,
+    movieMeta: VegaMeta,
+    episodesMap: Map<String, List<VegaLink>>,
+    episodeMetadata: Map<Pair<Int, Int>, EpisodeMetadata>,
+    fallbackSeasonIndex: Int
+): SeriesResumeTarget? {
+    if (latestEntry == null || latestEntry.position <= 0L || movieMeta.linkList.isEmpty()) {
+        return null
+    }
+
+    val located = locateHistoryEpisode(latestEntry, movieMeta, episodesMap, fallbackSeasonIndex)
+    if (!TitleUtils.isWatchCompleted(latestEntry.position, latestEntry.duration)) {
+        return SeriesResumeTarget(
+            label = TitleUtils.formatSeriesActionLabel(
+                isContinuingNext = false,
+                seasonNumber = located.seasonNumber,
+                episodeNumber = located.episodeNumber
+            ),
+            seasonIndex = located.seasonIndex,
+            episodeListIndex = located.episodeListIndex.coerceAtLeast(0),
+            targetSeasonNumber = located.seasonNumber,
+            targetEpisodeNumber = located.episodeNumber,
+            existingEntryLink = latestEntry.link,
+            matchFragment = located.fragment
+        )
+    }
+
+    // Current episode is completed (>= 90%): advance to the next episode (or next season's E1).
+    val matchedSeason = movieMeta.linkList.getOrNull(located.seasonIndex) ?: return null
+    val cleanSeason = TitleUtils.cleanTitle(matchedSeason.title)
+    val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(matchedSeason.episodesLink)
+    val loadedEps = cleanEp?.let { episodesMap[it] }?.let { list ->
+        com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }
+    }
+    val curSeasonNum = located.seasonNumber ?: 1
+
+    fun buildNextTarget(seasonIdx: Int, epIdx: Int, sNum: Int, eNum: Int): SeriesResumeTarget {
+        val existingNext = snapshot.bySeasonEpisode[sNum to eNum]
+        val hasPartialNext = existingNext != null && !existingNext.isCompleted && existingNext.rawProgress > 0f
+        return SeriesResumeTarget(
+            label = TitleUtils.formatSeriesActionLabel(
+                isContinuingNext = !hasPartialNext,
+                seasonNumber = sNum,
+                episodeNumber = eNum
+            ),
+            seasonIndex = seasonIdx,
+            episodeListIndex = epIdx,
+            targetSeasonNumber = sNum,
+            targetEpisodeNumber = eNum,
+            existingEntryLink = if (hasPartialNext) existingNext?.entryLink else null,
+            matchFragment = ""
+        )
+    }
+
+    if (!loadedEps.isNullOrEmpty()) {
+        val curIdx = if (located.episodeListIndex >= 0) {
+            located.episodeListIndex
+        } else {
+            ((located.episodeNumber ?: 1) - 1)
+        }
+        val nextIdx = curIdx + 1
+        if (nextIdx in loadedEps.indices) {
+            val nextEp = loadedEps[nextIdx]
+            val nextEpNum = TitleUtils.parsePositiveInt(nextEp.episodeNumber)
+                ?: TitleUtils.extractSeasonAndEpisode("$cleanSeason - ${nextEp.title}").second
+                ?: (nextIdx + 1)
+            return buildNextTarget(located.seasonIndex, nextIdx, curSeasonNum, nextEpNum)
+        }
+        val nextSeasonNum = curSeasonNum + 1
+        val nextSeasonIdx = findSeasonIndexByNumber(movieMeta, nextSeasonNum)
+        return if (nextSeasonIdx >= 0) buildNextTarget(nextSeasonIdx, 0, nextSeasonNum, 1) else null
+    }
+
+    val dls = matchedSeason.directLinks
+    if (cleanEp == null && !dls.isNullOrEmpty()) {
+        val curIdx = if (located.episodeListIndex >= 0) {
+            located.episodeListIndex
+        } else {
+            ((located.episodeNumber ?: 1) - 1)
+        }
+        val nextIdx = curIdx + 1
+        if (nextIdx in dls.indices) {
+            val nextDl = dls[nextIdx]
+            val nextEpNum = TitleUtils.parsePositiveInt(nextDl.episodeNumber)
+                ?: TitleUtils.extractSeasonAndEpisode("$cleanSeason - ${nextDl.title}").second
+                ?: (nextIdx + 1)
+            return buildNextTarget(located.seasonIndex, nextIdx, curSeasonNum, nextEpNum)
+        }
+        val nextSeasonNum = curSeasonNum + 1
+        val nextSeasonIdx = findSeasonIndexByNumber(movieMeta, nextSeasonNum)
+        return if (nextSeasonIdx >= 0) buildNextTarget(nextSeasonIdx, 0, nextSeasonNum, 1) else null
+    }
+
+    // Episodes for this season are still loading; consult Cinemeta/TVMaze metadata if ready.
+    val curEpNum = located.episodeNumber
+    if (curEpNum != null && episodeMetadata.isNotEmpty()) {
+        val nextEpNum = curEpNum + 1
+        if (episodeMetadata.containsKey(curSeasonNum to nextEpNum)) {
+            return buildNextTarget(located.seasonIndex, nextEpNum - 1, curSeasonNum, nextEpNum)
+        }
+        val nextSeasonNum = curSeasonNum + 1
+        val nextSeasonIdx = findSeasonIndexByNumber(movieMeta, nextSeasonNum)
+        if (nextSeasonIdx >= 0) {
+            return buildNextTarget(nextSeasonIdx, 0, nextSeasonNum, 1)
+        }
+        return null
+    }
+
+    return null
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
