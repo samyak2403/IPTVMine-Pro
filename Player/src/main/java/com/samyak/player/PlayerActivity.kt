@@ -160,6 +160,8 @@ class PlayerActivity : AppCompatActivity() {
     private var channelName: String? = null
     private var channelStreamUrl: String? = null
     private var playbackPosition = 0L
+    private val streamRecovery = StreamRecoveryPosition()
+    private val episodeResolution = EpisodeResolutionSession()
     private var hasRetriedPositionReset = false
     private var isPlayerReady = false
     private var isFullScreen = false
@@ -245,6 +247,13 @@ class PlayerActivity : AppCompatActivity() {
         private const val ACTION_PIP_PLAY = "com.samyak2403.iptvmine.PIP_PLAY"
         private const val ACTION_PIP_PAUSE = "com.samyak2403.iptvmine.PIP_PAUSE"
         private const val PIP_REQUEST_CODE = 101
+
+        internal fun shouldAutoAdvanceNextEpisode(
+            ended: Boolean,
+            countdownFinished: Boolean,
+            alreadyAttempted: Boolean,
+            isResolving: Boolean
+        ): Boolean = !alreadyAttempted && !isResolving && (ended || countdownFinished)
 
         /**
          * Checks whether the device hardware/platform decoders support HEVC Main 10 (10-bit).
@@ -374,6 +383,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun parseIntentData(intent: Intent?) {
+        streamRecovery.clear()
+        hasAutoPlayedNextEpisode = false
+        isResolvingNextEpisode = false
         channelName = intent?.getStringExtra("channel_name")
         val initialHeaders = extractIntentHeaders(intent)
         val rawUrl = intent?.getStringExtra("channel_stream_url")
@@ -439,6 +451,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        episodeResolution.invalidateAll()
         setIntent(intent)
         Log.d(TAG, "onNewIntent received with new stream intent")
         try {
@@ -466,6 +479,8 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         setupPlayer()
+        if (::nextEpisodeBtn.isInitialized) nextEpisodeBtn.isEnabled = true
+        updateNextEpisodeButtonVisibility()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -625,7 +640,7 @@ class PlayerActivity : AppCompatActivity() {
                     } else {
                         position.coerceAtLeast(0L)
                     }
-                    p?.seekTo(safePos)
+                    p?.let { requestPlaybackSeek(it, safePos) }
                 }
             }
         })
@@ -1382,19 +1397,15 @@ class PlayerActivity : AppCompatActivity() {
             seekThumbnailProvider.setSource(channelStreamUrl, buildThumbnailHeaders())
 
             // Create and store listener reference for proper cleanup
+            val listenerPlayer = player
             playerListener = object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
                     this@PlayerActivity.playbackState = state
                     when (state) {
                         Player.STATE_READY -> {
                             this@PlayerActivity.isPlayerReady = true
-                            // Stream is playing fine, clear any pending retry state
-                            formatRetryIndex = -1
-                            triedHeaderWorkaround = false
-                            attemptedHeaderSignatures.clear()
-                            hasRefreshedCurrentStream = false
-                            hasRetriedPositionReset = false
-                            hasTriedNetworkReset = false
+                            listenerPlayer?.takeIf { it === player }?.let(::restoreStreamRecoveryPosition)
+                            if (!streamRecovery.isRecovering) resetPlaybackRetryState()
                             // Now that the timeline is known, resolve real live status
                             // so VOD content keeps its seek bar and only true live
                             // streams show the LIVE badge.
@@ -1426,7 +1437,20 @@ class PlayerActivity : AppCompatActivity() {
                     updatePlayPauseButton(isPlaying)
                 }
 
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int
+                ) {
+                    if (listenerPlayer === player &&
+                        (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                    ) {
+                        recordPlaybackSeek(newPosition.positionMs)
+                    }
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
+                    if (listenerPlayer !== player) return
                     val decoderProblem =
                         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
@@ -1455,9 +1479,12 @@ class PlayerActivity : AppCompatActivity() {
 
             val watchHistoryEnabled = intent?.getBooleanExtra("watch_history_enabled", false) ?: false
             val movieLink = intent?.getStringExtra("movie_link")
-            var startPosition = 0L
-            if (watchHistoryEnabled && !movieLink.isNullOrBlank()) {
-                startPosition = WatchHistoryRepository.getProgress(this, movieLink)
+            val startPosition = streamRecovery.initialPosition {
+                if (watchHistoryEnabled && !movieLink.isNullOrBlank()) {
+                    WatchHistoryRepository.getProgress(this, movieLink)
+                } else {
+                    0L
+                }
             }
 
             player?.apply {
@@ -1554,6 +1581,15 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateProgressBar() {
         try {
             player?.let {
+                val requestedSeek = streamRecovery.latestRequestedSeekMs
+                if (it.isPlaying && streamRecovery.confirmRecoveryPlayback(it.currentPosition)) {
+                    resetPlaybackRetryState()
+                }
+                if (requestedSeek != null && it.isPlaying && it.currentPosition > 0L &&
+                    kotlin.math.abs(it.currentPosition - requestedSeek) <= 1_000L
+                ) {
+                    streamRecovery.playbackProgressed()
+                }
                 if (isLiveStream) {
                     playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.visibility = View.GONE
                     playerView.findViewById<View>(androidx.media3.ui.R.id.exo_position)?.visibility = View.GONE
@@ -1606,7 +1642,7 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun maybeShowNextEpisodeOverlay() {
         if (!::nextEpisodeOverlay.isInitialized) return
-        if (!hasNextEpisode()) {
+        if (streamRecovery.pending != null || !hasNextEpisode()) {
             if (nextEpisodeOverlay.visibility != View.GONE) nextEpisodeOverlay.visibility = View.GONE
             return
         }
@@ -1632,40 +1668,36 @@ class PlayerActivity : AppCompatActivity() {
                 nextEpisodeOverlay.visibility = View.VISIBLE
             }
             if (::nextEpisodeFillProgress.isInitialized && ::nextEpisodeText.isInitialized) {
-                if (nearEnd) {
+                if (ended) {
+                    nextEpisodeFillProgress.progress = 1000
+                    nextEpisodeText.text = getString(R.string.next_episode_btn)
+                } else if (nearEnd) {
                     val elapsedInWindow = (NEXT_EPISODE_OVERLAY_THRESHOLD_MS - remaining).coerceAtLeast(0L)
                     val progressRatio = (elapsedInWindow.toFloat() / NEXT_EPISODE_OVERLAY_THRESHOLD_MS).coerceIn(0f, 1f)
                     nextEpisodeFillProgress.progress = (progressRatio * 1000).toInt()
 
                     val secondsLeft = ((remaining + 999L) / 1000L).coerceIn(1L, 10L)
                     nextEpisodeText.text = "${getString(R.string.next_episode_btn)} (${secondsLeft}s)"
+                }
 
-                    // Trigger automatic next episode playback when the 10s countdown completes
-                    if (remaining <= 350L && !hasAutoPlayedNextEpisode && p.isPlaying) {
-                        hasAutoPlayedNextEpisode = true
-                        playNextEpisode()
-                    }
-                } else if (ended) {
-                    nextEpisodeFillProgress.progress = 1000
-                    nextEpisodeText.text = getString(R.string.next_episode_btn)
-                    if (!hasAutoPlayedNextEpisode && !isResolvingNextEpisode) {
-                        hasAutoPlayedNextEpisode = true
-                        playNextEpisode()
-                    }
+                if (shouldAutoAdvanceNextEpisode(
+                        ended = ended,
+                        countdownFinished = nearEnd && remaining <= 350L && p.isPlaying,
+                        alreadyAttempted = hasAutoPlayedNextEpisode,
+                        isResolving = isResolvingNextEpisode
+                    )
+                ) {
+                    hasAutoPlayedNextEpisode = true
+                    playNextEpisode()
                 }
             }
-        } else {
-            if (nextEpisodeOverlay.visibility != View.GONE) {
-                nextEpisodeOverlay.visibility = View.GONE
-            }
-            // Reset autoplay flag if playback is outside the 10s window (e.g. user seeked backward)
-            if (!nearEnd && !ended) {
-                hasAutoPlayedNextEpisode = false
-            }
+        } else if (nextEpisodeOverlay.visibility != View.GONE) {
+            nextEpisodeOverlay.visibility = View.GONE
         }
     }
 
     private fun clearPrefetchedNextEpisode() {
+        episodeResolution.invalidate(EpisodeResolutionSession.Operation.PREFETCH)
         prefetchedEpisodeIndex = -1
         prefetchedEpisodeLink = null
         prefetchedEpisodeStreams = null
@@ -1685,6 +1717,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         isPrefetchingNextEpisode = true
+        val resolutionToken = episodeResolution.begin(EpisodeResolutionSession.Operation.PREFETCH)
         resolver.resolve(
             providerUrl ?: "",
             scraperValue ?: "",
@@ -1693,8 +1726,11 @@ class PlayerActivity : AppCompatActivity() {
         ) { streams, _ ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!episodeResolution.consume(EpisodeResolutionSession.Operation.PREFETCH, resolutionToken)) return@runOnUiThread
                 isPrefetchingNextEpisode = false
-                if (currentEpisodeIndex + 1 != nextIndex) return@runOnUiThread
+                if (currentEpisodeIndex + 1 != nextIndex ||
+                    episodeList.getOrNull(nextIndex)?.link != nextEpisode.link
+                ) return@runOnUiThread
                 val normalized = ArrayList(
                     (streams ?: emptyList())
                         .map(::normalizeStreamOption)
@@ -1726,6 +1762,7 @@ class PlayerActivity : AppCompatActivity() {
         val cachedStreams = if (prefetchedEpisodeIndex == nextIndex && prefetchedEpisodeLink == nextEpisode.link) {
             prefetchedEpisodeStreams?.takeIf { it.isNotEmpty() }
         } else null
+        val resolutionToken = episodeResolution.begin(EpisodeResolutionSession.Operation.ADVANCE)
         clearPrefetchedNextEpisode()
 
         if (cachedStreams != null) {
@@ -1755,6 +1792,7 @@ class PlayerActivity : AppCompatActivity() {
         ) { streams, error ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!episodeResolution.consume(EpisodeResolutionSession.Operation.ADVANCE, resolutionToken)) return@runOnUiThread
                 isResolvingNextEpisode = false
                 nextEpisodeBtn.isEnabled = true
                 val normalized = ArrayList((streams ?: emptyList()).map(::normalizeStreamOption))
@@ -1777,7 +1815,9 @@ class PlayerActivity : AppCompatActivity() {
      * rebuilds playback through the existing setup path.
      */
     private fun loadEpisodeInPlace(index: Int, title: String, url: String, headers: Map<String, String>?) {
+        episodeResolution.invalidateAll()
         releasePlayer()
+        streamRecovery.clear()
         isUserScrubbing = false
         hasAutoPlayedNextEpisode = false
         currentEpisodeIndex = index
@@ -2003,6 +2043,7 @@ class PlayerActivity : AppCompatActivity() {
      * link) it tries the next mirror or shows a clear error.
      */
     private fun probeAndPrepare(url: String, fallbackItem: MediaItem, startPosition: Long) {
+        val requestedPlayer = player
         if (!url.startsWith("http://", ignoreCase = true) &&
             !url.startsWith("https://", ignoreCase = true)) {
             prepareWithItem(fallbackItem, startPosition)
@@ -2024,6 +2065,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (requestedPlayer !== player) return@runOnUiThread
                 Log.d(TAG, "Content probe result: $result")
                 if (result == ProbeResult.FORBIDDEN) {
                     Log.w(TAG, "Content probe hit HTTP 401/403. Running 403 recovery...")
@@ -2065,6 +2107,31 @@ class PlayerActivity : AppCompatActivity() {
                 prepareWithItem(item, startPosition)
             }
         }.apply { isDaemon = true }.start()
+    }
+
+    private fun recordPlaybackSeek(positionMs: Long) {
+        if (streamRecovery.latestRequestedSeekMs != positionMs) {
+            streamRecovery.seekRequested(positionMs)
+        }
+    }
+
+    private fun requestPlaybackSeek(activePlayer: Player, positionMs: Long) {
+        recordPlaybackSeek(positionMs)
+        activePlayer.seekTo(positionMs)
+    }
+
+    private fun restoreStreamRecoveryPosition(activePlayer: Player) {
+        val recovery = streamRecovery.takePending() ?: return
+        val durationMs = activePlayer.duration
+        val rejection = recovery.rejectionReason(
+            durationMs,
+            activePlayer.isCurrentMediaItemSeekable,
+            activePlayer.isCurrentMediaItemDynamic
+        )
+        if (rejection != null) return
+
+        streamRecovery.markRestoreRequested(recovery)
+        requestPlaybackSeek(activePlayer, recovery.positionMs)
     }
 
     private fun prepareWithItem(item: MediaItem, startPosition: Long) {
@@ -2329,6 +2396,19 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun resetPlaybackRetryState() {
+        formatRetryIndex = -1
+        triedHeaderWorkaround = false
+        attemptedHeaderSignatures.clear()
+        hasRefreshedCurrentStream = false
+        hasRetriedPositionReset = false
+        hasTriedNetworkReset = false
+    }
+
+    private fun showRecoveryExhausted() {
+        showError("Unable to resume playback after trying alternate streams. Try another quality or provider.")
+    }
+
     private fun handlePlayerError(error: PlaybackException) {
         val decoderProblem =
             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
@@ -2342,6 +2422,10 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         Log.e(TAG, "Playback error: ${error.errorCodeName}", error)
+        if (streamRecovery.isExhausted) {
+            showRecoveryExhausted()
+            return
+        }
 
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             Log.d(TAG, "Handling ERROR_CODE_BEHIND_LIVE_WINDOW - seeking to live edge")
@@ -2487,6 +2571,10 @@ class PlayerActivity : AppCompatActivity() {
                 // Fall through to show the error below.
             }
             hlsParsingError -> {
+                if (streamRecovery.isRecovering) {
+                    if (!tryNextStreamCandidate()) tryNextFormat()
+                    return
+                }
                 if (channelStreamUrl?.lowercase()?.endsWith(".m3u8") == true) {
                     Log.d(TAG, "HLS parsing failed, trying direct media without format hint")
                     val genericMediaItem = MediaItem.Builder()
@@ -2707,9 +2795,11 @@ class PlayerActivity : AppCompatActivity() {
         errorTextView.visibility = View.GONE
         Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show()
 
+        val resolutionToken = episodeResolution.begin(EpisodeResolutionSession.Operation.REFRESH)
         resolver.resolve(pUrl, sVal, resolveLink, resolveType) { streams, _ ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!episodeResolution.consume(EpisodeResolutionSession.Operation.REFRESH, resolutionToken)) return@runOnUiThread
                 isRefreshingCurrentStream = false
                 val refreshed = ArrayList(
                     (streams ?: emptyList())
@@ -2743,9 +2833,19 @@ class PlayerActivity : AppCompatActivity() {
         preserveRetryHistory: Boolean = false,
         preserveNetworkReset: Boolean = false
     ) {
+        player?.let { activePlayer ->
+            streamRecovery.capture(
+                activePlayer.currentPosition, activePlayer.duration, activePlayer.isCurrentMediaItemDynamic
+            )
+        }
+        val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(url, headers)
+        val recoveryLimit = streamRecovery.reserveReplacement(cleanUrl)
+        if (recoveryLimit != null) {
+            showRecoveryExhausted()
+            return
+        }
         releasePlayer()
         isUserScrubbing = false
-        val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(url, headers)
         channelStreamUrl = cleanUrl
         formatRetryIndex = -1
         playbackPosition = 0L
@@ -2821,7 +2921,7 @@ class PlayerActivity : AppCompatActivity() {
         prevBtn.setOnClickListener {
             player?.let {
                 val newPosition = maxOf(0, it.currentPosition - 10000)
-                it.seekTo(newPosition)
+                requestPlaybackSeek(it, newPosition)
             }
         }
 
@@ -2830,7 +2930,7 @@ class PlayerActivity : AppCompatActivity() {
                 val dur = it.duration
                 val safeMax = if (dur > 0 && dur != C.TIME_UNSET) (dur - 2000L).coerceAtLeast(0L) else Long.MAX_VALUE
                 val newPosition = minOf(safeMax, it.currentPosition + 10000L)
-                it.seekTo(newPosition)
+                requestPlaybackSeek(it, newPosition)
             }
         }
 
@@ -2994,7 +3094,7 @@ class PlayerActivity : AppCompatActivity() {
             val dur = it.duration
             val safeMax = if (dur > 0 && dur != C.TIME_UNSET) (dur - 2000L).coerceAtLeast(0L) else Long.MAX_VALUE
             val newPosition = minOf(safeMax, it.currentPosition + TV_SEEK_INCREMENT)
-            it.seekTo(newPosition)
+            requestPlaybackSeek(it, newPosition)
         }
     }
 
@@ -3004,7 +3104,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun seekBackward() {
         player?.let {
             val newPosition = maxOf(0, it.currentPosition - TV_SEEK_INCREMENT)
-            it.seekTo(newPosition)
+            requestPlaybackSeek(it, newPosition)
         }
     }
 
@@ -3315,6 +3415,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        episodeResolution.invalidateAll()
         try {
             stopProgressBarUpdates()
             releasePlayer()
