@@ -472,6 +472,7 @@ fun SettingsScreen(
                 selectedTab = startupTab,
                 cardBorderColor = cardBorderColor,
                 isBlackTheme = isBlackTheme,
+                isDarkTheme = isDarkTheme,
                 reducedMotion = reducedMotion,
                 onSelect = { tab ->
                     StartupTabPreferenceManager.setStartupTab(context, tab)
@@ -980,11 +981,11 @@ private fun ApplePillSwitch(
     isRowPressed: Boolean,
     reducedMotion: Boolean
 ) {
-    val isBlackTheme = LocalIsBlackTheme.current
+    val isDarkSurface = LocalIsBlackTheme.current || LocalIsDarkTheme.current
     val trackColor by animateColorAsState(
         targetValue = when {
             checked -> MaterialTheme.colorScheme.primary
-            isBlackTheme -> Color(0xFF39393D)
+            isDarkSurface -> Color(0xFF39393D)
             else -> Color(0xFFD1D1D6)
         },
         animationSpec = if (reducedMotion) tween(120) else spring(
@@ -1040,10 +1041,15 @@ private fun StartupTabSheetContent(
     selectedTab: StartupTab,
     cardBorderColor: Color,
     isBlackTheme: Boolean,
+    isDarkTheme: Boolean,
     reducedMotion: Boolean,
     onSelect: (StartupTab) -> Unit
 ) {
-    val sheetItemBg = if (isBlackTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val sheetItemBg = when {
+        isBlackTheme -> Color(0xFF1C1C1E)
+        isDarkTheme -> Color(0xFF262629)
+        else -> Color(0xFFF2F2F7)
+    }
 
     Column(
         modifier = Modifier
