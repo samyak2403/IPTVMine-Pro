@@ -28,61 +28,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.samyak.iptvminepro.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.rememberLottieComposition
-
-private const val DISCORD_WEBHOOK_URL = ""
-private const val TELEGRAM_BOT_TOKEN = ""
-private const val TELEGRAM_CHAT_ID = ""
+import com.samyak.iptvminepro.model.BugReport
+import com.samyak.iptvminepro.model.BugReportCategory
+import com.samyak.iptvminepro.model.BugReportSender
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BugReportScreen() {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
 
     // Hoist resource strings so they aren't queried via LocalContext inside click lambdas
     val msgBugTitleDescRequired = stringResource(id = R.string.msg_bug_title_desc_required)
     val msgBugCategoryRequired = stringResource(id = R.string.msg_bug_category_required)
-
-    var discordWebhookUrl by remember { mutableStateOf(DISCORD_WEBHOOK_URL) }
-    var telegramBotToken by remember { mutableStateOf(TELEGRAM_BOT_TOKEN) }
-    var telegramChatId by remember { mutableStateOf(TELEGRAM_CHAT_ID) }
-
-    LaunchedEffect(Unit) {
-        // Fetch config from Firebase Firestore (Removed for F-Droid FOSS compliance)
-    }
 
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("") }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
-    var isSending by remember { mutableStateOf(false) }
-    var showSuccessDialog by remember { mutableStateOf(false) }
 
-    val categories = listOf(
-        "Video Playback Issues",
-        "Stream Loading Errors",
-        "Extension Failure",
-        "UI/Layout Glitch",
-        "App Crash/Freezing",
-        "Other"
-    )
+    val categories = BugReportCategory.entries.map { it.label }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -269,33 +235,17 @@ fun BugReportScreen() {
                     } else if (selectedCategory.isBlank()) {
                         Toast.makeText(context, msgBugCategoryRequired, Toast.LENGTH_SHORT).show()
                     } else {
-                        isSending = true
-                        scope.launch(Dispatchers.IO) {
-                            val discordSuccess = sendDiscordReport(context, discordWebhookUrl, selectedCategory, title, description, imageUri)
-                            val telegramSuccess = sendTelegramReport(context, telegramBotToken, telegramChatId, selectedCategory, title, description, imageUri)
-                            val success = discordSuccess || telegramSuccess
-                            withContext(Dispatchers.Main) {
-                                isSending = false
-                                if (success) {
-                                    showSuccessDialog = true
-                                    title = ""
-                                    description = ""
-                                    selectedCategory = ""
-                                    imageUri = null
-                                    
-                                    if (!discordSuccess) {
-                                        Toast.makeText(context, "Sent to Telegram only (Discord failed)", Toast.LENGTH_SHORT).show()
-                                    } else if (!telegramSuccess) {
-                                        Toast.makeText(context, "Sent to Discord only (Telegram failed)", Toast.LENGTH_SHORT).show()
-                                    }
-                                } else {
-                                    Toast.makeText(context, "Failed to submit report. Please try again.", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
+                        BugReportSender.send(
+                            context = context,
+                            report = BugReport(
+                                category = selectedCategory,
+                                title = title.trim(),
+                                description = description.trim(),
+                                imageUri = imageUri
+                            )
+                        )
                     }
                 },
-                enabled = !isSending,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
@@ -305,246 +255,14 @@ fun BugReportScreen() {
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                if (isSending) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                } else {
-                    Icon(Icons.Filled.Send, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(id = R.string.btn_submit_bug),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-
-    if (showSuccessDialog) {
-        val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.success))
-        AlertDialog(
-            onDismissRequest = { showSuccessDialog = false },
-            title = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LottieAnimation(
-                        composition = composition,
-                        iterations = 1,
-                        modifier = Modifier.size(120.dp)
-                    )
-                }
-            },
-            text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Feedback submitted successfully!",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            },
-            confirmButton = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Button(
-                        onClick = { showSuccessDialog = false },
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Text("Dismiss")
-                    }
-                }
-            }
-        )
-    }
-}
-
-private suspend fun sendDiscordReport(
-    context: android.content.Context,
-    webhookUrl: String,
-    category: String,
-    title: String,
-    description: String,
-    imageUri: Uri?
-): Boolean {
-    if (webhookUrl.isBlank() || webhookUrl == "YOUR_DISCORD_WEBHOOK_URL") {
-        return false
-    }
-
-    val client = OkHttpClient()
-    
-    val embed = JSONObject().apply {
-        put("title", "Bug Report: $title")
-        put("description", description)
-        put("color", 0xE74C3C) // Red color hex
-        
-        val fields = JSONArray().apply {
-            put(JSONObject().apply {
-                put("name", "Category")
-                put("value", category)
-                put("inline", true)
-            })
-        }
-        put("fields", fields)
-        
-        if (imageUri != null) {
-            put("image", JSONObject().apply {
-                put("url", "attachment://screenshot.jpg")
-            })
-        }
-    }
-
-    val payloadJson = JSONObject().apply {
-        put("embeds", JSONArray().apply { put(embed) })
-    }.toString()
-
-    return try {
-        if (imageUri != null) {
-            val inputStream = context.contentResolver.openInputStream(imageUri)
-            val bytes = inputStream?.readBytes() ?: return false
-            inputStream.close()
-
-            val requestBody = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("payload_json", payloadJson)
-                .addFormDataPart(
-                    "files[0]", 
-                    "screenshot.jpg", 
-                    bytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
+                Icon(Icons.Filled.Send, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(id = R.string.btn_submit_bug),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
                 )
-                .build()
-
-            val request = Request.Builder()
-                .url(webhookUrl)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-                .post(requestBody)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val body = response.body?.string() ?: ""
-                    android.util.Log.e("BugReportScreen", "Discord request failed: code=${response.code} body=$body")
-                }
-                response.isSuccessful
-            }
-        } else {
-            val requestBody = payloadJson.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
-            
-            val request = Request.Builder()
-                .url(webhookUrl)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-                .post(requestBody)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val body = response.body?.string() ?: ""
-                    android.util.Log.e("BugReportScreen", "Discord request failed: code=${response.code} body=$body")
-                }
-                response.isSuccessful
             }
         }
-    } catch (e: Exception) {
-        android.util.Log.e("BugReportScreen", "Discord send failed", e)
-        false
-    }
-}
-
-private suspend fun sendTelegramReport(
-    context: android.content.Context,
-    token: String,
-    chatId: String,
-    category: String,
-    title: String,
-    description: String,
-    imageUri: Uri?
-): Boolean {
-    if (token.isBlank() || chatId.isBlank()) {
-        return false
-    }
-
-    val client = OkHttpClient()
-    val messageText = """
-        <b>🚨 New Bug Report</b>
-        
-        <b>Category:</b> $category
-        <b>Title:</b> $title
-        
-        <b>Description:</b>
-        $description
-    """.trimIndent()
-
-    var success = sendTelegramRequest(client, token, chatId, messageText, context, imageUri)
-    if (!success && !chatId.startsWith("-")) {
-        val fallbackChatId = "-100$chatId"
-        android.util.Log.d("BugReportScreen", "Attempting fallback send with Telegram Chat ID: $fallbackChatId")
-        success = sendTelegramRequest(client, token, fallbackChatId, messageText, context, imageUri)
-    }
-    return success
-}
-
-private fun sendTelegramRequest(
-    client: OkHttpClient,
-    token: String,
-    chatId: String,
-    messageText: String,
-    context: android.content.Context,
-    imageUri: Uri?
-): Boolean {
-    return try {
-        val request = if (imageUri != null) {
-            val inputStream = context.contentResolver.openInputStream(imageUri)
-            val bytes = inputStream?.readBytes() ?: return false
-            inputStream.close()
-
-            val requestBody = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("chat_id", chatId)
-                .addFormDataPart("caption", messageText)
-                .addFormDataPart("parse_mode", "HTML")
-                .addFormDataPart(
-                    "photo",
-                    "screenshot.jpg",
-                    bytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
-                )
-                .build()
-
-            Request.Builder()
-                .url("https://api.telegram.org/bot$token/sendPhoto")
-                .post(requestBody)
-                .build()
-        } else {
-            val requestBody = FormBody.Builder()
-                .add("chat_id", chatId)
-                .add("text", messageText)
-                .add("parse_mode", "HTML")
-                .build()
-
-            Request.Builder()
-                .url("https://api.telegram.org/bot$token/sendMessage")
-                .post(requestBody)
-                .build()
-        }
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                val body = response.body?.string() ?: ""
-                android.util.Log.e("BugReportScreen", "Telegram request failed: code=${response.code} body=$body")
-            }
-            response.isSuccessful
-        }
-    } catch (e: Exception) {
-        android.util.Log.e("BugReportScreen", "Telegram send failed for chat ID $chatId", e)
-        false
     }
 }
