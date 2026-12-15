@@ -1,8 +1,8 @@
 # 📺 IPTVMine Pro
 
-[![Kotlin Version](https://img.shields.io/badge/Kotlin-1.9.0-purple.svg?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
-[![Compose](https://img.shields.io/badge/Jetpack_Compose-Modern_UI-teal.svg?style=flat-square&logo=android)](https://developer.android.com/jetpack/compose)
-[![Media3](https://img.shields.io/badge/AndroidX_Media3-ExoPlayer-blue.svg?style=flat-square&logo=exoplayer)](https://developer.android.com/guide/topics/media/media3)
+[![Kotlin Version](https://img.shields.io/badge/Kotlin-2.4.21-purple.svg?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
+[![Compose](https://img.shields.io/badge/Jetpack_Compose-BOM_2026.09.00-teal.svg?style=flat-square&logo=android)](https://developer.android.com/jetpack/compose)
+[![Media3](https://img.shields.io/badge/AndroidX_Media3-1.11.1-blue.svg?style=flat-square&logo=exoplayer)](https://developer.android.com/guide/topics/media/media3)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
 
 > [!WARNING]
