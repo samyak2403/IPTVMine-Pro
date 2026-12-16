@@ -95,6 +95,8 @@ import com.samyak.iptvminepro.ui.screens.tv.CategoryScreen
 import com.samyak.iptvminepro.ui.screens.tv.CategoryDetailScreen
 import com.samyak.iptvminepro.ui.screens.settings.AboutScreen
 import com.samyak.iptvminepro.ui.screens.settings.BugReportScreen
+import com.samyak.iptvminepro.ui.screens.settings.ContributorsScreen
+import com.samyak.iptvminepro.ui.screens.settings.DeveloperProfileScreen
 import com.samyak.iptvminepro.ui.screens.settings.ExtensionsScreen
 import com.samyak.iptvminepro.ui.screens.settings.SupportScreen
 import com.samyak.iptvminepro.ui.screens.settings.DonateScreen
@@ -212,6 +214,8 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object VideoList : Screen("video_list", "My Videos", { })
     object CategoryDetail : Screen("category_detail/{categoryName}", "Category Detail", { })
     object About : Screen("about", "About App", { })
+    object Contributors : Screen("contributors", "Contributors", { })
+    object DeveloperProfile : Screen("developer_profile?login={login}&name={name}&avatarUrl={avatarUrl}&contributions={contributions}", "Developer", { })
     object Extensions : Screen("extensions", "Extensions", { })
     object SetupExtensions : Screen("setup_extensions", "Extensions", { })
     object MovieDetail : Screen("movie_detail?link={link}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Movie Detail", { })
@@ -260,6 +264,8 @@ fun MainApp() {
         currentRoute != Screen.PhotoPreview.route &&
         currentRoute != Screen.ActorDetail.route &&
         currentRoute != Screen.About.route &&
+        currentRoute != Screen.Contributors.route &&
+        currentRoute != Screen.DeveloperProfile.route &&
         currentRoute != Screen.Support.route &&
         currentRoute != Screen.Donate.route &&
         currentRoute != Screen.CategoryMovies.route &&
@@ -628,6 +634,12 @@ fun MainApp() {
                                 Screen.AddProvider.route -> "Add Provider"
                                 Screen.AddProviderHelp.route -> "Add Provider Sources"
                                 Screen.About.route -> "About App"
+                                Screen.Contributors.route -> "Contributors"
+                                Screen.DeveloperProfile.route -> {
+                                    val devName = navBackStackEntry?.arguments?.getString("name").orEmpty()
+                                    val devLogin = navBackStackEntry?.arguments?.getString("login").orEmpty()
+                                    devName.ifBlank { devLogin.ifBlank { "Developer" } }
+                                }
                                 Screen.Support.route -> "Support"
                                 Screen.Donate.route -> "Donate"
                                 Screen.DnsSettings.route -> "DNS over HTTPS"
@@ -681,6 +693,8 @@ fun MainApp() {
                             currentRoute == Screen.AddProviderHelp.route ||
                             currentRoute == Screen.CategoryDetail.route ||
                             currentRoute == Screen.About.route ||
+                            currentRoute == Screen.Contributors.route ||
+                            currentRoute == Screen.DeveloperProfile.route ||
                             currentRoute == Screen.Support.route ||
                             currentRoute == Screen.Donate.route ||
                             currentRoute == Screen.Downloads.route ||
@@ -696,7 +710,7 @@ fun MainApp() {
                             FilledIconButton(
                                 onClick = { navController.popBackStack() },
                                 modifier = Modifier
-                                    .padding(start = 12.dp)
+                                    .padding(start = 12.dp, end = 10.dp)
                                     .size(40.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = Color.White.copy(alpha = 0.2f),
@@ -794,6 +808,8 @@ fun MainApp() {
                             currentRoute != Screen.AddProviderHelp.route &&
                             currentRoute != Screen.CategoryDetail.route &&
                             currentRoute != Screen.About.route &&
+                            currentRoute != Screen.Contributors.route &&
+                            currentRoute != Screen.DeveloperProfile.route &&
                             currentRoute != Screen.Support.route &&
                             currentRoute != Screen.Donate.route &&
                             currentRoute != Screen.Downloads.route &&
@@ -936,6 +952,7 @@ fun MainApp() {
                     onNavigateToProviders = { navController.navigate(Screen.ProviderList.route) },
                     onNavigateToExtensions = { navController.navigate(Screen.Extensions.route) },
                     onNavigateToAbout = { navController.navigate(Screen.About.route) },
+                    onNavigateToContributors = { navController.navigate(Screen.Contributors.route) },
                     onNavigateToDownloads = { navController.navigate(Screen.Downloads.route) },
                     onNavigateToBugReport = { navController.navigate(Screen.BugReport.route) },
                     onNavigateToWatchHistory = { navController.navigate(Screen.WatchHistory.route) },
@@ -1066,6 +1083,38 @@ fun MainApp() {
                 )
             }
             composable(Screen.About.route) { AboutScreen() }
+            composable(Screen.Contributors.route) {
+                ContributorsScreen(
+                    onDeveloperClick = { contributor ->
+                        val encodedLogin = android.net.Uri.encode(contributor.login)
+                        val encodedName = android.net.Uri.encode(contributor.displayName)
+                        val encodedAvatar = android.net.Uri.encode(contributor.avatarUrl)
+                        navController.navigate(
+                            "developer_profile?login=$encodedLogin&name=$encodedName&avatarUrl=$encodedAvatar&contributions=${contributor.contributions}"
+                        )
+                    }
+                )
+            }
+            composable(
+                route = Screen.DeveloperProfile.route,
+                arguments = listOf(
+                    navArgument("login") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("avatarUrl") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("contributions") { type = NavType.IntType; defaultValue = 0 }
+                )
+            ) { backStackEntry ->
+                val login = backStackEntry.arguments?.getString("login").orEmpty()
+                val name = backStackEntry.arguments?.getString("name").orEmpty()
+                val avatarUrl = backStackEntry.arguments?.getString("avatarUrl").orEmpty()
+                val contributions = backStackEntry.arguments?.getInt("contributions") ?: 0
+                DeveloperProfileScreen(
+                    login = login,
+                    initialName = name,
+                    initialAvatarUrl = avatarUrl,
+                    initialContributions = contributions
+                )
+            }
             composable(Screen.BugReport.route) { BugReportScreen() }
             composable(Screen.WatchHistory.route) {
                 WatchHistoryScreen(

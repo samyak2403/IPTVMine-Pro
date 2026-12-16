@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -123,6 +124,7 @@ fun SettingsScreen(
     onNavigateToProviders: () -> Unit,
     onNavigateToExtensions: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onNavigateToContributors: () -> Unit,
     onNavigateToDownloads: () -> Unit,
     onNavigateToBugReport: () -> Unit,
     onNavigateToWatchHistory: () -> Unit,
@@ -381,6 +383,21 @@ fun SettingsScreen(
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToBugReport
+            )
+        }
+
+        // 5b. Contributors
+        SettingsSection(title = stringResource(id = R.string.section_contributors)) {
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_contributors),
+                subtitle = stringResource(id = R.string.desc_contributors),
+                icon = Icons.Filled.Groups,
+                iconTint = BadgeTeal,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToContributors
             )
         }
 

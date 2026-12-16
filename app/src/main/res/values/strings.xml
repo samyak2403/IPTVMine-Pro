@@ -180,4 +180,32 @@
     <string name="setting_grid_layout">Cards Per Row</string>
     <string name="desc_grid_layout">Customize TV and movie grid columns</string>
     <string name="title_select_startup_tab">Select Startup Tab</string>
+
+    <!-- Contributors & Developer Profile -->
+    <string name="section_contributors">Contributors</string>
+    <string name="setting_contributors">Contributors</string>
+    <string name="desc_contributors">Meet the developers behind IPTVMine Pro</string>
+    <string name="contributors_hero_title">Thank You, Contributors</string>
+    <string name="contributors_hero_subtitle">The people who power IPTVMine Pro</string>
+    <string name="contributors_app_message">Every feature, bug fix, and polish in IPTVMine Pro exists because of our dedicated contributors. Thank you for sharing your time, code, and ideas to make streaming better for everyone. Tap any developer below to view their profile.</string>
+    <string name="contributors_refresh">Refresh contributors</string>
+    <string name="contributors_section_developers">DEVELOPERS</string>
+    <string name="contributors_section_project">PROJECT &amp; CONTRIBUTE</string>
+    <string name="contributors_contribute_title">Contribute to IPTVMine Pro</string>
+    <string name="contributors_contribute_desc">Fork the repository, fix issues, or submit pull requests on GitHub</string>
+    <string name="contributors_view_graph">View Contributors Graph</string>
+    <string name="dev_section_bio">Bio</string>
+    <string name="dev_section_info">Details</string>
+    <string name="dev_section_social">Social Accounts</string>
+    <string name="dev_section_achievements">Achievements</string>
+    <string name="dev_view_achievements">View All Achievements on GitHub</string>
+    <string name="dev_check_achievements">View Achievements on GitHub</string>
+    <string name="dev_section_project_contributions">Contributed to Project</string>
+    <plurals name="dev_commits_in_project">
+        <item quantity="one">%1$d commit to IPTVMine Pro</item>
+        <item quantity="other">%1$d commits to IPTVMine Pro</item>
+    </plurals>
+    <string name="dev_view_commits">View Project Commits</string>
+    <string name="dev_commits_subtitle">Inspect commits authored in this repository</string>
+    <string name="dev_contribute_to_project">Contribute to Project</string>
 </resources>
