@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import android.view.GestureDetector
@@ -48,7 +49,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -81,6 +81,30 @@ import java.net.URL
 class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
+    // ExoPlayer is built on the activity main looper.
+    private val connectivityHandler = Handler(Looper.getMainLooper())
+    private val connectivityRecovery = PlaybackRecoveryCoordinator()
+    private val connectivityMonitor by lazy {
+        PlaybackConnectivityMonitor(this, connectivityHandler) {
+            connectivityRecovery.updateNetwork(it, SystemClock.elapsedRealtime())
+            scheduleConnectivityRecovery()
+        }
+    }
+    private val connectivityCheck = Runnable { evaluateConnectivityRecovery() }
+    private lateinit var connectivityStatus: TextView
+    private var playbackStarted = false
+    private var ownsPlayback = false
+    private var preparationGeneration = 0L
+    private var deferredRecovery: DeferredRecovery? = null
+    private var terminalNetworkError: PlaybackException? = null
+    private var retryDeadlineMs: Long? = null
+    private var lifecycleResumePosition: Long? = null
+
+    private data class DeferredRecovery(
+        val retry: () -> Unit,
+        val exhausted: () -> Unit
+    )
+
     private lateinit var playerView: DoubleTapPlayerView
     private lateinit var youtubeOverlay: YouTubeOverlay
     private lateinit var progressBar: ProgressBar
@@ -163,10 +187,8 @@ class PlayerActivity : AppCompatActivity() {
     private val streamRecovery = StreamRecoveryPosition()
     private val episodeResolution = EpisodeResolutionSession()
     private var hasRetriedPositionReset = false
-    private var isPlayerReady = false
     private var isFullScreen = false
     private var playWhenReady = true
-    private var currentItem = 0
     private var playbackState = Player.STATE_IDLE
 
     private var currentScaleMode = SCALE_MODE_FIT
@@ -228,6 +250,7 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "PlayerActivity"
+        private const val CONNECTIVITY_RETRY_TIMEOUT_MS = 10_000L
         private const val INCREMENT_MILLIS = 5000L
         private const val PROGRESS_BAR_UPDATE_INTERVAL_MS = 16
         private const val NEXT_EPISODE_OVERLAY_THRESHOLD_MS = 10_000L
@@ -383,6 +406,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun parseIntentData(intent: Intent?) {
+        connectivityRecovery.newEpisode()
+        lifecycleResumePosition = null
+        playWhenReady = true
         streamRecovery.clear()
         hasAutoPlayedNextEpisode = false
         isResolvingNextEpisode = false
@@ -452,7 +478,6 @@ class PlayerActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         episodeResolution.invalidateAll()
-        setIntent(intent)
         Log.d(TAG, "onNewIntent received with new stream intent")
         try {
             stopProgressBarUpdates()
@@ -461,6 +486,7 @@ class PlayerActivity : AppCompatActivity() {
             Log.e(TAG, "Error releasing old player in onNewIntent", e)
         }
 
+        setIntent(intent)
         parseIntentData(intent)
 
         if (channelStreamUrl.isNullOrBlank()) {
@@ -478,7 +504,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        setupPlayer()
+        if (ownsPlayback) setupPlayer()
         if (::nextEpisodeBtn.isInitialized) nextEpisodeBtn.isEnabled = true
         updateNextEpisodeButtonVisibility()
     }
@@ -531,8 +557,6 @@ class PlayerActivity : AppCompatActivity() {
 
         // Setup PiP receiver
         setupPipReceiver()
-
-        setupPlayer()
     }
 
     private fun initializeViews() {
@@ -540,6 +564,7 @@ class PlayerActivity : AppCompatActivity() {
         youtubeOverlay = findViewById(R.id.youtube_overlay)
         progressBar = findViewById(R.id.progressBar)
         errorTextView = findViewById(R.id.errorTextView)
+        connectivityStatus = findViewById(R.id.connectivityStatus)
         nextEpisodeOverlay = findViewById(R.id.nextEpisodeOverlay)
         nextEpisodeFillProgress = findViewById(R.id.nextEpisodeFillProgress)
         nextEpisodeText = findViewById(R.id.nextEpisodeText)
@@ -1400,10 +1425,16 @@ class PlayerActivity : AppCompatActivity() {
             val listenerPlayer = player
             playerListener = object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
+                    if (listenerPlayer !== player) return
                     this@PlayerActivity.playbackState = state
+                    if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
+                        deferredRecovery = null
+                        terminalNetworkError = null
+                        retryDeadlineMs = null
+                    }
+                    scheduleConnectivityRecovery()
                     when (state) {
                         Player.STATE_READY -> {
-                            this@PlayerActivity.isPlayerReady = true
                             listenerPlayer?.takeIf { it === player }?.let(::restoreStreamRecoveryPosition)
                             if (!streamRecovery.isRecovering) resetPlaybackRetryState()
                             // Now that the timeline is known, resolve real live status
@@ -1434,7 +1465,11 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updatePlayPauseButton(isPlaying)
+                    if (listenerPlayer === player) updatePlayPauseButton(isPlaying)
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (listenerPlayer === player) scheduleConnectivityRecovery()
                 }
 
                 override fun onPositionDiscontinuity(
@@ -1443,7 +1478,7 @@ class PlayerActivity : AppCompatActivity() {
                     reason: Int
                 ) {
                     if (listenerPlayer === player &&
-                        (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                        reason == Player.DISCONTINUITY_REASON_SEEK
                     ) {
                         recordPlaybackSeek(newPosition.positionMs)
                     }
@@ -1451,6 +1486,7 @@ class PlayerActivity : AppCompatActivity() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     if (listenerPlayer !== player) return
+                    retryDeadlineMs = null
                     val decoderProblem =
                         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
@@ -1460,7 +1496,15 @@ class PlayerActivity : AppCompatActivity() {
                         Log.e("PlayerActivity", "Decoder error ${error.errorCodeName}: ${error.message}")
                         onDecoderUnsupported()
                     } else {
-                        handlePlayerError(error)
+                        if (isConnectivityError(error) && shouldDeferConnectivityFailure()) {
+                            deferredRecovery = DeferredRecovery(
+                                retry = { retryCurrentSource(listenerPlayer) },
+                                exhausted = { handlePlayerError(error) }
+                            )
+                            scheduleConnectivityRecovery()
+                        } else {
+                            handlePlayerError(error)
+                        }
                     }
                 }
 
@@ -1479,8 +1523,12 @@ class PlayerActivity : AppCompatActivity() {
 
             val watchHistoryEnabled = intent?.getBooleanExtra("watch_history_enabled", false) ?: false
             val movieLink = intent?.getStringExtra("movie_link")
+            val resumePosition = lifecycleResumePosition
+            lifecycleResumePosition = null
             val startPosition = streamRecovery.initialPosition {
-                if (watchHistoryEnabled && !movieLink.isNullOrBlank()) {
+                if (resumePosition != null) {
+                    resumePosition
+                } else if (watchHistoryEnabled && !movieLink.isNullOrBlank()) {
                     WatchHistoryRepository.getProgress(this, movieLink)
                 } else {
                     0L
@@ -1489,7 +1537,7 @@ class PlayerActivity : AppCompatActivity() {
 
             player?.apply {
                 addListener(playerListener!!)
-                setPlayWhenReady(true)
+                setPlayWhenReady(this@PlayerActivity.playWhenReady)
             }
 
             // Probe the stream's real content type on a background thread before
@@ -1498,6 +1546,7 @@ class PlayerActivity : AppCompatActivity() {
             // The probe forces the correct MediaSource (HLS/DASH/TS) and detects dead
             // links that return an HTML page instead of media.
             probeAndPrepare(channelStreamUrl ?: "", mediaItem, startPosition)
+            scheduleConnectivityRecovery()
 
             setupProgressBarHandler()
             checkIfLiveStream()
@@ -1817,6 +1866,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun loadEpisodeInPlace(index: Int, title: String, url: String, headers: Map<String, String>?) {
         episodeResolution.invalidateAll()
         releasePlayer()
+        connectivityRecovery.newEpisode()
+        lifecycleResumePosition = null
+        playWhenReady = true
         streamRecovery.clear()
         isUserScrubbing = false
         hasAutoPlayedNextEpisode = false
@@ -1826,7 +1878,6 @@ class PlayerActivity : AppCompatActivity() {
         channelStreamUrl = cleanUrl
         playbackPosition = 0L
         hasRetriedPositionReset = false
-        isPlayerReady = false
         formatRetryIndex = -1
         triedHeaderWorkaround = false
         attemptedHeaderSignatures.clear()
@@ -1934,7 +1985,6 @@ class PlayerActivity : AppCompatActivity() {
                 clearMediaItems()
                 setMediaItem(mediaItem)
                 prepare()
-                play()
             }
 
             playPauseBtn.setImageResource(R.drawable.pause_icon)
@@ -2043,7 +2093,13 @@ class PlayerActivity : AppCompatActivity() {
      * link) it tries the next mirror or shows a clear error.
      */
     private fun probeAndPrepare(url: String, fallbackItem: MediaItem, startPosition: Long) {
-        val requestedPlayer = player
+        val requestedPlayer = player ?: return
+        val generation = ++preparationGeneration
+        val source = PlaybackRecoveryCoordinator.classify(url)
+        if (connectivityRecovery.hasNoDefault(source)) {
+            deferProbe(url, fallbackItem, startPosition)
+            return
+        }
         if (!url.startsWith("http://", ignoreCase = true) &&
             !url.startsWith("https://", ignoreCase = true)) {
             prepareWithItem(fallbackItem, startPosition)
@@ -2065,7 +2121,11 @@ class PlayerActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (requestedPlayer !== player) return@runOnUiThread
+                if (!ownsPlayback || requestedPlayer !== player || generation != preparationGeneration) return@runOnUiThread
+                if (NetworkErrorUtils.isHostUnreachable(probeException) && shouldDeferConnectivityFailure()) {
+                    deferProbe(url, fallbackItem, startPosition)
+                    return@runOnUiThread
+                }
                 Log.d(TAG, "Content probe result: $result")
                 if (result == ProbeResult.FORBIDDEN) {
                     Log.w(TAG, "Content probe hit HTTP 401/403. Running 403 recovery...")
@@ -2121,7 +2181,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun restoreStreamRecoveryPosition(activePlayer: Player) {
-        val recovery = streamRecovery.takePending() ?: return
+        val pending = streamRecovery.takePending() ?: return
+        val recovery = streamRecovery.latestRequestedSeekMs?.let { pending.copy(positionMs = it) } ?: pending
         val durationMs = activePlayer.duration
         val rejection = recovery.rejectionReason(
             durationMs,
@@ -2136,8 +2197,12 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun prepareWithItem(item: MediaItem, startPosition: Long) {
         player?.apply {
-            if (startPosition > 0L) setMediaItem(item, startPosition) else setMediaItem(item)
-            setPlayWhenReady(true)
+            val target = streamRecovery.latestRequestedSeekMs ?: startPosition
+            if (target > 0L || streamRecovery.latestRequestedSeekMs == 0L) {
+                setMediaItem(item, target)
+            } else {
+                setMediaItem(item)
+            }
             prepare()
         }
     }
@@ -2446,7 +2511,6 @@ class PlayerActivity : AppCompatActivity() {
                 player?.apply {
                     seekToDefaultPosition()
                     prepare()
-                    play()
                 }
                 Toast.makeText(this, "Stream position out of range, restarting...", Toast.LENGTH_SHORT).show()
                 return
@@ -2528,9 +2592,7 @@ class PlayerActivity : AppCompatActivity() {
             Log.e(TAG, "Error checking for 403", e)
         }
 
-        val isNetworkOrHostError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                NetworkErrorUtils.isHostUnreachable(error)
+        val isNetworkOrHostError = isConnectivityError(error) || NetworkErrorUtils.isHostUnreachable(error)
 
         val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1
         val isRateLimit = httpCode == 429 || httpCode == 509 ||
@@ -2584,7 +2646,6 @@ class PlayerActivity : AppCompatActivity() {
                         clearMediaItems()
                         setMediaItem(genericMediaItem)
                         prepare()
-                        play()
                     }
                     return
                 } else {
@@ -2594,7 +2655,6 @@ class PlayerActivity : AppCompatActivity() {
                         clearMediaItems()
                         setMediaItem(nonHlsMediaItem)
                         prepare()
-                        play()
                     }
                     return
                 }
@@ -2617,6 +2677,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val isUnknownHost = NetworkErrorUtils.isUnknownHost(error)
+        if (isNetworkOrHostError && !forbiddenError) terminalNetworkError = error
 
         errorTextView.visibility = View.VISIBLE
         playerView.visibility = View.GONE
@@ -2636,7 +2697,6 @@ class PlayerActivity : AppCompatActivity() {
                 player?.apply {
                     seekToDefaultPosition()
                     prepare()
-                    play()
                 }
             }
         }
@@ -2695,7 +2755,6 @@ class PlayerActivity : AppCompatActivity() {
                 clearMediaItems()
                 setMediaItem(builder.build())
                 prepare()
-                playWhenReady = true
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error preparing format ${mimeType ?: "auto-detect"}: ${e.message}", e)
@@ -2791,6 +2850,7 @@ class PlayerActivity : AppCompatActivity() {
 
         hasRefreshedCurrentStream = true
         isRefreshingCurrentStream = true
+        terminalNetworkError = null
         progressBar.visibility = View.VISIBLE
         errorTextView.visibility = View.GONE
         Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show()
@@ -2826,7 +2886,7 @@ class PlayerActivity : AppCompatActivity() {
         return true
     }
 
-    /** Swaps the player to a different stream URL (mirror/quality) without recreating it. */
+    /** Rebuilds the player when a mirror or header change needs a new data source. */
     private fun applyStreamAndReload(
         url: String,
         headers: Map<String, String>?,
@@ -2853,7 +2913,6 @@ class PlayerActivity : AppCompatActivity() {
         if (!preserveNetworkReset) {
             hasTriedNetworkReset = false
         }
-        isPlayerReady = false
         if (!preserveRetryHistory) {
             triedHeaderWorkaround = false
             attemptedHeaderSignatures.clear()
@@ -3205,6 +3264,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
+        if (!playbackStarted && !isInPipMode) stopPlaybackOwnership()
+        scheduleConnectivityRecovery()
 
         if (isInPictureInPictureMode) {
             // Hide controls in PiP
@@ -3286,7 +3347,6 @@ class PlayerActivity : AppCompatActivity() {
         try {
             player?.let {
                 playbackPosition = it.currentPosition
-                currentItem = it.currentMediaItemIndex
                 playWhenReady = it.playWhenReady
 
                 if (intent?.getBooleanExtra("watch_history_enabled", false) == true) {
@@ -3318,59 +3378,156 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (Util.SDK_INT > 23) {
-            initializePlayer()
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (Util.SDK_INT <= 23 || !isPlayerReady) {
-            initializePlayer()
-        }
-    }
-
-    private fun initializePlayer() {
-        if (player == null) {
+        playbackStarted = true
+        if (!ownsPlayback && !channelStreamUrl.isNullOrBlank()) {
+            ownsPlayback = true
+            connectivityMonitor.start()
             setupPlayer()
-        } else {
-            playerView.player = player
-            val mediaItem = detectAndCreateMediaItem(channelStreamUrl ?: "")
-            val mediaItems = listOf(mediaItem)
-            player?.apply {
-                setMediaItems(mediaItems, currentItem, playbackPosition)
-                playWhenReady = this@PlayerActivity.playWhenReady
-                prepare()
-            }
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // Don't release player if entering PiP mode
-        if (Util.SDK_INT <= 23 && !isInPipMode) {
-            updateStartPosition()
-            releasePlayer()
         }
     }
 
     override fun onStop() {
         super.onStop()
-        // Don't release player if in PiP mode
-        if (Util.SDK_INT > 23 && !isInPipMode) {
-            updateStartPosition()
-            releasePlayer()
+        playbackStarted = false
+        if (!isInPipMode) stopPlaybackOwnership()
+    }
+
+    private fun stopPlaybackOwnership() {
+        if (!ownsPlayback) return
+        ownsPlayback = false
+        connectivityMonitor.stop()
+        connectivityRecovery.stopObserving()
+        episodeResolution.invalidateAll()
+        isRefreshingCurrentStream = false
+        if (isResolvingNextEpisode) {
+            isResolvingNextEpisode = false
+            hasAutoPlayedNextEpisode = false
+            nextEpisodeBtn.isEnabled = true
+        }
+        clearPrefetchedNextEpisode()
+        player?.let { active ->
+            if (!active.isCurrentMediaItemDynamic && active.currentMediaItem != null) {
+                lifecycleResumePosition = streamRecovery.latestRequestedSeekMs ?: active.currentPosition
+            }
+        }
+        releasePlayer()
+        connectivityStatus.visibility = View.GONE
+    }
+
+    private fun scheduleConnectivityRecovery() {
+        connectivityHandler.removeCallbacks(connectivityCheck)
+        if (ownsPlayback) connectivityHandler.post(connectivityCheck)
+    }
+
+    private fun isConnectivityError(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            (error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED && NetworkErrorUtils.isHostUnreachable(error))
+
+    private fun shouldDeferConnectivityFailure(): Boolean = ownsPlayback &&
+        connectivityRecovery.shouldDeferFailure(
+            PlaybackRecoveryCoordinator.classify(channelStreamUrl), SystemClock.elapsedRealtime()
+        )
+
+    private fun deferProbe(url: String, item: MediaItem, position: Long) {
+        deferredRecovery = DeferredRecovery(
+            retry = { probeAndPrepare(url, item, position) },
+            exhausted = { showRecoveryExhausted() }
+        )
+        scheduleConnectivityRecovery()
+    }
+
+    private fun evaluateConnectivityRecovery() {
+        val active = player ?: return
+        if (!ownsPlayback || isFinishing || isDestroyed) return
+        val pending = deferredRecovery
+        val source = PlaybackRecoveryCoordinator.classify(channelStreamUrl)
+        val now = SystemClock.elapsedRealtime()
+        val deadline = retryDeadlineMs
+        if (deadline != null) {
+            when {
+                connectivityRecovery.isUnavailable(source) || !active.playWhenReady ||
+                    active.playbackState != Player.STATE_BUFFERING -> retryDeadlineMs = null
+                now < deadline -> {
+                    connectivityHandler.postDelayed(connectivityCheck, deadline - now)
+                    return
+                }
+                else -> {
+                    retryDeadlineMs = null
+                    if (!streamRecovery.isExhausted &&
+                        (tryNextStreamCandidate() || tryRefreshCurrentStream(
+                            getString(R.string.playback_reconnecting), getString(R.string.playback_recovery_failed)
+                        ))) return
+                    if (active.playbackState == Player.STATE_BUFFERING) active.stop()
+                    showRecoveryExhausted()
+                    return
+                }
+            }
+        }
+        val playback = when {
+            pending != null -> PlaybackRecoveryCoordinator.Playback.FAILED
+            active.playbackState == Player.STATE_BUFFERING && active.playWhenReady && !isRefreshingCurrentStream ->
+                PlaybackRecoveryCoordinator.Playback.BUFFERING
+            active.playbackState == Player.STATE_ENDED -> PlaybackRecoveryCoordinator.Playback.INACTIVE
+            else -> PlaybackRecoveryCoordinator.Playback.HEALTHY
+        }
+        val decision = connectivityRecovery.decide(
+            source, playback, now, terminalNetworkError != null
+        )
+        connectivityStatus.visibility = if (decision.offline && !isInPipMode) View.VISIBLE else View.GONE
+        when (decision.action) {
+            PlaybackRecoveryCoordinator.Action.RETRY -> {
+                deferredRecovery = null
+                terminalNetworkError = null
+                if (pending != null) pending.retry() else retryCurrentSource(active)
+            }
+            PlaybackRecoveryCoordinator.Action.EXHAUSTED -> {
+                deferredRecovery = null
+                terminalNetworkError = null
+                if (pending != null) {
+                    pending.exhausted()
+                } else if (active.playerError != null || active.playbackState == Player.STATE_BUFFERING) {
+                    if (active.playbackState == Player.STATE_BUFFERING) active.stop()
+                    showRecoveryExhausted()
+                }
+            }
+            PlaybackRecoveryCoordinator.Action.NONE -> Unit
+        }
+        decision.delayMs?.let { connectivityHandler.postDelayed(connectivityCheck, it) }
+    }
+
+    private fun retryCurrentSource(active: ExoPlayer?) {
+        if (active == null || active !== player || active.currentMediaItem == null) return
+        ++preparationGeneration
+        Log.d(TAG, "Retrying the current source after a network change (playWhenReady=${active.playWhenReady})")
+        errorTextView.visibility = View.GONE
+        playerView.visibility = View.VISIBLE
+        val dynamic = active.isCurrentMediaItemDynamic || active.isCurrentMediaItemLive
+        // stop() keeps the playlist and position while cancelling a stalled load.
+        if (active.playbackState == Player.STATE_BUFFERING) active.stop()
+        val outstanding = streamRecovery.latestRequestedSeekMs
+        when (PlaybackRecoveryCoordinator.seekForRetry(dynamic, outstanding)) {
+            PlaybackRecoveryCoordinator.Seek.LIVE_EDGE -> active.seekToDefaultPosition()
+            PlaybackRecoveryCoordinator.Seek.OUTSTANDING -> outstanding?.let {
+                if (it != active.currentPosition) active.seekTo(it)
+            }
+            PlaybackRecoveryCoordinator.Seek.KEEP -> Unit
+        }
+        active.prepare()
+        if (active.playWhenReady) {
+            retryDeadlineMs = SystemClock.elapsedRealtime() + CONNECTIVITY_RETRY_TIMEOUT_MS
+            scheduleConnectivityRecovery()
         }
     }
 
     private fun releasePlayer() {
+        ++preparationGeneration
+        connectivityRecovery.sourceReplaced()
+        deferredRecovery = null
+        terminalNetworkError = null
+        retryDeadlineMs = null
+        connectivityHandler.removeCallbacks(connectivityCheck)
         try {
-            // Don't release if in PiP mode
-            if (isInPipMode) {
-                Log.d(TAG, "Skipping player release - in PiP mode")
-                return
-            }
-
             stopProgressBarUpdates()
             player?.let { exoPlayer ->
                 try {
@@ -3406,7 +3563,6 @@ class PlayerActivity : AppCompatActivity() {
                     Log.e(TAG, "Error releasing player", e)
                 }
                 player = null
-                isPlayerReady = false
             }
             playerView.player = null
         } catch (e: Exception) {
@@ -3417,6 +3573,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         episodeResolution.invalidateAll()
         try {
+            stopPlaybackOwnership()
+            connectivityHandler.removeCallbacksAndMessages(null)
             stopProgressBarUpdates()
             releasePlayer()
             playerCookieJar.clearSession()

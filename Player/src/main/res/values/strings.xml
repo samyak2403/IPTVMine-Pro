@@ -170,4 +170,7 @@
     <string name="channel_preview">Channel Preview</string>
     <string name="dolby_atmos">Dolby Atmos</string>
 
+    <string name="playback_offline">No internet connection. Playback will retry when you\'re back online.</string>
+    <string name="playback_reconnecting">Connection restored. Trying another source…</string>
+    <string name="playback_recovery_failed">Unable to reconnect to this stream. Try another source.</string>
 </resources>

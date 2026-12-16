@@ -46,6 +46,22 @@
         android:visibility="gone"
         android:textColor="@android:color/white" />
 
+    <TextView
+        android:id="@+id/connectivityStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_centerHorizontal="true"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="64dp"
+        android:layout_marginEnd="24dp"
+        android:accessibilityLiveRegion="polite"
+        android:background="#D9202020"
+        android:gravity="center"
+        android:padding="8dp"
+        android:text="@string/playback_offline"
+        android:textColor="@android:color/white"
+        android:visibility="gone" />
+
     <!-- Left side panel: Brightness control overlay -->
     <LinearLayout
         android:id="@+id/brightness_control_panel"
