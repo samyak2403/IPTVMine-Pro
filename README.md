@@ -1,9 +1,15 @@
 # 📺 IPTVMine Pro
 
-[![Kotlin Version](https://img.shields.io/badge/Kotlin-2.4.21-purple.svg?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
-[![Compose](https://img.shields.io/badge/Jetpack_Compose-BOM_2026.09.00-teal.svg?style=flat-square&logo=android)](https://developer.android.com/jetpack/compose)
-[![Media3](https://img.shields.io/badge/AndroidX_Media3-1.11.1-blue.svg?style=flat-square&logo=exoplayer)](https://developer.android.com/guide/topics/media/media3)
-[![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
+<p align="center">
+  <img src="https://img.shields.io/badge/Version-v1.1.5-00C2E0.svg?style=for-the-badge" alt="Version v1.1.5" />
+  <img src="https://img.shields.io/badge/Unit_Tests-108_%2F_108_Passing-10B981.svg?style=for-the-badge" alt="Unit Tests 108 / 108 Passing" />
+  <a href="https://developer.android.com/"><img src="https://img.shields.io/badge/Android-API_24%2B-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white" alt="Android API 24+" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16A34A.svg?style=for-the-badge" alt="License MIT" /></a>
+  <br />
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.4.21" /></a>
+  <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack_Compose-BOM_2026.09.00-0D9488.svg?style=for-the-badge&logo=android&logoColor=white" alt="Jetpack Compose BOM 2026.09.00" /></a>
+  <a href="https://developer.android.com/guide/topics/media/media3"><img src="https://img.shields.io/badge/AndroidX_Media3-1.11.1-2563EB.svg?style=for-the-badge&logo=exoplayer&logoColor=white" alt="AndroidX Media3 1.11.1" /></a>
+</p>
 
 > [!WARNING]
 > **This project is currently under construction.** Features are being actively developed, and some parts of the codebase might be unstable.
