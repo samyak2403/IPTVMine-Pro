@@ -82,10 +82,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.samyak.iptvminepro.R
+import com.samyak.iptvminepro.model.DevSocialAccount
+import com.samyak.iptvminepro.model.DevSocialKind
+import com.samyak.iptvminepro.model.GitHubAchievement
 import com.samyak.iptvminepro.provider.ContributorsRepository
-import com.samyak.iptvminepro.provider.DevSocialAccount
-import com.samyak.iptvminepro.provider.DevSocialKind
-import com.samyak.iptvminepro.provider.GitHubAchievement
+import com.samyak.iptvminepro.utils.ContributorUtils
 import com.samyak.iptvminepro.ui.theme.ColorPrimary
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
@@ -126,7 +127,7 @@ fun DeveloperProfileScreen(
 
     var profile by remember(login) {
         mutableStateOf(
-            ContributorsRepository.fallbackProfile(
+            ContributorUtils.fallbackProfile(
                 login = login,
                 initialName = initialName,
                 initialAvatarUrl = initialAvatarUrl,
@@ -220,8 +221,8 @@ fun DeveloperProfileScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                val isOwner = profile.login.equals(ContributorsRepository.REPO_OWNER, ignoreCase = true)
-                val tier = ContributorsRepository.contributorTierFor(profile.contributions, isOwner)
+                val isOwner = profile.login.equals(ContributorUtils.REPO_OWNER, ignoreCase = true)
+                val tier = ContributorUtils.contributorTierFor(profile.contributions, isOwner)
                 val roleColor = tier.accentColor()
 
                 Row(
@@ -562,13 +563,13 @@ fun DeveloperProfileScreen(
                     icon = Icons.Rounded.Code,
                     iconTint = ColorPrimary,
                     title = stringResource(R.string.dev_contribute_to_project),
-                    subtitle = "${ContributorsRepository.REPO_OWNER}/${ContributorsRepository.REPO_NAME}",
+                    subtitle = "${ContributorUtils.REPO_OWNER}/${ContributorUtils.REPO_NAME}",
                     primaryText = primaryText,
                     secondaryText = secondaryText,
                     reducedMotion = reducedMotion,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openUrl(ContributorsRepository.REPO_URL)
+                        openUrl(ContributorUtils.REPO_URL)
                     }
                 )
             }

@@ -1,8 +1,8 @@
 package com.samyak.iptvminepro
 
-import com.samyak.iptvminepro.provider.ContributorTier
-import com.samyak.iptvminepro.provider.ContributorsRepository
-import com.samyak.iptvminepro.provider.DevSocialKind
+import com.samyak.iptvminepro.model.ContributorTier
+import com.samyak.iptvminepro.model.DevSocialKind
+import com.samyak.iptvminepro.utils.ContributorUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,7 +35,7 @@ class ContributorsRepositoryTest {
             ]
         """.trimIndent()
 
-        val result = ContributorsRepository.parseContributorsJson(json)
+        val result = ContributorUtils.parseContributorsJson(json)
         assertEquals(2, result.size)
         assertEquals("samyak2403", result[0].login)
         assertEquals(152, result[0].contributions)
@@ -62,7 +62,7 @@ class ContributorsRepositoryTest {
             }
         """.trimIndent()
 
-        val profile = ContributorsRepository.parseUserProfileJson(json, "samyak2403", contributions = 152)
+        val profile = ContributorUtils.parseUserProfileJson(json, "samyak2403", contributions = 152)
         assertEquals("Samyak Kamble", profile.name)
         assertEquals("India", profile.country)
         assertEquals("https://repostore.in/", profile.website)
@@ -82,13 +82,13 @@ class ContributorsRepositoryTest {
             ]
         """.trimIndent()
 
-        val apiSocials = ContributorsRepository.parseSocialAccountsJson(socialJson)
+        val apiSocials = ContributorUtils.parseSocialAccountsJson(socialJson)
         assertEquals(2, apiSocials.size)
         assertEquals(DevSocialKind.HUGGINGFACE, apiSocials[0].kind)
         assertEquals(DevSocialKind.LINKEDIN, apiSocials[1].kind)
 
-        val base = ContributorsRepository.fallbackProfile("samyak2403")
-        val merged = ContributorsRepository.buildMergedSocialAccounts(base, apiSocials)
+        val base = ContributorUtils.fallbackProfile("samyak2403")
+        val merged = ContributorUtils.buildMergedSocialAccounts(base, apiSocials)
         assertEquals(4, merged.map { it.url.trimEnd('/').lowercase() }.distinct().size)
     }
 
@@ -114,7 +114,7 @@ class ContributorsRepositoryTest {
             </details>
         """.trimIndent()
 
-        val achievements = ContributorsRepository.parseAchievementsHtml(html)
+        val achievements = ContributorUtils.parseAchievementsHtml(html)
         assertEquals(2, achievements.size)
         assertEquals("starstruck", achievements[0].slug)
         assertEquals("Starstruck", achievements[0].title)
@@ -133,7 +133,7 @@ class ContributorsRepositoryTest {
             ]
         """.trimIndent()
 
-        val result = ContributorsRepository.parseContributorsGraphDataJson(json)
+        val result = ContributorUtils.parseContributorsGraphDataJson(json)
         assertEquals(listOf("samyak2403", "vertex2029", "parth-ladage"), result.map { it.login })
         assertEquals("Creator & Lead Developer", result[0].roleLabel)
         assertEquals("Core Contributor", result[1].roleLabel)
@@ -143,13 +143,13 @@ class ContributorsRepositoryTest {
 
     @Test
     fun `contributorTierFor maps commit thresholds to Gray, Yellow, Purple, Blue tiers`() {
-        assertEquals(ContributorTier.STARTER, ContributorsRepository.contributorTierFor(1))
-        assertTrue(ContributorsRepository.contributorTierFor(1).isVerified)
-        assertEquals(ContributorTier.ACTIVE, ContributorsRepository.contributorTierFor(5))
-        assertEquals(ContributorTier.CORE, ContributorsRepository.contributorTierFor(20))
-        assertTrue(ContributorsRepository.contributorTierFor(20).isVerified)
-        assertEquals(ContributorTier.ELITE, ContributorsRepository.contributorTierFor(50))
-        assertTrue(ContributorsRepository.contributorTierFor(50).isVerified)
-        assertEquals(ContributorTier.ELITE, ContributorsRepository.contributorTierFor(1, isOwner = true))
+        assertEquals(ContributorTier.STARTER, ContributorUtils.contributorTierFor(1))
+        assertTrue(ContributorUtils.contributorTierFor(1).isVerified)
+        assertEquals(ContributorTier.ACTIVE, ContributorUtils.contributorTierFor(5))
+        assertEquals(ContributorTier.CORE, ContributorUtils.contributorTierFor(20))
+        assertTrue(ContributorUtils.contributorTierFor(20).isVerified)
+        assertEquals(ContributorTier.ELITE, ContributorUtils.contributorTierFor(50))
+        assertTrue(ContributorUtils.contributorTierFor(50).isVerified)
+        assertEquals(ContributorTier.ELITE, ContributorUtils.contributorTierFor(1, isOwner = true))
     }
 }

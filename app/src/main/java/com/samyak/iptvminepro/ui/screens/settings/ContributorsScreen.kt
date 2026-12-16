@@ -75,9 +75,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.samyak.iptvminepro.R
-import com.samyak.iptvminepro.provider.ContributorSummary
-import com.samyak.iptvminepro.provider.ContributorTier
+import com.samyak.iptvminepro.model.ContributorSummary
+import com.samyak.iptvminepro.model.ContributorTier
 import com.samyak.iptvminepro.provider.ContributorsRepository
+import com.samyak.iptvminepro.utils.ContributorUtils
 import com.samyak.iptvminepro.ui.theme.ColorPrimary
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
@@ -114,7 +115,7 @@ fun ContributorsScreen(
     val primaryText = MaterialTheme.colorScheme.onBackground
     val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
 
-    var contributors by remember { mutableStateOf(ContributorsRepository.fallbackContributors()) }
+    var contributors by remember { mutableStateOf(ContributorUtils.fallbackContributors()) }
     var isLoading by remember { mutableStateOf(true) }
     var isFromFallback by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
@@ -321,7 +322,7 @@ fun ContributorsScreen(
                     reducedMotion = reducedMotion,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openUrl(ContributorsRepository.REPO_URL)
+                        openUrl(ContributorUtils.REPO_URL)
                     }
                 )
                 HorizontalDivider(
@@ -333,13 +334,13 @@ fun ContributorsScreen(
                     icon = Icons.Rounded.Code,
                     iconTint = Color(0xFF0A84FF),
                     title = stringResource(R.string.contributors_view_graph),
-                    subtitle = "github.com/${ContributorsRepository.REPO_OWNER}/${ContributorsRepository.REPO_NAME}/graphs/contributors",
+                    subtitle = "github.com/${ContributorUtils.REPO_OWNER}/${ContributorUtils.REPO_NAME}/graphs/contributors",
                     primaryText = primaryText,
                     secondaryText = secondaryText,
                     reducedMotion = reducedMotion,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openUrl(ContributorsRepository.CONTRIBUTORS_GRAPH_URL)
+                        openUrl(ContributorUtils.CONTRIBUTORS_GRAPH_URL)
                     }
                 )
             }
@@ -370,8 +371,8 @@ private fun DeveloperCard(
         ),
         label = "DevCardPressScale"
     )
-    val isOwner = contributor.login.equals(ContributorsRepository.REPO_OWNER, ignoreCase = true)
-    val tier = ContributorsRepository.contributorTierFor(contributor.contributions, isOwner)
+    val isOwner = contributor.login.equals(ContributorUtils.REPO_OWNER, ignoreCase = true)
+    val tier = ContributorUtils.contributorTierFor(contributor.contributions, isOwner)
     val roleColor = tier.accentColor()
 
     val cardShape = RoundedCornerShape(16.dp)
