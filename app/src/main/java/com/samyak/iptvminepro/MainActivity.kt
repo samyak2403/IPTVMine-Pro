@@ -115,6 +115,8 @@ import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieSearchScreen
 import com.samyak.iptvminepro.ui.screens.movies.MoviesScreen
 import com.samyak.iptvminepro.ui.screens.settings.DownloadsScreen
+import com.samyak.iptvminepro.ui.screens.settings.FavouritesScreen
+import com.samyak.iptvminepro.ui.screens.settings.PlaylistScreen
 import com.samyak.iptvminepro.ui.screens.settings.WatchHistoryScreen
 import com.samyak.iptvminepro.ui.screens.settings.LegalDocumentScreen
 import com.samyak.iptvminepro.ui.screens.settings.LegalScreen
@@ -230,6 +232,8 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object Downloads : Screen("downloads", "Downloads", { })
     object BugReport : Screen("bug_report", "Report Bug", { })
     object WatchHistory : Screen("watch_history", "Watch History", { })
+    object Playlist : Screen("playlist", "Playlist", { })
+    object Favourites : Screen("favourites", "Favourites", { })
     object Legal : Screen("legal?docType={docType}", "Legal Information", { })
     object LegalMenu : Screen("legal_menu", "Legal", { })
     object Support : Screen("support", "Support", { })
@@ -283,6 +287,8 @@ fun MainApp() {
         currentRoute != Screen.Downloads.route &&
         currentRoute != Screen.BugReport.route &&
         currentRoute != Screen.WatchHistory.route &&
+        currentRoute != Screen.Playlist.route &&
+        currentRoute != Screen.Favourites.route &&
         currentRoute != Screen.Legal.route &&
         currentRoute != Screen.LegalMenu.route &&
         currentRoute != Screen.VideoList.route &&
@@ -666,6 +672,8 @@ fun MainApp() {
                                 Screen.Downloads.route -> "Downloads"
                                 Screen.BugReport.route -> "Report Bug"
                                 Screen.WatchHistory.route -> "Watch History"
+                                Screen.Playlist.route -> "Playlist"
+                                Screen.Favourites.route -> "Favourites"
                                 Screen.Category.route -> "Categories"
                                 Screen.Legal.route -> {
                                     val docType = navBackStackEntry?.arguments?.getString("docType") ?: "privacy"
@@ -716,6 +724,8 @@ fun MainApp() {
                             currentRoute == Screen.Downloads.route ||
                             currentRoute == Screen.BugReport.route ||
                             currentRoute == Screen.WatchHistory.route ||
+                            currentRoute == Screen.Playlist.route ||
+                            currentRoute == Screen.Favourites.route ||
                             currentRoute == Screen.Legal.route ||
                             currentRoute == Screen.LegalMenu.route ||
                             currentRoute == Screen.DnsSettings.route ||
@@ -835,6 +845,8 @@ fun MainApp() {
                             currentRoute != Screen.Downloads.route &&
                             currentRoute != Screen.BugReport.route &&
                             currentRoute != Screen.WatchHistory.route &&
+                            currentRoute != Screen.Playlist.route &&
+                            currentRoute != Screen.Favourites.route &&
                             currentRoute != Screen.Legal.route &&
                             currentRoute != Screen.LegalMenu.route &&
                             currentRoute != Screen.DnsSettings.route &&
@@ -978,6 +990,7 @@ fun MainApp() {
                     onNavigateToContributors = { navController.navigate(Screen.Contributors.route) },
                     onNavigateToDownloads = { navController.navigate(Screen.Downloads.route) },
                     onNavigateToWatchHistory = { navController.navigate(Screen.WatchHistory.route) },
+                    onNavigateToPlaylist = { navController.navigate(Screen.Playlist.route) },
                     onNavigateToLegal = { navController.navigate(Screen.LegalMenu.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
                     onNavigateToHelp = { navController.navigate(Screen.Help.route) },
@@ -1164,6 +1177,14 @@ fun MainApp() {
                     navController = navController,
                     onClearClickRegistered = { onWatchHistoryClearClick = it }
                 )
+            }
+            composable(Screen.Playlist.route) {
+                PlaylistScreen(
+                    onNavigateToFavourites = { navController.navigate(Screen.Favourites.route) }
+                )
+            }
+            composable(Screen.Favourites.route) {
+                FavouritesScreen(navController = navController)
             }
             composable(
                 route = Screen.Legal.route,

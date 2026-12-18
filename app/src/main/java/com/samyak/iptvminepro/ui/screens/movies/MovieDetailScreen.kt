@@ -35,7 +35,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -92,6 +94,8 @@ import com.samyak.player.WatchHistoryRepository
 import com.samyak.iptvminepro.utils.CinemetaExtrasResolver
 import com.samyak.iptvminepro.utils.CreditPerson
 import com.samyak.iptvminepro.utils.EpisodeBadgeMeta
+import com.samyak.iptvminepro.provider.FavouriteItem
+import com.samyak.iptvminepro.provider.FavouritesRepository
 import com.samyak.iptvminepro.utils.EpisodeMetadata
 import com.samyak.iptvminepro.utils.EpisodeThumbnailResolver
 import com.samyak.iptvminepro.utils.MovieExtras
@@ -170,12 +174,14 @@ fun MovieDetailScreen(
 
     var seriesWatchEntries by remember(cleanLink) { mutableStateOf<List<WatchHistoryEntry>>(emptyList()) }
     val latestWatchEntry = remember(seriesWatchEntries) { seriesWatchEntries.firstOrNull() }
+    var isFavourite by remember(cleanLink) { mutableStateOf(FavouritesRepository.isFavourite(context, cleanLink)) }
     val detailLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(detailLifecycleOwner, cleanLink, link) {
         fun refreshProgress() {
             seriesWatchEntries = WatchHistoryRepository.getWatchHistory(context).filter {
                 it.link == cleanLink || it.link == link || it.link.startsWith("$cleanLink#")
             }
+            isFavourite = FavouritesRepository.isFavourite(context, cleanLink)
         }
         refreshProgress()
         val observer = LifecycleEventObserver { _, event ->
@@ -795,6 +801,43 @@ fun MovieDetailScreen(
                                 border = null,
                                 modifier = Modifier.height(28.dp)
                             )
+                            Surface(
+                                onClick = {
+                                    val added = FavouritesRepository.toggleFavourite(
+                                        context,
+                                        FavouriteItem(
+                                            title = movieMeta.title,
+                                            link = cleanLink,
+                                            imageUrl = resolvedImageUrl,
+                                            type = movieMeta.type,
+                                            providerUrl = providerUrl,
+                                            scraperValue = scraperValue
+                                        )
+                                    )
+                                    isFavourite = added
+                                    Toast.makeText(
+                                        context,
+                                        if (added) "Added to Favourites" else "Removed from Favourites",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                shape = CircleShape,
+                                color = if (isFavourite) {
+                                    Color(0xFFFF2D55).copy(alpha = 0.18f)
+                                } else {
+                                    Color.White.copy(alpha = 0.12f)
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = if (isFavourite) "Remove from Favourites" else "Add to Favourites",
+                                        tint = if (isFavourite) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         val progressPercent = when {

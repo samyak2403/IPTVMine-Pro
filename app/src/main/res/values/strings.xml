@@ -112,6 +112,10 @@
     <string name="desc_navigate">Navigate</string>
     <string name="setting_downloads">Downloads</string>
     <string name="setting_watch_history">Watch History</string>
+    <string name="setting_playlist">Playlist</string>
+    <string name="setting_favourites">Favourites</string>
+    <string name="favourites_empty_title">No Favourites Yet</string>
+    <string name="favourites_empty_desc">Tap the heart icon on any movie or series to save it here.</string>
     <string name="tab_downloading">Downloading</string>
     <string name="tab_downloaded">Downloaded</string>
     <string name="no_downloads_active">No active downloads</string>

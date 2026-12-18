@@ -20,10 +20,48 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             optimization {
-                enable = false
+                enable = true
             }
+        }
+    }
+    flavorDimensions += "abi"
+    productFlavors {
+        // universal
+        create("universal") {
+            isDefault = true
+            dimension = "abi"
+            ndk {
+                abiFilters.addAll(listOf("x86", "x86_64", "armeabi-v7a", "arm64-v8a"))
+            }
+        }
+        // arm64 only
+        create("arm64") {
+            dimension = "abi"
+            ndk {
+                abiFilters.add("arm64-v8a")
+            }
+        }
+        // x86_64 only
+        create("x86_64") {
+            dimension = "abi"
+            ndk {
+                abiFilters.add("x86_64")
+            }
+        }
+    }
+    androidResources {
+        localeFilters += listOf("en")
+    }
+    packaging {
+        resources {
+            excludes += "META-INF/services/javax.script.ScriptEngineFactory"
         }
     }
     compileOptions {
@@ -38,6 +76,20 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs
+            .filterIsInstance<com.android.build.api.variant.impl.VariantOutputImpl>()
+            .forEach { output ->
+                output.outputFileName.set(
+                    output.versionName.map { version ->
+                        "IPTVMinePro-$version-${output.baseName}.apk"
+                    }
+                )
+            }
     }
 }
 
