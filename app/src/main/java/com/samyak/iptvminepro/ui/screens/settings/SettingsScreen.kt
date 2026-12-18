@@ -1,9 +1,7 @@
 package com.samyak.iptvminepro.ui.screens.settings
 
 import android.provider.Settings as AndroidSettings
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -15,18 +13,15 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,45 +34,28 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Tab
-import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -97,13 +75,9 @@ import com.samyak.iptvminepro.model.ProviderType
 import com.samyak.iptvminepro.network.DnsMode
 import com.samyak.iptvminepro.network.DnsPreferenceManager
 import com.samyak.iptvminepro.provider.ProviderRepository
-import com.samyak.iptvminepro.ui.theme.AppThemeMode
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
 import com.samyak.iptvminepro.ui.theme.ThemePreferenceManager
-import com.samyak.television.data.StartupTab
-import com.samyak.television.data.StartupTabPreferenceManager
-import kotlinx.coroutines.launch
 
 // Semantic accent colors for squircle icon badges
 private val BadgeTeal = Color(0xFF26A69A)
@@ -112,13 +86,12 @@ private val BadgeGreen = Color(0xFF34C759)
 private val BadgeOrange = Color(0xFFFF9500)
 private val BadgePurple = Color(0xFFAF52DE)
 private val BadgeIndigo = Color(0xFF5856D6)
-private val BadgeCyan = Color(0xFF32ADE6)
 private val BadgePink = Color(0xFFFF2D55)
 private val BadgeRed = Color(0xFFFF3B30)
 private val BadgeSlate = Color(0xFF64748B)
 private val BadgeGray = Color(0xFF8E8E93)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onNavigateToProviders: () -> Unit,
@@ -131,14 +104,11 @@ fun SettingsScreen(
     onNavigateToLegal: (String) -> Unit,
     onNavigateToSupport: () -> Unit,
     onNavigateToDonate: () -> Unit,
-    onNavigateToDnsSettings: () -> Unit,
-    onNavigateToDetailBackgroundSettings: () -> Unit,
-    onNavigateToTmdbApiKeySettings: () -> Unit,
-    onNavigateToGridLayoutSettings: () -> Unit
+    onNavigateToMoreSettings: () -> Unit,
+    onNavigateToThemeSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
     val isBlackTheme = LocalIsBlackTheme.current
     val isDarkTheme = LocalIsDarkTheme.current
     val isDarkSurface = isBlackTheme || isDarkTheme
@@ -176,12 +146,6 @@ fun SettingsScreen(
 
     val themeMode by ThemePreferenceManager.observeThemeMode(context)
     val isBlackThemePref by ThemePreferenceManager.observeBlackTheme(context)
-    val startupTab by StartupTabPreferenceManager.observeStartupTab(context)
-    val detailBackgroundMode by DetailBackgroundPreferenceManager.observeMode(context)
-    val customTmdbKey by TmdbApiKeyPreferenceManager.observeApiKey(context)
-    val tvColumns by GridLayoutPreferenceManager.observeTvColumns(context)
-    val movieColumns by GridLayoutPreferenceManager.observeMovieColumns(context)
-    var showStartupTabSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -249,115 +213,35 @@ fun SettingsScreen(
 
         // 2. Appearance
         SettingsSection(title = stringResource(id = R.string.section_appearance)) {
-            ThemeModeCard(
-                title = stringResource(id = R.string.setting_theme_mode),
-                subtitle = stringResource(id = R.string.desc_theme_mode),
-                selectedMode = themeMode,
+            val themeStatusText = if (isBlackThemePref && isDarkTheme) {
+                "${themeMode.label} • Black"
+            } else {
+                themeMode.label
+            }
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_theme_settings),
+                icon = Icons.Filled.BrightnessMedium,
+                iconTint = BadgeTeal,
+                trailingText = themeStatusText,
                 cardBackground = cardBackground,
                 cardBorderColor = cardBorderColor,
-                isDarkSurface = isDarkSurface,
+                isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
-                onSelectMode = { mode ->
-                    ThemePreferenceManager.setThemeMode(context, mode)
-                }
+                onClick = onNavigateToThemeSettings
             )
-            SettingsToggleCard(
-                title = stringResource(id = R.string.setting_material_black_theme),
-                subtitle = stringResource(id = R.string.desc_material_black_theme),
-                icon = Icons.Filled.DarkMode,
+        }
+
+        // 3. More Settings
+        SettingsSection(title = stringResource(id = R.string.section_more_settings)) {
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_more_settings),
+                icon = Icons.Filled.Tune,
                 iconTint = BadgeIndigo,
-                checked = isBlackThemePref,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                reducedMotion = reducedMotion,
-                onCheckedChange = { checked ->
-                    ThemePreferenceManager.setBlackTheme(context, checked)
-                    if (checked && !isDarkTheme) {
-                        ThemePreferenceManager.setThemeMode(context, AppThemeMode.DARK)
-                    }
-                }
-            )
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_startup_tab),
-                subtitle = stringResource(id = R.string.desc_startup_tab),
-                icon = Icons.Filled.Tab,
-                iconTint = BadgeCyan,
-                trailingText = startupTab.label,
-                statusDotColor = BadgeCyan,
                 cardBackground = cardBackground,
                 cardBorderColor = cardBorderColor,
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
-                onClick = { showStartupTabSheet = true }
-            )
-        }
-
-        // 3. Details & Trailer
-        SettingsSection(title = stringResource(id = R.string.section_detail_screen)) {
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_detail_background),
-                subtitle = stringResource(id = R.string.desc_detail_background),
-                icon = Icons.Filled.SmartDisplay,
-                iconTint = BadgePink,
-                trailingText = detailBackgroundMode.title,
-                statusDotColor = BadgePink,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToDetailBackgroundSettings
-            )
-        }
-
-        // 3b. Metadata
-        SettingsSection(title = stringResource(id = R.string.section_metadata)) {
-            val hasCustomKey = customTmdbKey.isNotBlank()
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_tmdb_api_key),
-                subtitle = stringResource(id = R.string.desc_tmdb_api_key),
-                icon = Icons.Filled.Key,
-                iconTint = BadgeCyan,
-                trailingText = if (hasCustomKey) "Custom" else "Default",
-                statusDotColor = if (hasCustomKey) BadgeGreen else BadgeGray,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToTmdbApiKeySettings
-            )
-        }
-
-        // 3c. Layout
-        SettingsSection(title = stringResource(id = R.string.section_layout)) {
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_grid_layout),
-                subtitle = stringResource(id = R.string.desc_grid_layout),
-                icon = Icons.Filled.GridView,
-                iconTint = BadgeIndigo,
-                trailingText = "TV $tvColumns • Movies $movieColumns",
-                statusDotColor = BadgeIndigo,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToGridLayoutSettings
-            )
-        }
-
-        // 4. Network
-        SettingsSection(title = stringResource(id = R.string.section_network)) {
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_dns_over_https),
-                subtitle = stringResource(id = R.string.desc_dns_over_https),
-                icon = Icons.Filled.VpnLock,
-                iconTint = if (currentDnsMode == DnsMode.OFF) BadgeOrange else BadgeGreen,
-                trailingText = currentDnsMode.title,
-                statusDotColor = if (currentDnsMode == DnsMode.OFF) BadgeOrange else BadgeGreen,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToDnsSettings
+                onClick = onNavigateToMoreSettings
             )
         }
 
@@ -475,32 +359,6 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
     }
-
-    if (showStartupTabSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showStartupTabSheet = false },
-            sheetState = sheetState,
-            containerColor = cardBackground,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        ) {
-            StartupTabSheetContent(
-                selectedTab = startupTab,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isBlackTheme,
-                isDarkTheme = isDarkTheme,
-                reducedMotion = reducedMotion,
-                onSelect = { tab ->
-                    StartupTabPreferenceManager.setStartupTab(context, tab)
-                    scope.launch {
-                        sheetState.hide()
-                        showStartupTabSheet = false
-                    }
-                }
-            )
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -583,7 +441,7 @@ private fun StatusPill(
 }
 
 @Composable
-private fun SettingsSection(
+internal fun SettingsSection(
     title: String,
     content: @Composable () -> Unit
 ) {
@@ -707,153 +565,7 @@ private fun SettingsIconBadge(
 }
 
 @Composable
-private fun ThemeModeCard(
-    title: String,
-    subtitle: String,
-    selectedMode: AppThemeMode,
-    cardBackground: Color,
-    cardBorderColor: Color,
-    isDarkSurface: Boolean,
-    reducedMotion: Boolean,
-    onSelectMode: (AppThemeMode) -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    val cardShape = RoundedCornerShape(14.dp)
-    val modes = AppThemeMode.entries
-    val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
-    val trackColor = if (isDarkSurface) Color(0xFF2C2C2E) else Color(0x1F767680)
-    val thumbColor = if (isDarkSurface) Color(0xFF48484A) else Color.White
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(0.5.dp, cardBorderColor, cardShape),
-        shape = cardShape,
-        color = cardBackground,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsIconBadge(icon = Icons.Filled.BrightnessMedium, tint = BadgeTeal)
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        fontSize = 15.5.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(trackColor)
-                    .padding(2.dp)
-            ) {
-                val segmentWidth = maxWidth / modes.size
-                val indicatorOffset by animateDpAsState(
-                    targetValue = segmentWidth * selectedIndex,
-                    animationSpec = if (reducedMotion) {
-                        tween(durationMillis = 120)
-                    } else {
-                        spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    },
-                    label = "themeModeIndicator"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(segmentWidth)
-                        .fillMaxHeight()
-                        .shadow(
-                            elevation = if (isDarkSurface) 0.dp else 2.dp,
-                            shape = RoundedCornerShape(7.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.08f),
-                            spotColor = Color.Black.copy(alpha = 0.12f)
-                        )
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(thumbColor)
-                )
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    modes.forEach { mode ->
-                        val isSelected = mode == selectedMode
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val isPressed by interactionSource.collectIsPressedAsState()
-                        val pressScale by animateFloatAsState(
-                            targetValue = if (!reducedMotion && isPressed) 0.96f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessHigh
-                            ),
-                            label = "themeModePress"
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .scale(pressScale)
-                                .clip(RoundedCornerShape(7.dp))
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    role = Role.RadioButton
-                                ) {
-                                    if (!isSelected) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectMode(mode)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = mode.label,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsNavigationCard(
+internal fun SettingsNavigationCard(
     title: String,
     icon: ImageVector,
     iconTint: Color,
@@ -940,206 +652,7 @@ private fun SettingsNavigationCard(
 }
 
 @Composable
-private fun SettingsToggleCard(
-    title: String,
-    icon: ImageVector,
-    iconTint: Color,
-    checked: Boolean,
-    cardBackground: Color,
-    cardBorderColor: Color,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitle: String? = null,
-    reducedMotion: Boolean = false
-) {
-    SettingsItemCard(
-        cardBackground = cardBackground,
-        cardBorderColor = cardBorderColor,
-        role = Role.Switch,
-        reducedMotion = reducedMotion,
-        stateDesc = if (checked) "On" else "Off",
-        onClick = { onCheckedChange(!checked) }
-    ) { isPressed ->
-        SettingsIconBadge(icon = icon, tint = iconTint)
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 15.5.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 12.5.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        ApplePillSwitch(
-            checked = checked,
-            isRowPressed = isPressed,
-            reducedMotion = reducedMotion
-        )
-    }
-}
-
-@Composable
-private fun ApplePillSwitch(
-    checked: Boolean,
-    isRowPressed: Boolean,
-    reducedMotion: Boolean
-) {
-    val isDarkSurface = LocalIsBlackTheme.current || LocalIsDarkTheme.current
-    val trackColor by animateColorAsState(
-        targetValue = when {
-            checked -> MaterialTheme.colorScheme.primary
-            isDarkSurface -> Color(0xFF39393D)
-            else -> Color(0xFFD1D1D6)
-        },
-        animationSpec = if (reducedMotion) tween(120) else spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "SwitchTrackColor"
-    )
-
-    // Subtle thumb width expansion on press, matching iOS switch physicality
-    val thumbWidth by animateDpAsState(
-        targetValue = if (isRowPressed && !reducedMotion) 29.dp else 25.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessHigh
-        ),
-        label = "SwitchThumbWidth"
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) {
-            50.dp - 2.dp - thumbWidth
-        } else {
-            2.dp
-        },
-        animationSpec = if (reducedMotion) tween(100) else spring(
-            dampingRatio = 0.85f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "SwitchThumbOffset"
-    )
-
-    Box(
-        modifier = Modifier
-            .width(50.dp)
-            .height(29.dp)
-            .clip(CircleShape)
-            .background(trackColor),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .width(thumbWidth)
-                .height(25.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
-    }
-}
-
-@Composable
-private fun StartupTabSheetContent(
-    selectedTab: StartupTab,
-    cardBorderColor: Color,
-    isBlackTheme: Boolean,
-    isDarkTheme: Boolean,
-    reducedMotion: Boolean,
-    onSelect: (StartupTab) -> Unit
-) {
-    val sheetItemBg = when {
-        isBlackTheme -> Color(0xFF1C1C1E)
-        isDarkTheme -> Color(0xFF262629)
-        else -> Color(0xFFF2F2F7)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp)
-    ) {
-        Text(
-            text = stringResource(id = R.string.title_select_startup_tab),
-            fontSize = 20.sp,
-            letterSpacing = (-0.3).sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(id = R.string.desc_startup_tab),
-            fontSize = 13.5.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StartupTab.entries.forEach { tab ->
-                val isSelected = selectedTab == tab
-                val (tabIcon, tabTint) = when (tab) {
-                    StartupTab.HOME -> Icons.Filled.Home to BadgeTeal
-                    StartupTab.LIVE_TV -> Icons.Filled.LiveTv to BadgeBlue
-                    StartupTab.MOVIES -> Icons.Filled.Movie to BadgePurple
-                    StartupTab.CATEGORIES -> Icons.Rounded.Category to BadgeOrange
-                }
-
-                SettingsItemCard(
-                    cardBackground = sheetItemBg,
-                    cardBorderColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else cardBorderColor,
-                    role = Role.RadioButton,
-                    reducedMotion = reducedMotion,
-                    stateDesc = if (isSelected) "Selected" else "Not selected",
-                    onClick = { onSelect(tab) }
-                ) {
-                    SettingsIconBadge(icon = tabIcon, tint = tabTint)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = tab.label,
-                        fontSize = 16.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = "Selected",
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberReducedMotionEnabled(): Boolean {
+internal fun rememberReducedMotionEnabled(): Boolean {
     val context = LocalContext.current
     return remember(context) {
         try {

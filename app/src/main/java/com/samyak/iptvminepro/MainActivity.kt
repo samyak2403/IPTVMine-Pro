@@ -105,6 +105,8 @@ import com.samyak.iptvminepro.ui.screens.settings.SpeedTestScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.MoreSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.ThemeSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
 import com.samyak.iptvminepro.ui.screens.movies.ActorDetailScreen
@@ -234,6 +236,8 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object DetailBackgroundSettings : Screen("detail_background_settings", "Detail Background", { })
     object TmdbApiKeySettings : Screen("tmdb_api_key_settings", "TMDB API Key", { })
     object GridLayoutSettings : Screen("grid_layout_settings", "Cards Per Row", { })
+    object MoreSettings : Screen("more_settings", "More Settings", { })
+    object ThemeSettings : Screen("theme_settings", "Theme Settings", { })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -281,7 +285,9 @@ fun MainApp() {
         currentRoute != Screen.SpeedTest.route &&
         currentRoute != Screen.DetailBackgroundSettings.route &&
         currentRoute != Screen.TmdbApiKeySettings.route &&
-        currentRoute != Screen.GridLayoutSettings.route
+        currentRoute != Screen.GridLayoutSettings.route &&
+        currentRoute != Screen.MoreSettings.route &&
+        currentRoute != Screen.ThemeSettings.route
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != Screen.Television.route) {
@@ -647,6 +653,8 @@ fun MainApp() {
                                 Screen.DetailBackgroundSettings.route -> "Detail Background"
                                 Screen.TmdbApiKeySettings.route -> "TMDB API Key"
                                 Screen.GridLayoutSettings.route -> "Cards Per Row"
+                                Screen.MoreSettings.route -> "More Settings"
+                                Screen.ThemeSettings.route -> "Theme Settings"
                                 Screen.CategoryDetail.route -> categoryName ?: "Category"
                                 Screen.Downloads.route -> "Downloads"
                                 Screen.BugReport.route -> "Report Bug"
@@ -705,7 +713,9 @@ fun MainApp() {
                             currentRoute == Screen.SpeedTest.route ||
                             currentRoute == Screen.DetailBackgroundSettings.route ||
                             currentRoute == Screen.TmdbApiKeySettings.route ||
-                            currentRoute == Screen.GridLayoutSettings.route
+                            currentRoute == Screen.GridLayoutSettings.route ||
+                            currentRoute == Screen.MoreSettings.route ||
+                            currentRoute == Screen.ThemeSettings.route
                         ) {
                             FilledIconButton(
                                 onClick = { navController.popBackStack() },
@@ -820,7 +830,9 @@ fun MainApp() {
                             currentRoute != Screen.SpeedTest.route &&
                             currentRoute != Screen.DetailBackgroundSettings.route &&
                             currentRoute != Screen.TmdbApiKeySettings.route &&
-                            currentRoute != Screen.GridLayoutSettings.route
+                            currentRoute != Screen.GridLayoutSettings.route &&
+                            currentRoute != Screen.MoreSettings.route &&
+                            currentRoute != Screen.ThemeSettings.route
                         ) {
                             IconButton(onClick = { 
                                 navController.navigate(Screen.MovieSearch.route)
@@ -959,11 +971,17 @@ fun MainApp() {
                     onNavigateToLegal = { docType -> navController.navigate("legal?docType=$docType") },
                     onNavigateToSupport = { navController.navigate(Screen.Support.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
-                    onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) },
+                    onNavigateToMoreSettings = { navController.navigate(Screen.MoreSettings.route) },
+                    onNavigateToThemeSettings = { navController.navigate(Screen.ThemeSettings.route) }
+                ) 
+            }
+            composable(Screen.MoreSettings.route) {
+                MoreSettingsScreen(
                     onNavigateToDetailBackgroundSettings = { navController.navigate(Screen.DetailBackgroundSettings.route) },
                     onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) },
-                    onNavigateToGridLayoutSettings = { navController.navigate(Screen.GridLayoutSettings.route) }
-                ) 
+                    onNavigateToGridLayoutSettings = { navController.navigate(Screen.GridLayoutSettings.route) },
+                    onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) }
+                )
             }
             composable(Screen.DnsSettings.route) {
                 DnsSettingsScreen(
@@ -981,6 +999,9 @@ fun MainApp() {
             }
             composable(Screen.GridLayoutSettings.route) {
                 GridLayoutSettingsScreen()
+            }
+            composable(Screen.ThemeSettings.route) {
+                ThemeSettingsScreen()
             }
             composable(Screen.Support.route) {
                 SupportScreen(

@@ -795,19 +795,6 @@ fun MovieDetailScreen(
                                 border = null,
                                 modifier = Modifier.height(28.dp)
                             )
-                            
-                            if (movieMeta.imdbId.isNotEmpty()) {
-                                SuggestionChip(
-                                    onClick = {},
-                                    label = { Text("IMDb: ${movieMeta.imdbId}", fontSize = 11.sp) },
-                                    colors = SuggestionChipDefaults.suggestionChipColors(
-                                        labelColor = Color(0xFFFFD600),
-                                        containerColor = Color(0xFFFFD600).copy(alpha = 0.1f)
-                                    ),
-                                    border = null,
-                                    modifier = Modifier.height(28.dp)
-                                )
-                            }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         val progressPercent = when {
