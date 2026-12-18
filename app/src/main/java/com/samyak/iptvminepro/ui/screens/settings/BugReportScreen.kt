@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +32,11 @@ import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.BugReport
 import com.samyak.iptvminepro.model.BugReportCategory
 import com.samyak.iptvminepro.model.BugReportSender
+import com.samyak.iptvminepro.update.ShizukuAppUpdater
+import com.samyak.iptvminepro.update.ShizukuStatus
+import com.samyak.iptvminepro.update.ShizukuSystemTools
+import com.samyak.iptvminepro.update.rememberShizukuStatus
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +53,9 @@ fun BugReportScreen() {
     var selectedCategory by remember { mutableStateOf("") }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
+    val scope = rememberCoroutineScope()
+    val shizukuStatus by rememberShizukuStatus()
+    var isCapturingLogs by remember { mutableStateOf(false) }
 
     val categories = BugReportCategory.entries.map { it.label }
 
@@ -224,6 +233,57 @@ fun BugReportScreen() {
                             Text(stringResource(id = R.string.bug_select_image))
                         }
                     }
+                }
+            }
+
+            if (shizukuStatus != ShizukuStatus.NOT_RUNNING) {
+                OutlinedButton(
+                    onClick = {
+                        if (shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
+                            ShizukuAppUpdater.requestPermission()
+                            return@OutlinedButton
+                        }
+                        scope.launch {
+                            isCapturingLogs = true
+                            val result = ShizukuSystemTools.captureRecentPlaybackLogs()
+                            isCapturingLogs = false
+                            result.onSuccess { logs ->
+                                val marker = "--- System & Playback Logs (Shizuku) ---"
+                                val baseDesc = description.substringBefore(marker).trimEnd()
+                                description = buildString {
+                                    if (baseDesc.isNotEmpty()) {
+                                        append(baseDesc)
+                                        append("\n\n")
+                                    }
+                                    append(marker)
+                                    append("\n")
+                                    append(logs)
+                                }
+                                Toast.makeText(context, "Playback & system logs attached", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Failed to capture logs", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    enabled = !isCapturingLogs,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp)
+                ) {
+                    if (isCapturingLogs) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
+                            "Grant Shizuku to Attach Playback Logs"
+                        } else {
+                            "Attach Playback & System Logs (Shizuku)"
+                        }
+                    )
                 }
             }
 

@@ -4,15 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.ParcelFileDescriptor
+import android.os.Build
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import moe.shizuku.server.IShizukuService
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import rikka.shizuku.Shizuku
@@ -159,77 +159,28 @@ object ShizukuAppUpdater {
      * Streams the downloaded APK over stdin to `pm install -r -S <size>` via Shizuku's
      * privileged binder service, avoiding shared-storage or FileProvider URI restrictions.
      */
-    suspend fun installApkSilentlyWithShizuku(apkFile: File): Result<String> =
-        withContext(Dispatchers.IO) {
-            var process: moe.shizuku.server.IRemoteProcess? = null
-            try {
-                if (getShizukuStatus() != ShizukuStatus.READY) {
-                    return@withContext Result.failure(
-                        IllegalStateException("Shizuku permission is required or service is not running")
-                    )
-                }
-                if (!apkFile.exists() || apkFile.length() <= 0L) {
-                    return@withContext Result.failure(
-                        IllegalArgumentException("Downloaded APK is missing or empty")
-                    )
-                }
-
-                val service = IShizukuService.Stub.asInterface(Shizuku.getBinder())
-                    ?: return@withContext Result.failure(
-                        IllegalStateException("Shizuku binder unavailable")
-                    )
-
-                val command = arrayOf("pm", "install", "-r", "-S", apkFile.length().toString())
-                process = service.newProcess(command, null, null)
-                    ?: return@withContext Result.failure(
-                        IllegalStateException("Failed to start Shizuku installer process")
-                    )
-
-                val stdoutBuilder = StringBuilder()
-                val stderrBuilder = StringBuilder()
-
-                val stdoutThread = thread(start = true, name = "shizuku-pm-stdout") {
-                    ParcelFileDescriptor.AutoCloseInputStream(process.inputStream)
-                        .bufferedReader()
-                        .use { reader -> stdoutBuilder.append(reader.readText()) }
-                }
-                val stderrThread = thread(start = true, name = "shizuku-pm-stderr") {
-                    ParcelFileDescriptor.AutoCloseInputStream(process.errorStream)
-                        .bufferedReader()
-                        .use { reader -> stderrBuilder.append(reader.readText()) }
-                }
-
-                ParcelFileDescriptor.AutoCloseOutputStream(process.outputStream).use { out ->
-                    apkFile.inputStream().use { input ->
-                        input.copyTo(out)
-                    }
-                    out.flush()
-                }
-
-                val exitCode = process.waitFor()
-                stdoutThread.join(3000)
-                stderrThread.join(3000)
-
-                val combined = (stdoutBuilder.toString() + "\n" + stderrBuilder.toString()).trim()
-                if (exitCode == 0 && (combined.isEmpty() || combined.contains("Success", ignoreCase = true))) {
-                    Result.success(combined.ifEmpty { "Success" })
-                } else {
-                    Result.failure(
-                        IllegalStateException(
-                            combined.ifEmpty { "pm install exited with code $exitCode" }
-                        )
-                    )
-                }
-            } catch (t: Throwable) {
-                Result.failure(t)
-            } finally {
-                try {
-                    process?.destroy()
-                } catch (_: Throwable) {
-                }
-                apkFile.delete()
+    suspend fun installApkSilentlyWithShizuku(apkFile: File): Result<String> {
+        try {
+            if (!apkFile.exists() || apkFile.length() <= 0L) {
+                return Result.failure(IllegalArgumentException("Downloaded APK is missing or empty"))
             }
+            val result = ShizukuShellHelper.runCommand(
+                command = arrayOf("pm", "install", "-r", "-S", apkFile.length().toString()),
+                stdinFile = apkFile
+            ).getOrElse { return Result.failure(it) }
+
+            val combined = result.combinedOutput
+            return if (result.exitCode == 0 && (combined.isEmpty() || combined.contains("Success", ignoreCase = true))) {
+                Result.success(combined.ifEmpty { "Success" })
+            } else {
+                Result.failure(
+                    IllegalStateException(combined.ifEmpty { "pm install exited with code ${result.exitCode}" })
+                )
+            }
+        } finally {
+            apkFile.delete()
         }
+    }
 
     fun openReleaseUrl(context: Context, url: String) {
         try {
@@ -239,6 +190,42 @@ object ShizukuAppUpdater {
             context.startActivity(intent)
         } catch (_: Throwable) {
         }
+    }
+
+    internal fun selectBestApkAsset(
+        assets: JsonArray,
+        supportedAbis: List<String> = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty()
+    ): JsonObject? {
+        val apkAssets = assets.mapNotNull { el ->
+            val obj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val name = obj.get("name")?.asString.orEmpty()
+            val url = obj.get("browser_download_url")?.asString.orEmpty()
+            if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://", ignoreCase = true)) {
+                obj
+            } else {
+                null
+            }
+        }
+        if (apkAssets.isEmpty()) return null
+
+        for (abi in supportedAbis) {
+            val tokens = when (abi.lowercase()) {
+                "arm64-v8a" -> listOf("arm64-v8a", "arm64")
+                "armeabi-v7a" -> listOf("armeabi-v7a", "armeabi", "arm32")
+                else -> listOf(abi.lowercase())
+            }
+            val match = apkAssets.firstOrNull { obj ->
+                val lower = obj.get("name")?.asString.orEmpty().lowercase()
+                tokens.any { token ->
+                    Regex("(?:^|[-.])${Regex.escape(token)}(?:[-.]|$)").containsMatchIn(lower)
+                }
+            }
+            if (match != null) return match
+        }
+
+        return apkAssets.firstOrNull { obj ->
+            obj.get("name")?.asString.orEmpty().contains("universal", ignoreCase = true)
+        } ?: apkAssets.first()
     }
 
     /**
@@ -258,15 +245,12 @@ object ShizukuAppUpdater {
             if (obj.get("draft")?.asBoolean == true) continue
 
             val assets = obj.getAsJsonArray("assets") ?: continue
-            val apkAsset = assets.firstOrNull { assetEl ->
-                val name = assetEl.asJsonObject.get("name")?.asString.orEmpty()
-                name.endsWith(".apk", ignoreCase = true)
-            }?.asJsonObject ?: continue
+            val apkAsset = selectBestApkAsset(assets) ?: continue
 
             val tagName = obj.get("tag_name")?.asString?.trim().orEmpty()
             val htmlUrl = obj.get("html_url")?.asString?.trim().orEmpty()
             val downloadUrl = apkAsset.get("browser_download_url")?.asString?.trim().orEmpty()
-            if (tagName.isEmpty() || downloadUrl.isEmpty()) continue
+            if (tagName.isEmpty() || !downloadUrl.startsWith("https://", ignoreCase = true)) continue
 
             candidates += GitHubApkRelease(
                 tagName = tagName,

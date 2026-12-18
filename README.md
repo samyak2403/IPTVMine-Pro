@@ -87,7 +87,11 @@ graph TD
 - **Local Downloads**: Manage offline VOD downloads with progress tracking and storage control.
 - **Watch History & Bookmarks**: Keep track of recently played channels, movies, and current playback resume positions.
 - **Mobile-TV Pairing**: Scan and pair with your Android TV module to synchronize and cast provider content.
-- **Optional Shizuku Silent Updater**: In **Settings > About App**, check for GitHub Releases updates and install new APKs silently via [Shizuku](https://shizuku.rikka.app/) without manual package installer prompts (falls back to the release page when Shizuku is inactive).
+- **Optional Shizuku System Integrations**: When [Shizuku](https://shizuku.rikka.app/) is active, IPTVMine Pro unlocks rootless privileged capabilities beyond standard app permissions:
+  - **System-Wide Private DNS (DoT)** (`Settings > More Settings > DNS over HTTPS`): Apply Cloudflare, Google, AdGuard, or custom DNS-over-TLS hostnames globally across WebView and Android TV (where system Private DNS settings are often hidden).
+  - **Doze & Background Whitelist** (`Settings > More Settings > Unrestricted Background`): Exempt background downloads and streaming from Doze/AppOps throttling without root.
+  - **Playback & System Diagnostics** (`Settings > Help > Report a Bug`): Capture redacted recent `logcat` output across media/network layers for bug reports.
+  - **Silent In-App Updates** (`Settings > About App`): Stream GitHub Release APKs via Shizuku without installer prompts (falls back to browser download when Shizuku is inactive).
 
 ### 📺 Android TV Experience (`television`)
 - **Leanback Engine & Compose**: Fluid 10ft user interface tailored for standard remote control D-pads.
@@ -113,7 +117,7 @@ graph TD
 - **Async Execution**: [Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html) & Flow
 - **Image Loading**: [Coil](https://coil-kt.github.io/coil/)
 - **Animations**: [Lottie for Compose](https://github.com/airbnb/lottie-android)
-- **Privileged Updates (Optional)**: [Shizuku API](https://github.com/RikkaApps/Shizuku-API)
+- **Privileged System Integration (Optional)**: [Shizuku API](https://github.com/RikkaApps/Shizuku-API) (System Private DNS, Doze Whitelist, Logcat Diagnostics, Silent Updates)
 
 ---
 

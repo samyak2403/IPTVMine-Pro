@@ -1,5 +1,6 @@
 package com.samyak.iptvminepro
 
+import com.google.gson.JsonParser
 import com.samyak.iptvminepro.update.ShizukuAppUpdater
 import com.samyak.iptvminepro.update.ShizukuStatus
 import org.junit.Assert.assertEquals
@@ -136,5 +137,33 @@ class ShizukuAppUpdaterTest {
     @Test
     fun getShizukuStatus_returnsNotRunningOutsideAndroidRuntime() {
         assertEquals(ShizukuStatus.NOT_RUNNING, ShizukuAppUpdater.getShizukuStatus())
+    }
+
+    @Test
+    fun selectBestApkAsset_matchesDeviceAbiThenUniversalAndRequiresHttps() {
+        val assetsJson = """
+            [
+              { "name": "IPTVMinePro-1.1.5-x86_64-release.apk", "browser_download_url": "https://example.com/x86_64.apk" },
+              { "name": "IPTVMinePro-1.1.5-universal-release.apk", "browser_download_url": "https://example.com/universal.apk" },
+              { "name": "IPTVMinePro-1.1.5-arm64-release.apk", "browser_download_url": "https://example.com/arm64.apk" }
+            ]
+        """.trimIndent()
+        val assets = JsonParser.parseString(assetsJson).asJsonArray
+
+        val arm64Pick = ShizukuAppUpdater.selectBestApkAsset(assets, listOf("arm64-v8a", "armeabi-v7a"))
+        assertEquals("IPTVMinePro-1.1.5-arm64-release.apk", arm64Pick?.get("name")?.asString)
+
+        val fallbackPick = ShizukuAppUpdater.selectBestApkAsset(assets, listOf("armeabi-v7a"))
+        assertEquals("IPTVMinePro-1.1.5-universal-release.apk", fallbackPick?.get("name")?.asString)
+
+        val x86FallbackPick = ShizukuAppUpdater.selectBestApkAsset(assets, listOf("x86"))
+        assertEquals("IPTVMinePro-1.1.5-universal-release.apk", x86FallbackPick?.get("name")?.asString)
+
+        val insecureJson = """
+            [
+              { "name": "IPTVMinePro-1.1.5-arm64-release.apk", "browser_download_url": "http://example.com/arm64.apk" }
+            ]
+        """.trimIndent()
+        assertNull(ShizukuAppUpdater.selectBestApkAsset(JsonParser.parseString(insecureJson).asJsonArray, listOf("arm64-v8a")))
     }
 }

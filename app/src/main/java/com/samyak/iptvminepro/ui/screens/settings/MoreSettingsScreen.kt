@@ -1,5 +1,6 @@
 package com.samyak.iptvminepro.ui.screens.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,12 +10,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +31,11 @@ import com.samyak.iptvminepro.network.DnsMode
 import com.samyak.iptvminepro.network.DnsPreferenceManager
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
+import com.samyak.iptvminepro.update.ShizukuAppUpdater
+import com.samyak.iptvminepro.update.ShizukuStatus
+import com.samyak.iptvminepro.update.ShizukuSystemTools
+import com.samyak.iptvminepro.update.rememberShizukuStatus
+import kotlinx.coroutines.launch
 
 @Composable
 fun MoreSettingsScreen(
@@ -61,6 +72,10 @@ fun MoreSettingsScreen(
     val tvColumns by GridLayoutPreferenceManager.observeTvColumns(context)
     val movieColumns by GridLayoutPreferenceManager.observeMovieColumns(context)
     val currentDnsMode = DnsPreferenceManager.getMode(context)
+    val scope = rememberCoroutineScope()
+    val shizukuStatus by rememberShizukuStatus()
+    var isBatteryExempt by remember { mutableStateOf(ShizukuSystemTools.isIgnoringBatteryOptimizations(context)) }
+    var isUpdatingBattery by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -132,6 +147,66 @@ fun MoreSettingsScreen(
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToDnsSettings
+            )
+        }
+
+        // 5. Background & Power (Shizuku)
+        SettingsSection(title = "Power & Background (Shizuku)") {
+            val statusTint = if (isBatteryExempt) Color(0xFF34C759) else Color(0xFFFF9500)
+            val statusText = when {
+                isUpdatingBattery -> "Updating..."
+                isBatteryExempt -> "Unrestricted"
+                else -> "Optimized"
+            }
+            val subtitleText = when (shizukuStatus) {
+                ShizukuStatus.NOT_RUNNING -> "Exempt app from Doze so downloads run smoothly. Start Shizuku to toggle."
+                ShizukuStatus.PERMISSION_REQUIRED -> "Tap to grant Shizuku permission for background download exemption."
+                ShizukuStatus.READY -> if (isBatteryExempt) {
+                    "Exempt from Doze throttling via Shizuku. Tap to restore default."
+                } else {
+                    "Tap to exempt background downloads from Doze via Shizuku."
+                }
+            }
+            SettingsNavigationCard(
+                title = "Unrestricted Background",
+                subtitle = subtitleText,
+                icon = Icons.Filled.BatteryChargingFull,
+                iconTint = statusTint,
+                trailingText = statusText,
+                statusDotColor = statusTint,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                onClick = {
+                    if (isUpdatingBattery) return@SettingsNavigationCard
+                    when (shizukuStatus) {
+                        ShizukuStatus.NOT_RUNNING -> {
+                            Toast.makeText(context, "Start Shizuku first to toggle battery optimization", Toast.LENGTH_SHORT).show()
+                        }
+                        ShizukuStatus.PERMISSION_REQUIRED -> {
+                            ShizukuAppUpdater.requestPermission()
+                        }
+                        ShizukuStatus.READY -> {
+                            scope.launch {
+                                isUpdatingBattery = true
+                                val targetExempt = !isBatteryExempt
+                                val result = ShizukuSystemTools.setBatteryOptimizationExempt(context, targetExempt)
+                                isUpdatingBattery = false
+                                isBatteryExempt = ShizukuSystemTools.isIgnoringBatteryOptimizations(context)
+                                result.onSuccess { exempt ->
+                                    Toast.makeText(
+                                        context,
+                                        if (exempt) "Added to battery whitelist via Shizuku" else "Restored default battery optimization",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Shizuku command failed", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                }
             )
         }
 

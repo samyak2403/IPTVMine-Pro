@@ -54,6 +54,10 @@ import com.samyak.iptvminepro.network.DnsMode
 import com.samyak.iptvminepro.network.DnsPreferenceManager
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
+import com.samyak.iptvminepro.update.ShizukuAppUpdater
+import com.samyak.iptvminepro.update.ShizukuStatus
+import com.samyak.iptvminepro.update.ShizukuSystemTools
+import com.samyak.iptvminepro.update.rememberShizukuStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -94,6 +98,9 @@ fun DnsSettingsScreen(
     var testResult by remember { mutableStateOf<String?>(null) }
     var testSuccess by remember { mutableStateOf<Boolean?>(null) }
     var activeTestJob by remember { mutableStateOf<Job?>(null) }
+    val shizukuStatus by rememberShizukuStatus()
+    var systemDnsState by remember { mutableStateOf(ShizukuSystemTools.getSystemPrivateDnsState(context)) }
+    var isApplyingSystemDns by remember { mutableStateOf(false) }
 
     fun runTest(mode: DnsMode, url: String? = null) {
         activeTestJob?.cancel()
@@ -206,6 +213,133 @@ fun DnsSettingsScreen(
             lineHeight = 17.sp,
             modifier = Modifier.padding(horizontal = 12.dp)
         )
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        Text(
+            text = "SYSTEM PRIVATE DNS (SHIZUKU)",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.6.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+        )
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cardColor,
+            border = BorderStroke(0.75.dp, borderColor),
+            shadowElevation = if (isDark) 0.dp else 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "System-Wide Encrypted DNS",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Current system mode: ${systemDnsState.summary}. Applies DNS over TLS across WebView and Android TV without root.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 17.sp
+                )
+                if (systemDnsState.isSupported) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    when (shizukuStatus) {
+                        ShizukuStatus.NOT_RUNNING -> {
+                            Text(
+                                text = "Shizuku service is not running. Start Shizuku to configure system Private DNS.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        ShizukuStatus.PERMISSION_REQUIRED -> {
+                            Button(
+                                onClick = { ShizukuAppUpdater.requestPermission() },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Grant Shizuku Permission")
+                            }
+                        }
+                        ShizukuStatus.READY -> {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            isApplyingSystemDns = true
+                                            val result = ShizukuSystemTools.applySystemPrivateDns(currentMode, customUrl)
+                                            isApplyingSystemDns = false
+                                            systemDnsState = ShizukuSystemTools.getSystemPrivateDnsState(context)
+                                            result.onSuccess { applied ->
+                                                Toast.makeText(
+                                                    context,
+                                                    "System Private DNS set to $applied",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    err.message ?: "Failed to update system DNS",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isApplyingSystemDns,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (isApplyingSystemDns) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    Text(
+                                        text = if (currentMode == DnsMode.OFF) {
+                                            "Reset to Automatic"
+                                        } else {
+                                            "Apply System-Wide"
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (systemDnsState.mode.equals("hostname", ignoreCase = true) && currentMode != DnsMode.OFF) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                isApplyingSystemDns = true
+                                                val result = ShizukuSystemTools.applySystemPrivateDns(DnsMode.OFF, "")
+                                                isApplyingSystemDns = false
+                                                systemDnsState = ShizukuSystemTools.getSystemPrivateDnsState(context)
+                                                result.onSuccess {
+                                                    Toast.makeText(context, "System Private DNS reset to Automatic", Toast.LENGTH_SHORT).show()
+                                                }.onFailure { err ->
+                                                    Toast.makeText(context, err.message ?: "Failed to reset DNS", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        },
+                                        enabled = !isApplyingSystemDns,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Reset")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(24.dp))
     }
