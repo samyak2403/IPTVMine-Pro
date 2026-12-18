@@ -183,6 +183,8 @@
     <string name="setting_grid_layout">Cards Per Row</string>
     <string name="section_more_settings">More Settings</string>
     <string name="setting_more_settings">More Settings</string>
+    <string name="section_help">Help</string>
+    <string name="setting_help">Help</string>
 
     <!-- Contributors & Developer Profile -->
     <string name="section_contributors">Contributors</string>

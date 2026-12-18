@@ -105,6 +105,7 @@ import com.samyak.iptvminepro.ui.screens.settings.SpeedTestScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.HelpScreen
 import com.samyak.iptvminepro.ui.screens.settings.MoreSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.ThemeSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
@@ -116,6 +117,7 @@ import com.samyak.iptvminepro.ui.screens.movies.MoviesScreen
 import com.samyak.iptvminepro.ui.screens.settings.DownloadsScreen
 import com.samyak.iptvminepro.ui.screens.settings.WatchHistoryScreen
 import com.samyak.iptvminepro.ui.screens.settings.LegalDocumentScreen
+import com.samyak.iptvminepro.ui.screens.settings.LegalScreen
 import com.samyak.iptvminepro.ui.screens.common.NoInternetScreen
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
@@ -229,6 +231,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object BugReport : Screen("bug_report", "Report Bug", { })
     object WatchHistory : Screen("watch_history", "Watch History", { })
     object Legal : Screen("legal?docType={docType}", "Legal Information", { })
+    object LegalMenu : Screen("legal_menu", "Legal", { })
     object Support : Screen("support", "Support", { })
     object Donate : Screen("donate", "Donate", { })
     object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
@@ -237,6 +240,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object TmdbApiKeySettings : Screen("tmdb_api_key_settings", "TMDB API Key", { })
     object GridLayoutSettings : Screen("grid_layout_settings", "Cards Per Row", { })
     object MoreSettings : Screen("more_settings", "More Settings", { })
+    object Help : Screen("help", "Help", { })
     object ThemeSettings : Screen("theme_settings", "Theme Settings", { })
 }
 
@@ -280,6 +284,7 @@ fun MainApp() {
         currentRoute != Screen.BugReport.route &&
         currentRoute != Screen.WatchHistory.route &&
         currentRoute != Screen.Legal.route &&
+        currentRoute != Screen.LegalMenu.route &&
         currentRoute != Screen.VideoList.route &&
         currentRoute != Screen.DnsSettings.route &&
         currentRoute != Screen.SpeedTest.route &&
@@ -287,6 +292,7 @@ fun MainApp() {
         currentRoute != Screen.TmdbApiKeySettings.route &&
         currentRoute != Screen.GridLayoutSettings.route &&
         currentRoute != Screen.MoreSettings.route &&
+        currentRoute != Screen.Help.route &&
         currentRoute != Screen.ThemeSettings.route
 
     LaunchedEffect(currentRoute) {
@@ -654,6 +660,7 @@ fun MainApp() {
                                 Screen.TmdbApiKeySettings.route -> "TMDB API Key"
                                 Screen.GridLayoutSettings.route -> "Cards Per Row"
                                 Screen.MoreSettings.route -> "More Settings"
+                                Screen.Help.route -> "Help"
                                 Screen.ThemeSettings.route -> "Theme Settings"
                                 Screen.CategoryDetail.route -> categoryName ?: "Category"
                                 Screen.Downloads.route -> "Downloads"
@@ -669,6 +676,7 @@ fun MainApp() {
                                         else -> "Legal Information"
                                     }
                                 }
+                                Screen.LegalMenu.route -> "Legal"
                                 else -> "IPTV Mine Pro"
                             }
                             Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -709,12 +717,14 @@ fun MainApp() {
                             currentRoute == Screen.BugReport.route ||
                             currentRoute == Screen.WatchHistory.route ||
                             currentRoute == Screen.Legal.route ||
+                            currentRoute == Screen.LegalMenu.route ||
                             currentRoute == Screen.DnsSettings.route ||
                             currentRoute == Screen.SpeedTest.route ||
                             currentRoute == Screen.DetailBackgroundSettings.route ||
                             currentRoute == Screen.TmdbApiKeySettings.route ||
                             currentRoute == Screen.GridLayoutSettings.route ||
                             currentRoute == Screen.MoreSettings.route ||
+                            currentRoute == Screen.Help.route ||
                             currentRoute == Screen.ThemeSettings.route
                         ) {
                             FilledIconButton(
@@ -826,12 +836,14 @@ fun MainApp() {
                             currentRoute != Screen.BugReport.route &&
                             currentRoute != Screen.WatchHistory.route &&
                             currentRoute != Screen.Legal.route &&
+                            currentRoute != Screen.LegalMenu.route &&
                             currentRoute != Screen.DnsSettings.route &&
                             currentRoute != Screen.SpeedTest.route &&
                             currentRoute != Screen.DetailBackgroundSettings.route &&
                             currentRoute != Screen.TmdbApiKeySettings.route &&
                             currentRoute != Screen.GridLayoutSettings.route &&
                             currentRoute != Screen.MoreSettings.route &&
+                            currentRoute != Screen.Help.route &&
                             currentRoute != Screen.ThemeSettings.route
                         ) {
                             IconButton(onClick = { 
@@ -963,14 +975,12 @@ fun MainApp() {
                 SettingsScreen(
                     onNavigateToProviders = { navController.navigate(Screen.ProviderList.route) },
                     onNavigateToExtensions = { navController.navigate(Screen.Extensions.route) },
-                    onNavigateToAbout = { navController.navigate(Screen.About.route) },
                     onNavigateToContributors = { navController.navigate(Screen.Contributors.route) },
                     onNavigateToDownloads = { navController.navigate(Screen.Downloads.route) },
-                    onNavigateToBugReport = { navController.navigate(Screen.BugReport.route) },
                     onNavigateToWatchHistory = { navController.navigate(Screen.WatchHistory.route) },
-                    onNavigateToLegal = { docType -> navController.navigate("legal?docType=$docType") },
-                    onNavigateToSupport = { navController.navigate(Screen.Support.route) },
+                    onNavigateToLegal = { navController.navigate(Screen.LegalMenu.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
+                    onNavigateToHelp = { navController.navigate(Screen.Help.route) },
                     onNavigateToMoreSettings = { navController.navigate(Screen.MoreSettings.route) },
                     onNavigateToThemeSettings = { navController.navigate(Screen.ThemeSettings.route) }
                 ) 
@@ -981,6 +991,18 @@ fun MainApp() {
                     onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) },
                     onNavigateToGridLayoutSettings = { navController.navigate(Screen.GridLayoutSettings.route) },
                     onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) }
+                )
+            }
+            composable(Screen.Help.route) {
+                HelpScreen(
+                    onNavigateToSupport = { navController.navigate(Screen.Support.route) },
+                    onNavigateToAbout = { navController.navigate(Screen.About.route) },
+                    onNavigateToBugReport = { navController.navigate(Screen.BugReport.route) }
+                )
+            }
+            composable(Screen.LegalMenu.route) {
+                LegalScreen(
+                    onNavigateToLegal = { docType -> navController.navigate("legal?docType=$docType") }
                 )
             }
             composable(Screen.DnsSettings.route) {

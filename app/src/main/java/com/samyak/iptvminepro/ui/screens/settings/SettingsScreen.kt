@@ -33,18 +33,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BrightnessMedium
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -87,8 +83,6 @@ private val BadgeOrange = Color(0xFFFF9500)
 private val BadgePurple = Color(0xFFAF52DE)
 private val BadgeIndigo = Color(0xFF5856D6)
 private val BadgePink = Color(0xFFFF2D55)
-private val BadgeRed = Color(0xFFFF3B30)
-private val BadgeSlate = Color(0xFF64748B)
 private val BadgeGray = Color(0xFF8E8E93)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -96,14 +90,12 @@ private val BadgeGray = Color(0xFF8E8E93)
 fun SettingsScreen(
     onNavigateToProviders: () -> Unit,
     onNavigateToExtensions: () -> Unit,
-    onNavigateToAbout: () -> Unit,
     onNavigateToContributors: () -> Unit,
     onNavigateToDownloads: () -> Unit,
-    onNavigateToBugReport: () -> Unit,
     onNavigateToWatchHistory: () -> Unit,
-    onNavigateToLegal: (String) -> Unit,
-    onNavigateToSupport: () -> Unit,
+    onNavigateToLegal: () -> Unit,
     onNavigateToDonate: () -> Unit,
+    onNavigateToHelp: () -> Unit,
     onNavigateToMoreSettings: () -> Unit,
     onNavigateToThemeSettings: () -> Unit
 ) {
@@ -245,28 +237,17 @@ fun SettingsScreen(
             )
         }
 
-        // 5. About Us
-        SettingsSection(title = stringResource(id = R.string.section_about)) {
+        // 5. Help
+        SettingsSection(title = stringResource(id = R.string.section_help)) {
             SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_about_app),
-                icon = Icons.Filled.Info,
-                iconTint = BadgeGray,
-                trailingText = if (appVersion.isNotBlank()) "v$appVersion" else null,
+                title = stringResource(id = R.string.setting_help),
+                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                iconTint = BadgeBlue,
                 cardBackground = cardBackground,
                 cardBorderColor = cardBorderColor,
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
-                onClick = onNavigateToAbout
-            )
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_report_bug),
-                icon = Icons.Filled.BugReport,
-                iconTint = BadgeRed,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToBugReport
+                onClick = onNavigateToHelp
             )
         }
 
@@ -282,20 +263,6 @@ fun SettingsScreen(
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
                 onClick = onNavigateToContributors
-            )
-        }
-
-        // 6. Support & Community
-        SettingsSection(title = stringResource(id = R.string.section_support)) {
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_support),
-                icon = Icons.AutoMirrored.Filled.HelpOutline,
-                iconTint = BadgeBlue,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = onNavigateToSupport
             )
         }
 
@@ -316,34 +283,14 @@ fun SettingsScreen(
         // 8. Legal
         SettingsSection(title = stringResource(id = R.string.section_legal)) {
             SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_privacy_policy),
-                icon = Icons.Filled.Security,
+                title = stringResource(id = R.string.section_legal),
+                icon = Icons.Filled.Gavel,
                 iconTint = BadgeIndigo,
                 cardBackground = cardBackground,
                 cardBorderColor = cardBorderColor,
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
-                onClick = { onNavigateToLegal("privacy") }
-            )
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_terms_conditions),
-                icon = Icons.Filled.Description,
-                iconTint = BadgeSlate,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = { onNavigateToLegal("terms") }
-            )
-            SettingsNavigationCard(
-                title = stringResource(id = R.string.setting_disclaimer),
-                icon = Icons.Filled.Warning,
-                iconTint = BadgeOrange,
-                cardBackground = cardBackground,
-                cardBorderColor = cardBorderColor,
-                isBlackTheme = isDarkSurface,
-                reducedMotion = reducedMotion,
-                onClick = { onNavigateToLegal("disclaimer") }
+                onClick = onNavigateToLegal
             )
         }
 
