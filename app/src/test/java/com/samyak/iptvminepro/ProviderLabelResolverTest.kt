@@ -76,12 +76,12 @@ class ProviderLabelResolverTest {
     }
 
     @Test
-    fun `falls back to provider type when URL is empty or unparseable`() {
+    fun `falls back to provider type when URL is empty or has no descriptive segment`() {
         val empty = ProviderLabelResolver.resolve(url = "", type = ProviderType.VEGA)
         assertEquals("VEGA", empty.badgeText)
         assertEquals(ProviderLabelSource.TYPE_FALLBACK, empty.source)
 
-        val ipOnly = ProviderLabelResolver.resolve(url = "http://127.0.0.1/index.m3u", type = ProviderType.IPTV)
+        val ipOnly = ProviderLabelResolver.resolve(url = "http://127.0.0.1/v2/12345", type = ProviderType.IPTV)
         assertEquals("IPTV", ipOnly.badgeText)
         assertEquals(ProviderLabelSource.TYPE_FALLBACK, ipOnly.source)
         assertTrue(ipOnly.badgeText.isNotEmpty())

@@ -3,11 +3,10 @@ package com.samyak.iptvminepro.utils
 import com.samyak.iptvminepro.model.ProviderLabel
 import com.samyak.iptvminepro.model.ProviderLabelSource
 import com.samyak.iptvminepro.model.ProviderType
-import kotlin.math.abs
 
 /**
  * Automatically derives a concise source label (e.g. VEGA, VERTEX, SAMYAK, IPTV)
- * from any provider URL or identifier.
+ * from any provider URL or identifier using structural URL rules.
  */
 object ProviderLabelResolver {
 
@@ -26,24 +25,9 @@ object ProviderLabelResolver {
         0xFF0EA5E9L  // Sky
     )
 
-    private val GENERIC_SUBDOMAINS = setOf(
-        "www", "raw", "cdn", "api", "app", "m", "dl", "files", "stream", "media", "static"
-    )
-
-    private val STRIPPABLE_SUFFIX_TOKENS = setOf(
-        "org", "dev", "official", "repo", "repos", "provider", "providers",
-        "extension", "extensions", "scraper", "scrapers", "app", "tv", "io"
-    )
-
-    private val GENERIC_PATH_SEGMENTS = setOf(
-        "index", "playlist", "manifest", "urls", "modflix", "channels",
-        "movies", "livetv", "master", "video", "stream", "raw", "main", "refs", "heads"
-    )
-
-    private val ACRONYMS = setOf("iptv", "vod", "tv", "hd", "uhd", "ott")
-
     private val IP_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
     private val TRAILING_DIGITS_REGEX = Regex("""^([a-zA-Z]{3,})\d+$""")
+    private val NON_DESCRIPTIVE_SEGMENT_REGEX = Regex("""^(?:\d+|v\d+|[a-f0-9]{16,})$""", RegexOption.IGNORE_CASE)
 
     fun resolve(url: String, type: ProviderType = ProviderType.IPTV): ProviderLabel {
         val trimmed = url.trim()
@@ -52,7 +36,7 @@ object ProviderLabelResolver {
         if (trimmed.startsWith("@")) {
             val cleaned = cleanCandidate(trimmed.removePrefix("@").substringBefore("/"))
             if (cleaned.isNotEmpty()) {
-                return buildLabel(cleaned, ProviderLabelSource.IDENTIFIER, type)
+                return buildLabel(cleaned, ProviderLabelSource.IDENTIFIER)
             }
         }
 
@@ -70,7 +54,7 @@ object ProviderLabelResolver {
         extractGitHostOwner(host, pathSegments)?.let { owner ->
             val cleaned = cleanCandidate(owner)
             if (cleaned.isNotEmpty()) {
-                return buildLabel(cleaned, ProviderLabelSource.REPOSITORY_OWNER, type)
+                return buildLabel(cleaned, ProviderLabelSource.REPOSITORY_OWNER)
             }
         }
 
@@ -78,18 +62,12 @@ object ProviderLabelResolver {
             val domainToken = extractPrimaryDomainLabel(host)
             val cleaned = cleanCandidate(domainToken)
             if (cleaned.isNotEmpty()) {
-                return buildLabel(cleaned, ProviderLabelSource.HOST_DOMAIN, type)
+                return buildLabel(cleaned, ProviderLabelSource.HOST_DOMAIN)
             }
         }
 
-        val pathCandidate = pathSegments.asReversed()
-            .map { it.substringBeforeLast('.') }
-            .firstOrNull { seg ->
-                val cleaned = cleanCandidate(seg)
-                cleaned.length >= 2 && cleaned.lowercase() !in GENERIC_PATH_SEGMENTS
-            }
-        if (pathCandidate != null) {
-            return buildLabel(cleanCandidate(pathCandidate), ProviderLabelSource.PATH_SEGMENT, type)
+        extractStructuralPathLabel(pathSegments)?.let { labelToken ->
+            return buildLabel(labelToken, ProviderLabelSource.PATH_SEGMENT)
         }
 
         return fallbackLabel(type)
@@ -107,58 +85,82 @@ object ProviderLabelResolver {
         else -> null
     }
 
-    private val SECOND_LEVEL_CCTLD = setOf("co", "com", "net", "org", "gov", "edu", "ac")
-
+    /**
+     * Extracts the registrable domain label structurally without a hardcoded subdomain list:
+     * handles multi-label ccTLDs (e.g. `.co.in`, `.com.au`) by checking for a 2-char TLD
+     * preceded by a short (<= 3 char) registry label.
+     */
     private fun extractPrimaryDomainLabel(host: String): String {
-        val parts = host.split('.').filter { it.isNotBlank() }.toMutableList()
-        while (parts.size > 2 && parts.first() in GENERIC_SUBDOMAINS) {
-            parts.removeAt(0)
-        }
-        if (parts.size >= 3 && parts.last().length == 2 && parts[parts.size - 2] in SECOND_LEVEL_CCTLD) {
-            parts.removeAt(parts.lastIndex)
-        }
+        val parts = host.split('.').filter { it.isNotBlank() }
         return when {
+            parts.size >= 3 && parts.last().length == 2 && parts[parts.size - 2].length <= 3 ->
+                parts[parts.size - 3]
             parts.size >= 2 -> parts[parts.size - 2]
             parts.size == 1 -> parts[0]
             else -> ""
         }
     }
 
+    /**
+     * Selects a label structurally from URL path segments without hardcoded filename blacklists:
+     * prefers descriptive directory segments over leaf files with extensions (e.g. `/sports/playlist.m3u` -> `SPORTS`),
+     * and skips purely numeric, version (`v2`), or hash-like segments.
+     */
+    private fun extractStructuralPathLabel(segments: List<String>): String? {
+        if (segments.isEmpty()) return null
+        val lastIsFile = segments.last().contains('.')
+        val directories = if (lastIsFile && segments.size > 1) segments.dropLast(1) else segments
+
+        val directoryCandidate = directories.asReversed()
+            .mapNotNull { seg -> cleanPathSegment(seg) }
+            .firstOrNull()
+        if (directoryCandidate != null) return directoryCandidate
+
+        if (lastIsFile) {
+            return cleanPathSegment(segments.last().substringBeforeLast('.'))
+        }
+        return null
+    }
+
+    private fun cleanPathSegment(rawSegment: String): String? {
+        val base = rawSegment.trim()
+        if (base.isEmpty() || NON_DESCRIPTIVE_SEGMENT_REGEX.matches(base)) return null
+        val cleaned = cleanCandidate(base)
+        return cleaned.takeIf { it.length >= 2 && !NON_DESCRIPTIVE_SEGMENT_REGEX.matches(it) }
+    }
+
     internal fun cleanCandidate(raw: String): String {
         val tokens = raw.trim()
             .split('-', '_', '.', ' ')
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toMutableList()
-
-        while (tokens.size > 1 && tokens.last().lowercase() in STRIPPABLE_SUFFIX_TOKENS) {
-            tokens.removeAt(tokens.lastIndex)
-        }
+            .filter { it.isNotEmpty() && !NON_DESCRIPTIVE_SEGMENT_REGEX.matches(it) }
+            .map { token ->
+                TRAILING_DIGITS_REGEX.matchEntire(token)?.groupValues?.get(1) ?: token
+            }
 
         if (tokens.isEmpty()) return ""
 
-        val cleanedTokens = tokens.map { token ->
-            TRAILING_DIGITS_REGEX.matchEntire(token)?.groupValues?.get(1) ?: token
+        val result = if (tokens.first().length >= 3) {
+            tokens.first()
+        } else {
+            tokens.joinToString("-")
         }
-        return cleanedTokens.joinToString("-").take(16).trimEnd('-')
+        return result.take(16).trimEnd('-')
     }
 
     private fun buildLabel(
         token: String,
-        source: ProviderLabelSource,
-        type: ProviderType
+        source: ProviderLabelSource
     ): ProviderLabel {
         val upper = token.uppercase()
-        val display = if (token.lowercase() in ACRONYMS) {
-            upper
-        } else {
-            token.lowercase().replaceFirstChar { it.uppercase() }
+        val display = token.split('-').joinToString("-") { part ->
+            part.lowercase().replaceFirstChar { it.uppercase() }
         }
         val colorHex = when (upper) {
             "VEGA" -> COLOR_VEGA
             "IPTV" -> COLOR_IPTV
             "VIDEO" -> COLOR_VIDEO
-            else -> PALETTE_HEX[abs(upper.hashCode()) % PALETTE_HEX.size]
+            else -> PALETTE_HEX[(upper.hashCode() and 0x7fffffff) % PALETTE_HEX.size]
         }
         return ProviderLabel(
             badgeText = upper,
