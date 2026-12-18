@@ -51,6 +51,7 @@ import com.samyak.iptvminepro.provider.ChannelsProvider
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
+import com.samyak.iptvminepro.utils.ProviderLabelResolver
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -433,6 +434,11 @@ private fun ProviderCard(
         mutableStateOf(provider.isActive)
     }
 
+    val resolvedLabel = remember(provider.url, provider.safeType) {
+        ProviderLabelResolver.resolve(provider.url, provider.safeType)
+    }
+    val labelColor = Color(resolvedLabel.accentHex)
+
     val typeColor = when (provider.safeType) {
         ProviderType.IPTV -> Color(0xFF26A69A)
         ProviderType.VEGA -> Color(0xFF8B5CF6)
@@ -530,13 +536,15 @@ private fun ProviderCard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = typeColor.copy(alpha = if (isBlackTheme || isDarkTheme) 0.18f else 0.12f)
+                            color = labelColor.copy(alpha = if (isBlackTheme || isDarkTheme) 0.18f else 0.12f)
                         ) {
                             Text(
-                                text = provider.safeType.name,
-                                color = typeColor,
+                                text = resolvedLabel.badgeText,
+                                color = labelColor,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
