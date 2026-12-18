@@ -1,7 +1,7 @@
 # 📺 IPTVMine Pro
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.1.5-00C2E0.svg?style=for-the-badge" alt="Version v1.1.5" />
+  <img src="https://img.shields.io/badge/Version-v1.1.6-00C2E0.svg?style=for-the-badge" alt="Version v1.1.6" />
   <img src="https://img.shields.io/badge/Unit_Tests-108_%2F_108_Passing-10B981.svg?style=for-the-badge" alt="Unit Tests 108 / 108 Passing" />
   <a href="https://developer.android.com/"><img src="https://img.shields.io/badge/Android-API_24%2B-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white" alt="Android API 24+" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16A34A.svg?style=for-the-badge" alt="License MIT" /></a>
