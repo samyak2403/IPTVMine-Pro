@@ -1,9 +1,12 @@
 package com.samyak.iptvminepro
 
+import androidx.compose.ui.graphics.Color
 import com.samyak.iptvminepro.model.ContributorTier
 import com.samyak.iptvminepro.model.DevSocialKind
+import com.samyak.iptvminepro.ui.screens.settings.roleBadgeStyle
 import com.samyak.iptvminepro.utils.ContributorUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -151,5 +154,17 @@ class ContributorsRepositoryTest {
         assertEquals(ContributorTier.ELITE, ContributorUtils.contributorTierFor(50))
         assertTrue(ContributorUtils.contributorTierFor(50).isVerified)
         assertEquals(ContributorTier.ELITE, ContributorUtils.contributorTierFor(1, isOwner = true))
+    }
+
+    @Test
+    fun `roleBadgeStyle gives Bug Hunter exact amber colors and shine`() {
+        val bugHunter = roleBadgeStyle("Bug Hunter", ContributorTier.STARTER, isDarkSurface = false)
+        assertEquals(Color(0xFFF59E0B), bugHunter.accentColor)
+        assertEquals(Color(0xFFFFF1D6), bugHunter.backgroundColor)
+        assertEquals(Color(0xFF995500), bugHunter.textColor)
+        assertTrue(bugHunter.isShiny)
+
+        val regular = roleBadgeStyle("Starter", ContributorTier.STARTER, isDarkSurface = false)
+        assertFalse(regular.isShiny)
     }
 }

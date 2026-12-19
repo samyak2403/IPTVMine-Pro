@@ -5,9 +5,15 @@ import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,7 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -350,6 +359,7 @@ fun ContributorsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeveloperCard(
     contributor: ContributorSummary,
@@ -373,7 +383,7 @@ private fun DeveloperCard(
     )
     val isOwner = contributor.login.equals(ContributorUtils.REPO_OWNER, ignoreCase = true)
     val tier = ContributorUtils.contributorTierFor(contributor.contributions, isOwner)
-    val roleColor = tier.accentColor()
+    val badgeStyle = roleBadgeStyle(contributor.roleLabel, tier, isDarkSurface)
 
     val cardShape = RoundedCornerShape(16.dp)
     Surface(
@@ -444,7 +454,7 @@ private fun DeveloperCard(
                         Icon(
                             imageVector = Icons.Rounded.Verified,
                             contentDescription = "Verified Contributor",
-                            tint = roleColor,
+                            tint = badgeStyle.accentColor,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -458,44 +468,41 @@ private fun DeveloperCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        color = roleColor.copy(alpha = if (isDarkSurface) 0.18f else 0.12f)
-                    ) {
-                        Text(
-                            text = contributor.roleLabel,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = roleColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                    ContributorRoleBadge(
+                        roleLabel = contributor.roleLabel,
+                        style = badgeStyle
+                    )
 
                     if (contributor.contributions > 0) {
                         Surface(
-                            shape = RoundedCornerShape(7.dp),
-                            color = if (isDarkSurface) Color(0xFF262629) else Color(0xFFF2F2F7)
+                            shape = ContributorBadgeShape,
+                            color = if (isDarkSurface) Color(0xFF262629) else Color(0xFFF2F2F7),
+                            border = BorderStroke(0.75.dp, cardBorder),
+                            modifier = Modifier.height(ContributorBadgeHeight)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Commit,
                                     contentDescription = null,
                                     tint = secondaryText,
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(12.5.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = "${contributor.contributions}",
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
+                                    letterSpacing = 0.1.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = secondaryText
+                                    color = secondaryText,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -707,6 +714,113 @@ internal fun rememberContributorsReducedMotion(): Boolean {
             ) == 0f
         } catch (_: Exception) {
             false
+        }
+    }
+}
+
+private val ContributorBadgeShape = RoundedCornerShape(100.dp)
+private val ContributorBadgeHeight = 26.dp
+
+internal data class RoleBadgeStyle(
+    val accentColor: Color,
+    val backgroundColor: Color,
+    val textColor: Color,
+    val borderColor: Color,
+    val isShiny: Boolean
+)
+
+internal fun roleBadgeStyle(
+    roleLabel: String,
+    tier: ContributorTier,
+    isDarkSurface: Boolean
+): RoleBadgeStyle {
+    if (roleLabel.equals("Bug Hunter", ignoreCase = true)) {
+        val accent = Color(0xFFF59E0B)
+        return RoleBadgeStyle(
+            accentColor = accent,
+            backgroundColor = if (isDarkSurface) accent.copy(alpha = 0.20f) else Color(0xFFFFF1D6),
+            textColor = if (isDarkSurface) Color(0xFFFBBF24) else Color(0xFF995500),
+            borderColor = accent.copy(alpha = if (isDarkSurface) 0.50f else 0.45f),
+            isShiny = true
+        )
+    }
+    val roleColor = tier.accentColor()
+    return RoleBadgeStyle(
+        accentColor = roleColor,
+        backgroundColor = roleColor.copy(alpha = if (isDarkSurface) 0.18f else 0.12f),
+        textColor = roleColor,
+        borderColor = roleColor.copy(alpha = if (isDarkSurface) 0.38f else 0.32f),
+        isShiny = false
+    )
+}
+
+@Composable
+internal fun ContributorRoleBadge(
+    roleLabel: String,
+    style: RoleBadgeStyle
+) {
+    val reducedMotion = rememberContributorsReducedMotion()
+    val shimmerProgress = if (style.isShiny && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "RoleBadgeShine")
+        transition.animateFloat(
+            initialValue = -0.55f,
+            targetValue = 1.65f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 1900,
+                    delayMillis = 1100,
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "RoleBadgeShineSweep"
+        ).value
+    } else {
+        null
+    }
+
+    Surface(
+        shape = ContributorBadgeShape,
+        color = style.backgroundColor,
+        border = BorderStroke(0.75.dp, style.borderColor),
+        modifier = Modifier.height(ContributorBadgeHeight)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(ContributorBadgeShape)
+                .then(
+                    if (shimmerProgress != null) {
+                        Modifier.drawWithContent {
+                            drawContent()
+                            val bandWidth = size.width * 0.45f
+                            val startX = shimmerProgress * (size.width + bandWidth) - bandWidth
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.52f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(startX, 0f),
+                                    end = Offset(startX + bandWidth, size.height)
+                                )
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            Text(
+                text = roleLabel,
+                fontSize = 11.5.sp,
+                letterSpacing = 0.1.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = style.textColor,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
         }
     }
 }

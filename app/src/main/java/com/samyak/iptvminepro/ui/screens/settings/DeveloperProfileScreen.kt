@@ -223,7 +223,7 @@ fun DeveloperProfileScreen(
 
                 val isOwner = profile.login.equals(ContributorUtils.REPO_OWNER, ignoreCase = true)
                 val tier = ContributorUtils.contributorTierFor(profile.contributions, isOwner)
-                val roleColor = tier.accentColor()
+                val badgeStyle = roleBadgeStyle(profile.roleLabel, tier, isDarkSurface)
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -242,7 +242,7 @@ fun DeveloperProfileScreen(
                         Icon(
                             imageVector = Icons.Rounded.Verified,
                             contentDescription = "Verified Contributor",
-                            tint = roleColor,
+                            tint = badgeStyle.accentColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -259,18 +259,10 @@ fun DeveloperProfileScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(100.dp),
-                    color = roleColor.copy(alpha = if (isDarkSurface) 0.18f else 0.12f)
-                ) {
-                    Text(
-                        text = profile.roleLabel,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = roleColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
+                ContributorRoleBadge(
+                    roleLabel = profile.roleLabel,
+                    style = badgeStyle
+                )
 
                 if (profile.contributions > 0 || profile.publicRepos > 0 || profile.followers > 0) {
                     Spacer(modifier = Modifier.height(16.dp))
