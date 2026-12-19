@@ -284,12 +284,8 @@ class SeekableMatroskaExtractor(
                     return this
                 }
 
-                override fun experimentalSetCodecsToParseWithinGopSampleDependencies(
-                    codecsToParseWithinGopSampleDependencies: Int
-                ): ExtractorsFactory {
-                    delegateFactory.experimentalSetCodecsToParseWithinGopSampleDependencies(
-                        codecsToParseWithinGopSampleDependencies
-                    )
+                override fun setParseHagcMetadata(parseHagcMetadata: Boolean): ExtractorsFactory {
+                    delegateFactory.setParseHagcMetadata(parseHagcMetadata)
                     return this
                 }
 

@@ -51,8 +51,15 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegMediaSourceFactory
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegSubtitleExtractorsFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.withFfmpegSubtitles
 import com.samyak.player.audio.DolbyAtmosDetector
 import com.samyak.player.dns.DnsPreferenceManager
 import com.samyak.player.net.Http403RetryPlanner
@@ -211,6 +218,9 @@ class PlayerActivity : AppCompatActivity() {
 
     // Track selector for quality control
     private var trackSelector: DefaultTrackSelector? = null
+    private var decoderManager: DecoderManager? = null
+    private var mediaDataSourceFactory: androidx.media3.datasource.DataSource.Factory? = null
+    private var hasTriedFfmpegExtractorFallback = false
     private var isDataSavingEnabled = false
 
     // Next-episode playback state.
@@ -277,6 +287,34 @@ class PlayerActivity : AppCompatActivity() {
             alreadyAttempted: Boolean,
             isResolving: Boolean
         ): Boolean = !alreadyAttempted && !isResolving && (ended || countdownFinished)
+
+        /**
+         * Determines which track type should fall back to FFmpeg after a decoder error,
+         * or null when the failing track is already using FFmpeg.
+         */
+        internal fun decideSoftwareDecoderFallback(
+            rendererTrackType: Int?,
+            videoIsFfmpeg: Boolean,
+            audioIsFfmpeg: Boolean
+        ): Int? = when (rendererTrackType) {
+            C.TRACK_TYPE_VIDEO -> if (!videoIsFfmpeg) C.TRACK_TYPE_VIDEO else null
+            C.TRACK_TYPE_AUDIO -> if (!audioIsFfmpeg) C.TRACK_TYPE_AUDIO else null
+            else -> when {
+                !videoIsFfmpeg -> C.TRACK_TYPE_VIDEO
+                !audioIsFfmpeg -> C.TRACK_TYPE_AUDIO
+                else -> null
+            }
+        }
+
+        internal fun shouldTryFfmpegExtractorFallback(
+            streamUrl: String?,
+            alreadyTried: Boolean,
+            hasDataSourceFactory: Boolean,
+            ffmpegAvailable: Boolean
+        ): Boolean = !alreadyTried &&
+            hasDataSourceFactory &&
+            ffmpegAvailable &&
+            !streamUrl.isNullOrBlank()
 
         /**
          * Checks whether the device hardware/platform decoders support HEVC Main 10 (10-bit).
@@ -480,6 +518,12 @@ class PlayerActivity : AppCompatActivity() {
         episodeResolution.invalidateAll()
         Log.d(TAG, "onNewIntent received with new stream intent")
         try {
+            try {
+                decoderManager?.detach()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error detaching decoder manager", e)
+            }
+            decoderManager = null
             stopProgressBarUpdates()
             releasePlayer()
         } catch (e: Exception) {
@@ -1332,17 +1376,20 @@ class PlayerActivity : AppCompatActivity() {
                 dataSourceFactory,
                 androidx.media3.datasource.rtmp.RtmpDataSource.Factory()
             )
+            mediaDataSourceFactory = rtmpAwareFactory
 
             // Maximise progressive-container support: constant-bitrate seeking for
-            // MP3/ADTS/AMR, full MPEG-TS audio stream detection (AC-3/E-AC-3/DTS), and
-            // chained SeekHead -> Cues Matroska seeking for EOF-tagged MKVs.
+            // MP3/ADTS/AMR, full MPEG-TS audio stream detection (AC-3/E-AC-3/DTS),
+            // NextLib native subtitle/font extraction (ASS/SSA libass, PGS, VobSub, DVB),
+            // and chained SeekHead -> Cues Matroska seeking for EOF-tagged MKVs.
             val baseExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
                 .setConstantBitrateSeekingEnabled(true)
                 .setConstantBitrateSeekingAlwaysEnabled(true)
                 .setTsExtractorFlags(
                     androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
                 )
-            val extractorsFactory = com.samyak.player.net.SeekableMatroskaExtractor.wrapFactory(baseExtractorsFactory)
+            val subtitleExtractorsFactory = FfmpegSubtitleExtractorsFactory(baseExtractorsFactory)
+            val extractorsFactory = com.samyak.player.net.SeekableMatroskaExtractor.wrapFactory(subtitleExtractorsFactory)
 
             // Buffer tuning matching Vega's snappy playback start & quick seek resume.
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -1355,7 +1402,10 @@ class PlayerActivity : AppCompatActivity() {
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 
+            val manager = DecoderManager(DecoderMode.AUTO, DecoderMode.AUTO)
+            decoderManager = manager
             val renderersFactory = NextRenderersFactory(this)
+                .setDecoderManager(manager)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
 
@@ -1374,8 +1424,10 @@ class PlayerActivity : AppCompatActivity() {
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(rtmpAwareFactory, extractorsFactory)
+                        .withFfmpegSubtitles(rtmpAwareFactory)
                 )
                 .build()
+            manager.attach(player!!)
 
             playerView.player = player
             playerView.keepScreenOn = true
@@ -1487,12 +1539,8 @@ class PlayerActivity : AppCompatActivity() {
                 override fun onPlayerError(error: PlaybackException) {
                     if (listenerPlayer !== player) return
                     retryDeadlineMs = null
-                    val decoderProblem =
-                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
-
-                    if (decoderProblem) {
+                    if (isDecoderError(error)) {
+                        if (tryFallbackToSoftwareDecoder(error)) return
                         Log.e("PlayerActivity", "Decoder error ${error.errorCodeName}: ${error.message}")
                         onDecoderUnsupported()
                     } else {
@@ -1879,6 +1927,7 @@ class PlayerActivity : AppCompatActivity() {
         playbackPosition = 0L
         hasRetriedPositionReset = false
         formatRetryIndex = -1
+        hasTriedFfmpegExtractorFallback = false
         triedHeaderWorkaround = false
         attemptedHeaderSignatures.clear()
         hasRefreshedCurrentStream = false
@@ -2463,6 +2512,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun resetPlaybackRetryState() {
         formatRetryIndex = -1
+        hasTriedFfmpegExtractorFallback = false
         triedHeaderWorkaround = false
         attemptedHeaderSignatures.clear()
         hasRefreshedCurrentStream = false
@@ -2474,13 +2524,71 @@ class PlayerActivity : AppCompatActivity() {
         showError("Unable to resume playback after trying alternate streams. Try another quality or provider.")
     }
 
-    private fun handlePlayerError(error: PlaybackException) {
-        val decoderProblem =
-            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+    private fun isDecoderError(error: PlaybackException): Boolean {
+        return error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
             error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+    }
 
-        if (decoderProblem) {
+    /**
+     * Switches the failing track type (video or audio) from hardware/platform MediaCodec
+     * to NextLib's bundled FFmpeg software decoder and re-prepares the current item.
+     */
+    private fun tryFallbackToSoftwareDecoder(error: PlaybackException): Boolean {
+        val activePlayer = player ?: return false
+        val manager = decoderManager ?: return false
+        if (!FfmpegLibrary.isAvailable()) return false
+
+        val exoError = error as? ExoPlaybackException
+        val rendererTrackType = if (
+            exoError != null &&
+            exoError.type == ExoPlaybackException.TYPE_RENDERER &&
+            exoError.rendererIndex in 0 until activePlayer.rendererCount
+        ) {
+            activePlayer.getRendererType(exoError.rendererIndex)
+        } else {
+            null
+        }
+
+        val targetTrackType = decideSoftwareDecoderFallback(
+            rendererTrackType = rendererTrackType,
+            videoIsFfmpeg = manager.videoMode == DecoderMode.FFMPEG,
+            audioIsFfmpeg = manager.audioMode == DecoderMode.FFMPEG
+        ) ?: return false
+
+        val resumePosition = if (!activePlayer.isCurrentMediaItemLive) {
+            activePlayer.currentPosition.takeIf { it > 0L } ?: playbackPosition
+        } else {
+            0L
+        }
+
+        progressBar.visibility = View.VISIBLE
+        errorTextView.visibility = View.GONE
+        playerView.visibility = View.VISIBLE
+
+        if (targetTrackType == C.TRACK_TYPE_AUDIO) {
+            Log.w(TAG, "Audio decoder failed (${error.errorCodeName}); falling back to FFmpeg software decoder")
+            manager.selectAudioDecoder(DecoderMode.FFMPEG)
+        } else {
+            Log.w(TAG, "Video decoder failed (${error.errorCodeName}); falling back to FFmpeg software decoder")
+            manager.selectVideoDecoder(DecoderMode.FFMPEG)
+        }
+
+        // DecoderManager.select() skips prepare() when playbackState is already STATE_IDLE (as in onPlayerError).
+        if (resumePosition > 0L) {
+            activePlayer.seekTo(resumePosition)
+        }
+        if (activePlayer.playbackState == Player.STATE_IDLE) {
+            activePlayer.prepare()
+        }
+        activePlayer.playWhenReady = playWhenReady
+        return true
+    }
+
+    private fun handlePlayerError(error: PlaybackException) {
+        if (isDecoderError(error)) {
+            if (tryFallbackToSoftwareDecoder(error)) return
             Log.e("PlayerActivity", "Decoder error ${error.errorCodeName}: ${error.message}")
             onDecoderUnsupported()
             return
@@ -2735,6 +2843,7 @@ class PlayerActivity : AppCompatActivity() {
         formatRetryIndex++
 
         if (formatRetryIndex >= formatRetryMimeTypes.size) {
+            if (tryFfmpegMediaSourceFallback(streamUrl)) return
             Log.e(TAG, "Exhausted all format options for stream")
             showFormatExhaustedError()
             return
@@ -2763,8 +2872,42 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun tryFfmpegMediaSourceFallback(streamUrl: String): Boolean {
+        val dataSources = mediaDataSourceFactory
+        val activePlayer = player
+        if (!shouldTryFfmpegExtractorFallback(
+                streamUrl = streamUrl,
+                alreadyTried = hasTriedFfmpegExtractorFallback,
+                hasDataSourceFactory = dataSources != null && activePlayer != null,
+                ffmpegAvailable = FfmpegLibrary.isAvailable()
+            )
+        ) {
+            return false
+        }
+        hasTriedFfmpegExtractorFallback = true
+        return try {
+            Log.d(TAG, "Falling back to FFmpeg progressive container extractor")
+            val mediaSource = FfmpegMediaSourceFactory(dataSources!!).createMediaSource(
+                MediaItem.fromUri(Uri.parse(streamUrl))
+            )
+            errorTextView.visibility = View.GONE
+            playerView.visibility = View.VISIBLE
+            progressBar.visibility = View.VISIBLE
+            activePlayer!!.apply {
+                clearMediaItems()
+                setMediaSource(mediaSource)
+                prepare()
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error preparing FFmpeg media source fallback: ${e.message}", e)
+            false
+        }
+    }
+
     private fun showFormatExhaustedError() {
         formatRetryIndex = -1
+        hasTriedFfmpegExtractorFallback = false
         // Before giving up, try the next mirror/quality for this item, if any.
         if (tryNextStreamCandidate()) return
         errorTextView.visibility = View.VISIBLE
@@ -2908,6 +3051,7 @@ class PlayerActivity : AppCompatActivity() {
         isUserScrubbing = false
         channelStreamUrl = cleanUrl
         formatRetryIndex = -1
+        hasTriedFfmpegExtractorFallback = false
         playbackPosition = 0L
         hasRetriedPositionReset = false
         if (!preserveNetworkReset) {
@@ -3528,6 +3672,13 @@ class PlayerActivity : AppCompatActivity() {
         retryDeadlineMs = null
         connectivityHandler.removeCallbacks(connectivityCheck)
         try {
+            try {
+                decoderManager?.detach()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error detaching decoder manager", e)
+            }
+            decoderManager = null
+            mediaDataSourceFactory = null
             stopProgressBarUpdates()
             player?.let { exoPlayer ->
                 try {
@@ -3575,6 +3726,12 @@ class PlayerActivity : AppCompatActivity() {
         try {
             stopPlaybackOwnership()
             connectivityHandler.removeCallbacksAndMessages(null)
+            try {
+                decoderManager?.detach()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error detaching decoder manager", e)
+            }
+            decoderManager = null
             stopProgressBarUpdates()
             releasePlayer()
             playerCookieJar.clearSession()

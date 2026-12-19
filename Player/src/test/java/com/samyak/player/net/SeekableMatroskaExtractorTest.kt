@@ -1,8 +1,14 @@
 package com.samyak.player.net
 
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.ForwardingExtractor
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.SubtitleParser
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeekableMatroskaExtractorTest {
@@ -61,5 +67,18 @@ class SeekableMatroskaExtractorTest {
         assertNotNull(cues)
         assertArrayEquals(longArrayOf(34306L, 233962L), cues!!.first)
         assertArrayEquals(longArrayOf(0L, 6_000_000L), cues.second)
+    }
+
+    @Test
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun `wrapFactory wraps ForwardingExtractor over MatroskaExtractor in SeekableMatroskaExtractor`() {
+        val matroska = MatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED)
+        val forwarded = object : ForwardingExtractor(matroska) {}
+        val wrappedFactory = SeekableMatroskaExtractor.wrapFactory(ExtractorsFactory { arrayOf<Extractor>(forwarded) })
+        val extractors = wrappedFactory.createExtractors()
+        assertTrue(
+            "Expected SeekableMatroskaExtractor around forwarded MatroskaExtractor",
+            extractors.single() is SeekableMatroskaExtractor
+        )
     }
 }
