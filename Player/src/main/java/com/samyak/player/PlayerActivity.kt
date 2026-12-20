@@ -31,10 +31,13 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.media.AudioManager
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -42,12 +45,16 @@ import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -168,9 +175,10 @@ class PlayerActivity : AppCompatActivity() {
     private val hideUnlockBtnRunnable = Runnable {
         if (::unlockBtn.isInitialized) unlockBtn.visibility = View.GONE
     }
-    private lateinit var repeatBtn: ImageButton
+    private lateinit var prevEpisodeCenterBtn: ImageButton
     private lateinit var prevBtn: ImageButton
     private lateinit var nextBtn: ImageButton
+    private lateinit var nextEpisodeCenterBtn: ImageButton
     private lateinit var nextEpisodeBtn: ImageButton
     private lateinit var nextEpisodeOverlay: View
     private lateinit var nextEpisodeFillProgress: ProgressBar
@@ -181,12 +189,28 @@ class PlayerActivity : AppCompatActivity() {
     private val hideDolbyAtmosRunnable = Runnable { hideDolbyAtmosBadgeAnimated() }
     private var lastAnnouncedAtmosTrackKey: String? = null
     private lateinit var videoTitle: TextView
+    private lateinit var videoSubtitle: TextView
+    private lateinit var videoTitleChevron: ImageView
+    private lateinit var titleContainer: View
+    private lateinit var moreBtn: ImageButton
     private lateinit var exoLiveText: TextView
     private lateinit var topController: LinearLayout
     private lateinit var bottomController: LinearLayout
-    private lateinit var audioTrackBtn: ImageButton
-    private lateinit var subtitleBtn: ImageButton
     private lateinit var videoQualityBtn: ImageButton
+    private lateinit var lockAction: View
+    private lateinit var fitAction: View
+    private lateinit var fitLabel: TextView
+    private lateinit var speedAction: View
+    private lateinit var speedLabel: TextView
+    private lateinit var sidePanelOverlay: View
+    private lateinit var sidePanelScroll: View
+    private lateinit var sidePanelContent: LinearLayout
+    private lateinit var bottomSubtitleAction: View
+    private lateinit var episodesAction: View
+    private lateinit var nextEpisodeAction: View
+    private lateinit var bottomQualityAction: View
+    private lateinit var qualityLabel: TextView
+    private lateinit var pipAction: View
 
     private var channelName: String? = null
     private var channelStreamUrl: String? = null
@@ -231,6 +255,9 @@ class PlayerActivity : AppCompatActivity() {
     private var isResolvingNextEpisode = false
     private var streamCandidates: ArrayList<StreamOption> = arrayListOf()
     private var currentStreamIndex = 0
+    private var qualityChoices: ArrayList<QualityChoice> = arrayListOf()
+    private var currentQualityIndex = -1
+    private var isSwitchingQuality = false
     private var triedHeaderWorkaround = false
     private val attemptedHeaderSignatures = HashSet<String>()
     private var hasRefreshedCurrentStream = false
@@ -240,6 +267,8 @@ class PlayerActivity : AppCompatActivity() {
     private var prefetchedEpisodeLink: String? = null
     private var prefetchedEpisodeStreams: ArrayList<StreamOption>? = null
     private var isPrefetchingNextEpisode = false
+    private var cachedEpisodeThumbUrl: String? = null
+    private var cachedEpisodeThumbBitmap: android.graphics.Bitmap? = null
     private var requestHeaders: Map<String, String> = emptyMap()
     private var requestUserAgent: String? = null
 
@@ -351,7 +380,9 @@ class PlayerActivity : AppCompatActivity() {
             scraperValue: String? = null,
             episodes: ArrayList<EpisodeItem>? = null,
             episodeIndex: Int = -1,
-            streamFallbacks: ArrayList<StreamOption>? = null
+            streamFallbacks: ArrayList<StreamOption>? = null,
+            qualityChoices: ArrayList<QualityChoice>? = null,
+            qualityIndex: Int = -1
         ) {
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 putExtra("channel_name", name)
@@ -367,6 +398,10 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 if (streamFallbacks != null && streamFallbacks.isNotEmpty()) {
                     putExtra("stream_fallbacks", streamFallbacks)
+                }
+                if (qualityChoices != null && qualityChoices.isNotEmpty()) {
+                    putExtra("quality_choices", qualityChoices)
+                    putExtra("quality_index", qualityIndex)
                 }
                 if (headers != null) {
                     val bundle = Bundle()
@@ -440,7 +475,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun normalizeStreamOption(option: StreamOption): StreamOption {
         val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(option.url, option.headers)
-        return StreamOption(cleanUrl, mergedHeaders)
+        return StreamOption(cleanUrl, mergedHeaders, option.label)
     }
 
     private fun parseIntentData(intent: Intent?) {
@@ -469,6 +504,11 @@ class PlayerActivity : AppCompatActivity() {
         @Suppress("UNCHECKED_CAST", "DEPRECATION")
         val eps = intent?.getSerializableExtra("episodes") as? ArrayList<EpisodeItem>
         episodeList = eps ?: arrayListOf()
+        @Suppress("UNCHECKED_CAST", "DEPRECATION")
+        val qChoices = intent?.getSerializableExtra("quality_choices") as? ArrayList<QualityChoice>
+        qualityChoices = qChoices ?: arrayListOf()
+        currentQualityIndex = intent?.getIntExtra("quality_index", -1) ?: -1
+        isSwitchingQuality = false
         @Suppress("UNCHECKED_CAST", "DEPRECATION")
         val fallbacks = intent?.getSerializableExtra("stream_fallbacks") as? ArrayList<StreamOption>
         streamCandidates = ArrayList((fallbacks ?: emptyList()).map(::normalizeStreamOption))
@@ -549,12 +589,14 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         if (ownsPlayback) setupPlayer()
-        if (::nextEpisodeBtn.isInitialized) nextEpisodeBtn.isEnabled = true
+        if (::nextEpisodeAction.isInitialized) nextEpisodeAction.isEnabled = true
         updateNextEpisodeButtonVisibility()
+        updateTopSubtitle()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyEdgeToEdgeCutoutMode()
         setContentView(R.layout.activity_player)
 
         parseIntentData(intent)
@@ -576,7 +618,6 @@ class PlayerActivity : AppCompatActivity() {
         setupFullScreenButton()
         setupPlayPauseButton()
         setupNavigationButtons()
-        setupRepeatButton()
 
         isFullScreen = true
         // Don't change orientation on TV - it's always landscape
@@ -592,6 +633,7 @@ class PlayerActivity : AppCompatActivity() {
                 videoTitle.isSelected = true
             }
         }
+        updateTopSubtitle()
 
         // Setup TV-specific features
         if (isTvMode) {
@@ -613,6 +655,10 @@ class PlayerActivity : AppCompatActivity() {
         nextEpisodeFillProgress = findViewById(R.id.nextEpisodeFillProgress)
         nextEpisodeText = findViewById(R.id.nextEpisodeText)
         nextEpisodeOverlay.setOnClickListener { playNextEpisode() }
+        sidePanelOverlay = findViewById(R.id.sidePanelOverlay)
+        sidePanelScroll = findViewById(R.id.sidePanelScroll)
+        sidePanelContent = findViewById(R.id.sidePanelContent)
+        sidePanelOverlay.setOnClickListener { hideSidePanelOverlay() }
         dolbyAtmosBadge = findViewById(R.id.dolbyAtmosBadge)
         unlockBtn = findViewById(R.id.unlockBtn)
         unlockBtn.setOnClickListener { toggleScreenLock(false) }
@@ -631,17 +677,39 @@ class PlayerActivity : AppCompatActivity() {
         playPauseBtn = playerView.findViewById(R.id.playPauseBtn)
         fullScreenBtn = playerView.findViewById(R.id.fullScreenBtn)
         lockBtn = playerView.findViewById(R.id.lockBtn)
-        lockBtn.setOnClickListener { toggleScreenLock(true) }
-        repeatBtn = playerView.findViewById(R.id.repeatBtn)
+        lockAction = playerView.findViewById(R.id.lockAction)
+        lockAction.setOnClickListener { toggleScreenLock(true) }
+        fitAction = playerView.findViewById(R.id.fitAction)
+        fitLabel = playerView.findViewById(R.id.fitLabel)
+        speedAction = playerView.findViewById(R.id.speedAction)
+        speedLabel = playerView.findViewById(R.id.speedLabel)
+        speedAction.setOnClickListener { showPlaybackSpeedDialog() }
+        bottomSubtitleAction = playerView.findViewById(R.id.bottomSubtitleAction)
+        bottomSubtitleAction.setOnClickListener { showSubtitleTrackSelector() }
+        episodesAction = playerView.findViewById(R.id.episodesAction)
+        episodesAction.setOnClickListener { showEpisodesSelector() }
+        nextEpisodeAction = playerView.findViewById(R.id.nextEpisodeAction)
+        bottomQualityAction = playerView.findViewById(R.id.bottomQualityAction)
+        qualityLabel = playerView.findViewById(R.id.qualityLabel)
+        pipAction = playerView.findViewById(R.id.pipAction)
+
+        prevEpisodeCenterBtn = playerView.findViewById(R.id.prevEpisodeCenterBtn)
         prevBtn = playerView.findViewById(R.id.prevBtn)
         nextBtn = playerView.findViewById(R.id.nextBtn)
+        nextEpisodeCenterBtn = playerView.findViewById(R.id.nextEpisodeCenterBtn)
         nextEpisodeBtn = playerView.findViewById(R.id.nextEpisodeBtn)
         videoTitle = playerView.findViewById(R.id.videoTitle)
+        videoSubtitle = playerView.findViewById(R.id.videoSubtitle)
+        videoTitleChevron = playerView.findViewById(R.id.videoTitleChevron)
+        titleContainer = playerView.findViewById(R.id.titleContainer)
+        titleContainer.setOnClickListener {
+            if (episodeList.isNotEmpty()) showEpisodesSelector()
+        }
+        moreBtn = playerView.findViewById(R.id.moreBtn)
+        moreBtn.setOnClickListener { showMoreOptionsMenu(it) }
         exoLiveText = playerView.findViewById(R.id.exo_live_text)
         topController = playerView.findViewById(R.id.topController)
         bottomController = playerView.findViewById(R.id.bottomController)
-        audioTrackBtn = playerView.findViewById(R.id.audioTrackBtn)
-        subtitleBtn = playerView.findViewById(R.id.subtitleBtn)
         videoQualityBtn = playerView.findViewById(R.id.videoQualityBtn)
 
         // Enable the scrubber handle on the YouTube-style time bar (hidden by default)
@@ -650,19 +718,19 @@ class PlayerActivity : AppCompatActivity() {
         // Setup PiP button
         setupPipButton()
 
-        // Setup audio track button
-        setupAudioTrackButton()
-
-        // Setup subtitle button
-        setupSubtitleButton()
-
         // Setup video quality button
         setupVideoQualityButton()
 
         // Hide unnecessary buttons on TV
         if (isTvMode) {
-            fullScreenBtn.visibility = View.GONE
+            fitAction.visibility = View.GONE
         }
+
+        applyApplePressFeedback(
+            backBtn, moreBtn, prevEpisodeCenterBtn, prevBtn, playPauseBtn, nextBtn, nextEpisodeCenterBtn,
+            lockAction, fitAction, speedAction, bottomSubtitleAction, episodesAction,
+            nextEpisodeAction, bottomQualityAction, pipAction
+        )
 
         updateScaleMode()
     }
@@ -810,30 +878,22 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupPipButton() {
-        val pipBtn: ImageButton? = playerView.findViewById(R.id.pipBtn)
-        pipBtn?.let { btn ->
-            // Hide PiP button on TV (not supported)
-            if (isTvMode) {
-                btn.visibility = View.GONE
-                return
-            }
-
-            // Check if PiP is supported
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                btn.visibility = View.VISIBLE
-                btn.setOnClickListener {
-                    enterPipMode()
-                }
-            } else {
-                btn.visibility = View.GONE
-            }
+        if (!::pipAction.isInitialized) return
+        // Hide PiP button on TV (not supported)
+        if (isTvMode) {
+            pipAction.visibility = View.GONE
+            return
         }
-    }
 
-    private fun setupAudioTrackButton() {
-        audioTrackBtn.setOnClickListener {
-            showAudioTrackSelector()
+        // Check if PiP is supported
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            pipAction.visibility = View.VISIBLE
+            pipAction.setOnClickListener {
+                enterPipMode()
+            }
+        } else {
+            pipAction.visibility = View.GONE
         }
     }
 
@@ -842,6 +902,7 @@ class PlayerActivity : AppCompatActivity() {
         playerView.useController = !locked
         playerView.isDoubleTapEnabled = !locked
         if (locked) {
+            hideSidePanelOverlay(immediate = true)
             playerView.hideController()
             brightnessControlPanel.visibility = View.GONE
             volumeControlPanel.visibility = View.GONE
@@ -915,73 +976,33 @@ class PlayerActivity : AppCompatActivity() {
         dolbyAtmosBadge.visibility = View.GONE
     }
 
-    private fun updateAudioTrackButtonVisibility() {
-        player?.let { exoPlayer ->
-            val audioTrackCount = getAvailableAudioTracks().size
-            audioTrackBtn.visibility = if (audioTrackCount > 1) View.VISIBLE else View.GONE
-        } ?: run {
-            audioTrackBtn.visibility = View.GONE
-        }
-    }
+    private fun getAvailableAudioTracks(): List<Pair<Int, String>> =
+        getTracksOfType(C.TRACK_TYPE_AUDIO, isAudio = true)
 
-    private fun getAvailableAudioTracks(): List<Pair<Int, String>> {
-        val audioTracks = mutableListOf<Pair<Int, String>>()
+    private fun getTracksOfType(trackType: Int, isAudio: Boolean): List<Pair<Int, String>> {
+        val tracks = mutableListOf<Pair<Int, String>>()
+        var flatIndex = 0
         player?.currentTracks?.groups?.forEachIndexed { groupIndex, group ->
-            if (group.type == C.TRACK_TYPE_AUDIO) {
+            if (group.type == trackType) {
                 for (trackIndex in 0 until group.length) {
                     val format = group.getTrackFormat(trackIndex)
-                    val language = format.language ?: "Unknown"
-                    val label = format.label ?: ""
-                    val channels = when (format.channelCount) {
-                        1 -> "Mono"
-                        2 -> "Stereo"
-                        6 -> "5.1"
-                        8 -> "7.1"
-                        else -> "${format.channelCount}ch"
-                    }
-                    val trackName = buildString {
-                        if (label.isNotEmpty()) {
-                            append(label)
-                        } else {
-                            append(getLanguageName(language))
-                        }
-                        if (format.channelCount > 0) {
-                            append(" ($channels)")
-                        }
-                    }
-                    audioTracks.add(Pair(groupIndex, trackName))
+                    val trackName = TrackLabelFormatter.format(
+                        languageCode = format.language,
+                        rawLabel = format.label,
+                        channelCount = format.channelCount,
+                        trackIndex = flatIndex,
+                        isAudio = isAudio
+                    )
+                    tracks.add(Pair(groupIndex, trackName))
+                    flatIndex++
                 }
             }
         }
-        return audioTracks
-    }
-
-    private fun getLanguageName(languageCode: String): String {
-        return try {
-            java.util.Locale(languageCode).displayLanguage
-        } catch (e: Exception) {
-            languageCode
-        }
+        return tracks
     }
 
     private fun showAudioTrackSelector() {
-        val audioTracks = getAvailableAudioTracks()
-        if (audioTracks.isEmpty()) {
-            Toast.makeText(this, "No audio tracks available", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val trackNames = audioTracks.map { it.second }.toTypedArray()
-        val currentTrackIndex = getCurrentAudioTrackIndex()
-
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Select Audio Track")
-            .setSingleChoiceItems(trackNames, currentTrackIndex) { dialog, which ->
-                selectAudioTrack(which)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showSubtitleAndAudioOverlay()
     }
 
     private fun getCurrentAudioTrackIndex(): Int {
@@ -1023,42 +1044,15 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupSubtitleButton() {
-        subtitleBtn.setOnClickListener {
-            showSubtitleTrackSelector()
-        }
-    }
-
     private fun updateSubtitleButtonVisibility() {
-        player?.let { exoPlayer ->
-            val subtitleTrackCount = getAvailableSubtitleTracks().size
-            subtitleBtn.visibility = if (subtitleTrackCount > 0) View.VISIBLE else View.GONE
-        } ?: run {
-            subtitleBtn.visibility = View.GONE
+        val subtitleTrackCount = player?.let { getAvailableSubtitleTracks().size } ?: 0
+        if (::bottomSubtitleAction.isInitialized) {
+            bottomSubtitleAction.alpha = if (subtitleTrackCount > 0) 1.0f else 0.65f
         }
     }
 
-    private fun getAvailableSubtitleTracks(): List<Pair<Int, String>> {
-        val subtitleTracks = mutableListOf<Pair<Int, String>>()
-        player?.currentTracks?.groups?.forEachIndexed { groupIndex, group ->
-            if (group.type == C.TRACK_TYPE_TEXT) {
-                for (trackIndex in 0 until group.length) {
-                    val format = group.getTrackFormat(trackIndex)
-                    val language = format.language ?: "Unknown"
-                    val label = format.label ?: ""
-                    val trackName = buildString {
-                        if (label.isNotEmpty()) {
-                            append(label)
-                        } else {
-                            append(getLanguageName(language))
-                        }
-                    }
-                    subtitleTracks.add(Pair(groupIndex, trackName))
-                }
-            }
-        }
-        return subtitleTracks
-    }
+    private fun getAvailableSubtitleTracks(): List<Pair<Int, String>> =
+        getTracksOfType(C.TRACK_TYPE_TEXT, isAudio = false)
 
     private fun getCurrentSubtitleTrackIndex(): Int {
         val parameters = trackSelector?.parameters ?: return 0
@@ -1080,26 +1074,93 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showSubtitleTrackSelector() {
+        showSubtitleAndAudioOverlay()
+    }
+
+    private fun showSubtitleAndAudioOverlay() {
+        if (!::sidePanelOverlay.isInitialized || !::sidePanelContent.isInitialized) return
+        val density = resources.displayMetrics.density
         val subtitleTracks = getAvailableSubtitleTracks()
-        if (subtitleTracks.isEmpty()) {
-            Toast.makeText(this, "No subtitles available", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val audioTracks = getAvailableAudioTracks()
 
-        val options = mutableListOf<String>()
-        options.add("Off")
-        options.addAll(subtitleTracks.map { it.second })
-
-        val currentTrackIndex = getCurrentSubtitleTrackIndex()
-
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Select Subtitles")
-            .setSingleChoiceItems(options.toTypedArray(), currentTrackIndex) { dialog, which ->
-                selectSubtitleTrack(which - 1)
-                dialog.dismiss()
+        showSidePanelOverlay(
+            desiredWidthDp = 460,
+            startPaddingDp = 76,
+            topPaddingDp = 28,
+            gravity = android.view.Gravity.TOP
+        ) { container ->
+            val columns = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.TOP
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+
+            val subtitleCol = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                orientation = LinearLayout.VERTICAL
+            }
+            val audioCol = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (16 * density).toInt()
+                }
+                orientation = LinearLayout.VERTICAL
+            }
+
+            var firstSelected: View? = null
+
+            fun populateSubtitleColumn() {
+                subtitleCol.removeAllViews()
+                subtitleCol.addView(createSidePanelHeader("Subtitle"))
+                val selectedIndex = getCurrentSubtitleTrackIndex()
+                val offItem = createSidePanelItem("Turn off", selectedIndex == 0) {
+                    selectSubtitleTrack(-1)
+                    populateSubtitleColumn()
+                }
+                if (selectedIndex == 0 && firstSelected == null) firstSelected = offItem
+                subtitleCol.addView(offItem)
+
+                subtitleTracks.forEachIndexed { idx, (_, name) ->
+                    val isSelected = selectedIndex == idx + 1
+                    val item = createSidePanelItem(name, isSelected) {
+                        selectSubtitleTrack(idx)
+                        populateSubtitleColumn()
+                    }
+                    if (isSelected && firstSelected == null) firstSelected = item
+                    subtitleCol.addView(item)
+                }
+            }
+
+            fun populateAudioColumn() {
+                audioCol.removeAllViews()
+                audioCol.addView(createSidePanelHeader("Audio"))
+                if (audioTracks.isEmpty()) {
+                    audioCol.addView(
+                        createSidePanelItem("Default", isSelected = false, enabled = false) {}
+                    )
+                    return
+                }
+                val selectedIndex = getCurrentAudioTrackIndex()
+                audioTracks.forEachIndexed { idx, (_, name) ->
+                    val isSelected = selectedIndex == idx
+                    val item = createSidePanelItem(name, isSelected) {
+                        selectAudioTrack(idx)
+                        populateAudioColumn()
+                    }
+                    if (isSelected && firstSelected == null) firstSelected = item
+                    audioCol.addView(item)
+                }
+            }
+
+            populateSubtitleColumn()
+            populateAudioColumn()
+            columns.addView(subtitleCol)
+            columns.addView(audioCol)
+            container.addView(columns)
+            firstSelected
+        }
     }
 
     private fun selectSubtitleTrack(trackIndex: Int) {
@@ -1142,14 +1203,20 @@ class PlayerActivity : AppCompatActivity() {
     )
 
     private fun setupVideoQualityButton() {
-        videoQualityBtn.setOnClickListener {
+        bottomQualityAction.setOnClickListener {
             showVideoQualitySelector()
         }
     }
 
     private fun updateVideoQualityButtonVisibility() {
-        val qualityCount = getAvailableVideoQualities().size
-        videoQualityBtn.visibility = if (qualityCount > 1) View.VISIBLE else View.GONE
+        val qualityCount = maxOf(
+            getAvailableVideoQualities().size,
+            qualityChoices.size,
+            streamCandidates.size
+        )
+        if (::bottomQualityAction.isInitialized) {
+            bottomQualityAction.alpha = if (qualityCount > 1) 1.0f else 0.65f
+        }
     }
 
     private fun getAvailableVideoQualities(): List<VideoQualityOption> {
@@ -1196,125 +1263,172 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showVideoQualitySelector() {
         val qualities = getAvailableVideoQualities()
-        if (qualities.isEmpty()) {
+        val hasAdaptiveVariants = qualities.size > 1
+        val hasProviderChoices = qualityChoices.size > 1
+        val hasMirrorChoices = streamCandidates.size > 1
+
+        if (qualities.isEmpty() && !hasProviderChoices && !hasMirrorChoices) {
             Toast.makeText(this, "No video qualities available", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val currentIndex = getCurrentVideoQualityIndex(qualities)
-        val dialog = android.app.Dialog(this).apply {
-            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-            setContentView(R.layout.dialog_quality_selector)
-            window?.setBackgroundDrawableResource(android.R.color.transparent)
-            window?.setDimAmount(0.6f)
-        }
-
-        val metrics = resources.displayMetrics
-        val maxWidthPx = (420 * metrics.density).toInt()
-        val marginPx = (32 * metrics.density).toInt()
-        dialog.window?.setLayout(
-            minOf(maxWidthPx, metrics.widthPixels - marginPx),
-            WindowManager.LayoutParams.WRAP_CONTENT
-        )
-
-        dialog.findViewById<ImageButton>(R.id.qualityCloseBtn)?.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        val container = dialog.findViewById<LinearLayout>(R.id.qualityOptionsContainer) ?: return
-        val inflater = android.view.LayoutInflater.from(this)
-        var selectedRow: View? = null
-
-        fun addQualityRow(
-            optionIndex: Int,
-            title: String,
-            subtitle: String,
-            badgeText: String?,
-            iconRes: Int?
-        ) {
-            val row = inflater.inflate(R.layout.item_video_quality, container, false)
-            val iconView = row.findViewById<android.widget.ImageView>(R.id.qualityIcon)
-            val badgeView = row.findViewById<TextView>(R.id.qualityBadge)
-            val titleView = row.findViewById<TextView>(R.id.qualityTitle)
-            val subtitleView = row.findViewById<TextView>(R.id.qualitySubtitle)
-            val radioView = row.findViewById<android.widget.ImageView>(R.id.qualityRadio)
-
-            if (badgeText != null) {
-                badgeView.text = badgeText
-                badgeView.visibility = View.VISIBLE
-                iconView.visibility = View.GONE
-            } else if (iconRes != null) {
-                iconView.setImageResource(iconRes)
-                iconView.visibility = View.VISIBLE
-                badgeView.visibility = View.GONE
-            }
-
-            titleView.text = title
-            subtitleView.text = subtitle
-
-            val isSelected = optionIndex == currentIndex
-            row.isSelected = isSelected
-            radioView.setImageResource(
-                if (isSelected) R.drawable.ic_quality_radio_selected else R.drawable.ic_quality_radio_unselected
-            )
-            if (isSelected) selectedRow = row
-
-            row.setOnClickListener {
-                selectVideoQuality(optionIndex, qualities)
-                dialog.dismiss()
-            }
-            container.addView(row)
-        }
-
+        val currentAdaptiveIndex = getCurrentVideoQualityIndex(qualities)
         val activeAutoLabel = qualities.firstOrNull { it.group.isTrackSelected(it.trackIndex) }?.label
-        val autoSubtitle = if (activeAutoLabel != null) {
-            "Adjusts quality based on your internet speed • $activeAutoLabel"
-        } else {
-            "Adjusts quality based on your internet speed"
+        val autoLabel = when {
+            isDataSavingEnabled -> "Auto (Data Saver)"
+            activeAutoLabel != null -> "Auto ($activeAutoLabel)"
+            else -> "Auto"
         }
-        addQualityRow(
-            optionIndex = 0,
-            title = "Auto (Recommended)",
-            subtitle = autoSubtitle,
-            badgeText = null,
-            iconRes = R.drawable.ic_quality_auto
-        )
+        val panelWidthDp = if (hasProviderChoices) 340 else 280
+        val startPadDp = if (hasProviderChoices) 48 else 56
 
-        qualities.forEachIndexed { index, option ->
-            val badge = qualityBadgeFor(option.height)
-            val icon = if (badge == null) R.drawable.ic_quality_tv else null
-            addQualityRow(
-                optionIndex = index + 1,
-                title = option.label,
-                subtitle = qualitySubtitleFor(option.height, option.bitrate),
-                badgeText = badge,
-                iconRes = icon
-            )
-        }
+        showSidePanelOverlay(
+            desiredWidthDp = panelWidthDp,
+            startPaddingDp = startPadDp,
+            topPaddingDp = 28,
+            gravity = android.view.Gravity.TOP
+        ) { container ->
+            val panelView = layoutInflater.inflate(
+                R.layout.layout_quality_side_panel,
+                container,
+                false
+            ) as LinearLayout
+            var selectedView: View? = null
 
-        dialog.show()
-        if (isTvMode) {
-            selectedRow?.requestFocus()
+            fun addOption(label: String, isSelected: Boolean, onClick: () -> Unit) {
+                val item = createSidePanelItem(label, isSelected, textSizeSp = 17f, onClick = onClick)
+                if (isSelected && selectedView == null) selectedView = item
+                panelView.addView(item)
+            }
+
+            if (hasAdaptiveVariants) {
+                addOption(autoLabel, currentAdaptiveIndex == 0) {
+                    selectVideoQuality(0, qualities)
+                    hideSidePanelOverlay()
+                }
+                qualities.forEachIndexed { index, option ->
+                    addOption(option.label, currentAdaptiveIndex == index + 1) {
+                        selectVideoQuality(index + 1, qualities)
+                        hideSidePanelOverlay()
+                    }
+                }
+            }
+
+            if (hasProviderChoices) {
+                if (hasAdaptiveVariants) {
+                    panelView.addView(createSidePanelHeader("Stream Quality"))
+                }
+                qualityChoices.forEachIndexed { index, choice ->
+                    addOption(choice.label, index == currentQualityIndex) {
+                        hideSidePanelOverlay()
+                        if (index != currentQualityIndex) {
+                            switchProviderQuality(index)
+                        }
+                    }
+                }
+            } else if (!hasAdaptiveVariants && hasMirrorChoices) {
+                streamCandidates.forEachIndexed { index, option ->
+                    val label = option.label ?: "Source ${index + 1}"
+                    addOption(label, index == currentStreamIndex) {
+                        hideSidePanelOverlay()
+                        if (index != currentStreamIndex) {
+                            switchStreamCandidate(index)
+                        }
+                    }
+                }
+            } else if (!hasAdaptiveVariants && qualities.isNotEmpty()) {
+                addOption(autoLabel, currentAdaptiveIndex == 0) {
+                    selectVideoQuality(0, qualities)
+                    hideSidePanelOverlay()
+                }
+                qualities.forEachIndexed { index, option ->
+                    addOption(option.label, currentAdaptiveIndex == index + 1) {
+                        selectVideoQuality(index + 1, qualities)
+                        hideSidePanelOverlay()
+                    }
+                }
+            }
+
+            container.addView(panelView)
+            selectedView
         }
     }
 
-    private fun qualityBadgeFor(height: Int): String? = when {
-        height >= 2160 -> "4K"
-        height >= 1080 -> "FHD"
-        height >= 720 -> "HD"
-        height >= 480 -> "SD"
-        else -> null
+    private fun shortQualityBadge(label: String): String {
+        val match = Regex("(?i)(4K|2160p|1440p|1080p|720p|480p|360p|240p)").find(label)
+        return match?.value ?: "Quality"
     }
 
-    private fun qualitySubtitleFor(height: Int, bitrate: Int): String = when {
-        height >= 2160 -> "4K Ultra HD • Highest quality"
-        height >= 1080 -> "Full HD • Best quality (Higher data usage)"
-        height >= 720 -> "HD • Good balance of quality and data"
-        height >= 480 -> "Standard • Saves data"
-        height >= 360 -> "Lower quality • Uses less data"
-        height > 0 -> "Lowest quality • For slow connections"
-        bitrate > 0 -> "Bitrate • ${formatBitrate(bitrate)}"
-        else -> "Video stream"
+    private fun switchStreamCandidate(targetIndex: Int) {
+        val target = streamCandidates.getOrNull(targetIndex) ?: return
+        val resumePos = player?.currentPosition?.takeIf { it > 0L } ?: 0L
+        streamRecovery.clear()
+        connectivityRecovery.newEpisode()
+        lifecycleResumePosition = resumePos
+        currentStreamIndex = targetIndex
+        triedHeaderWorkaround = false
+        attemptedHeaderSignatures.clear()
+        target.label?.let {
+            if (::qualityLabel.isInitialized) qualityLabel.text = shortQualityBadge(it)
+        }
+        applyStreamAndReload(target.url, target.headers, preserveRetryHistory = false)
+    }
+
+    private fun switchProviderQuality(targetIndex: Int) {
+        if (isSwitchingQuality) return
+        val choice = qualityChoices.getOrNull(targetIndex) ?: return
+        val resolver = StreamResolverHolder.resolver
+        if (resolver == null) {
+            Toast.makeText(this, "Stream resolver unavailable", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val resumePos = player?.currentPosition?.takeIf { it > 0L } ?: 0L
+        isSwitchingQuality = true
+        progressBar.visibility = View.VISIBLE
+        Toast.makeText(this, "Switching to ${choice.label}...", Toast.LENGTH_SHORT).show()
+
+        val token = episodeResolution.begin(EpisodeResolutionSession.Operation.ADVANCE)
+        resolver.resolve(
+            providerUrl ?: "",
+            scraperValue ?: "",
+            choice.link,
+            choice.type
+        ) { streams, error ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!episodeResolution.consume(EpisodeResolutionSession.Operation.ADVANCE, token)) return@runOnUiThread
+                isSwitchingQuality = false
+                val normalized = ArrayList(
+                    (streams ?: emptyList())
+                        .map(::normalizeStreamOption)
+                        .filterNot {
+                            it.url.contains("pixeldrain", ignoreCase = true) ||
+                                it.url.contains("pdrain", ignoreCase = true)
+                        }
+                )
+                val first = normalized.firstOrNull()
+                if (first == null || first.url.isBlank()) {
+                    progressBar.visibility = View.GONE
+                    Toast.makeText(this, error ?: "Couldn't load ${choice.label}", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+
+                streamRecovery.clear()
+                connectivityRecovery.newEpisode()
+                lifecycleResumePosition = resumePos
+                currentQualityIndex = targetIndex
+                intent?.putExtra("quality_index", targetIndex)
+                streamCandidates = normalized
+                currentStreamIndex = 0
+                triedHeaderWorkaround = false
+                attemptedHeaderSignatures.clear()
+                if (::qualityLabel.isInitialized) {
+                    qualityLabel.text = shortQualityBadge(choice.label)
+                }
+                applyStreamAndReload(first.url, first.headers, preserveRetryHistory = false)
+            }
+        }
     }
 
     private fun selectVideoQuality(which: Int, qualities: List<VideoQualityOption>) {
@@ -1323,6 +1437,7 @@ class PlayerActivity : AppCompatActivity() {
         if (which == 0) {
             builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             selector.setParameters(builder)
+            if (::qualityLabel.isInitialized) qualityLabel.text = "Quality"
             Toast.makeText(this, getString(R.string.auto_quality_enabled), Toast.LENGTH_SHORT).show()
         } else {
             val selected = qualities.getOrNull(which - 1) ?: return
@@ -1330,6 +1445,7 @@ class PlayerActivity : AppCompatActivity() {
                 TrackSelectionOverride(selected.group.mediaTrackGroup, selected.trackIndex)
             )
             selector.setParameters(builder)
+            if (::qualityLabel.isInitialized) qualityLabel.text = selected.label
             Toast.makeText(this, getString(R.string.quality_changed, selected.label), Toast.LENGTH_SHORT).show()
         }
     }
@@ -1498,10 +1614,10 @@ class PlayerActivity : AppCompatActivity() {
                             playerView.visibility = View.VISIBLE
                             startProgressBarUpdates()
                             updatePlayPauseButton(player?.isPlaying == true)
-                            updateAudioTrackButtonVisibility()
                             updateSubtitleButtonVisibility()
                             updateVideoQualityButtonVisibility()
                             updateDolbyAtmosBadge(player?.currentTracks)
+                            updateTopSubtitle()
                         }
                         Player.STATE_BUFFERING -> {
                             progressBar.visibility = View.VISIBLE
@@ -1557,10 +1673,14 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
-                    updateAudioTrackButtonVisibility()
                     updateSubtitleButtonVisibility()
                     updateVideoQualityButtonVisibility()
                     updateDolbyAtmosBadge(tracks)
+                    updateTopSubtitle()
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    updateTopSubtitle()
                 }
 
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -1606,36 +1726,27 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyEdgeToEdgeCutoutMode() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            window.attributes = lp
+        }
+    }
+
     @SuppressLint("ObsoleteSdkInt")
     private fun setupFullscreenWithNotch() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                window.attributes.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false)
-                window.insetsController?.apply {
-                    hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                window.setFlags(
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN
-                )
-                @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = (
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                )
-            }
+            applyEdgeToEdgeCutoutMode()
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             Log.d(TAG, "Fullscreen with notch support set up successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Error setting up fullscreen with notch support", e)
@@ -1647,6 +1758,13 @@ class PlayerActivity : AppCompatActivity() {
             SCALE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             SCALE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        if (::fitLabel.isInitialized) {
+            fitLabel.text = when (currentScaleMode) {
+                SCALE_MODE_FILL -> "Fill"
+                SCALE_MODE_ZOOM -> "Zoom"
+                else -> "Fit"
+            }
         }
     }
 
@@ -1722,14 +1840,33 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun hasPreviousEpisode(): Boolean {
+        return StreamResolverHolder.resolver != null && currentEpisodeIndex > 0 && currentEpisodeIndex < episodeList.size
+    }
+
     private fun hasNextEpisode(): Boolean {
         return StreamResolverHolder.resolver != null &&
                 currentEpisodeIndex in 0 until (episodeList.size - 1)
     }
 
     private fun updateNextEpisodeButtonVisibility() {
-        if (::nextEpisodeBtn.isInitialized) {
-            nextEpisodeBtn.visibility = if (hasNextEpisode()) View.VISIBLE else View.GONE
+        val hasNext = hasNextEpisode()
+        val hasPrev = hasPreviousEpisode()
+        val hasEpisodes = episodeList.isNotEmpty()
+        if (::nextEpisodeAction.isInitialized) {
+            nextEpisodeAction.visibility = if (hasNext) View.VISIBLE else View.GONE
+        }
+        if (::episodesAction.isInitialized) {
+            episodesAction.visibility = if (hasEpisodes) View.VISIBLE else View.GONE
+        }
+        if (::videoTitleChevron.isInitialized) {
+            videoTitleChevron.visibility = if (hasEpisodes) View.VISIBLE else View.GONE
+        }
+        if (::nextEpisodeCenterBtn.isInitialized) {
+            nextEpisodeCenterBtn.alpha = if (hasNext) 1.0f else 0.45f
+        }
+        if (::prevEpisodeCenterBtn.isInitialized) {
+            prevEpisodeCenterBtn.alpha = if (hasPrev || player != null) 1.0f else 0.45f
         }
     }
 
@@ -1847,16 +1984,19 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playNextEpisode() {
-        if (isResolvingNextEpisode) return
         if (!hasNextEpisode()) {
             Toast.makeText(this, "No next episode available", Toast.LENGTH_SHORT).show()
             return
         }
-        val resolver = StreamResolverHolder.resolver ?: return
-        val nextIndex = currentEpisodeIndex + 1
-        val nextEpisode = episodeList.getOrNull(nextIndex) ?: return
+        playEpisodeAt(currentEpisodeIndex + 1)
+    }
 
-        val cachedStreams = if (prefetchedEpisodeIndex == nextIndex && prefetchedEpisodeLink == nextEpisode.link) {
+    private fun playEpisodeAt(targetIndex: Int) {
+        if (isResolvingNextEpisode) return
+        val resolver = StreamResolverHolder.resolver ?: return
+        val targetEpisode = episodeList.getOrNull(targetIndex) ?: return
+
+        val cachedStreams = if (prefetchedEpisodeIndex == targetIndex && prefetchedEpisodeLink == targetEpisode.link) {
             prefetchedEpisodeStreams?.takeIf { it.isNotEmpty() }
         } else null
         val resolutionToken = episodeResolution.begin(EpisodeResolutionSession.Operation.ADVANCE)
@@ -1864,46 +2004,162 @@ class PlayerActivity : AppCompatActivity() {
 
         if (cachedStreams != null) {
             hasAutoPlayedNextEpisode = true
-            nextEpisodeBtn.isEnabled = true
+            if (::nextEpisodeAction.isInitialized) nextEpisodeAction.isEnabled = true
             nextEpisodeOverlay.visibility = View.GONE
             streamCandidates = ArrayList(cachedStreams)
             currentStreamIndex = 0
             val first = streamCandidates[0]
-            loadEpisodeInPlace(nextIndex, nextEpisode.title, first.url, first.headers)
+            loadEpisodeInPlace(targetIndex, targetEpisode.title, first.url, first.headers)
             return
         }
 
         isResolvingNextEpisode = true
         hasAutoPlayedNextEpisode = true
-        nextEpisodeBtn.isEnabled = false
+        if (::nextEpisodeAction.isInitialized) nextEpisodeAction.isEnabled = false
         nextEpisodeOverlay.visibility = View.GONE
         progressBar.visibility = View.VISIBLE
         errorTextView.visibility = View.GONE
-        Toast.makeText(this, "Loading ${nextEpisode.title}...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Loading ${targetEpisode.title}...", Toast.LENGTH_SHORT).show()
 
         resolver.resolve(
             providerUrl ?: "",
             scraperValue ?: "",
-            nextEpisode.link,
-            nextEpisode.type
+            targetEpisode.link,
+            targetEpisode.type
         ) { streams, error ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (!episodeResolution.consume(EpisodeResolutionSession.Operation.ADVANCE, resolutionToken)) return@runOnUiThread
                 isResolvingNextEpisode = false
-                nextEpisodeBtn.isEnabled = true
+                if (::nextEpisodeAction.isInitialized) nextEpisodeAction.isEnabled = true
                 val normalized = ArrayList((streams ?: emptyList()).map(::normalizeStreamOption))
                 val first = normalized.firstOrNull()
                 if (first == null || first.url.isBlank()) {
                     progressBar.visibility = View.GONE
-                    Toast.makeText(this, error ?: "Couldn't load the next episode", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, error ?: "Couldn't load episode", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 streamCandidates = normalized
                 currentStreamIndex = 0
-                loadEpisodeInPlace(nextIndex, nextEpisode.title, first.url, first.headers)
+                loadEpisodeInPlace(targetIndex, targetEpisode.title, first.url, first.headers)
             }
         }
+    }
+
+    private fun showEpisodesSelector() {
+        if (episodeList.isEmpty()) {
+            Toast.makeText(this, "No episodes available", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val movieImageUrl = intent?.getStringExtra("movie_image")?.takeIf { it.isNotBlank() }
+        val activeColor = android.graphics.Color.parseColor("#2DD4BF")
+        val normalColor = android.graphics.Color.parseColor("#F5FFFFFF")
+        val epNumberRegex = Regex("(?i)\\b(?:episode|ep)\\s*(\\d+)\\b")
+
+        showSidePanelOverlay(
+            desiredWidthDp = 460,
+            startPaddingDp = 56,
+            topPaddingDp = 20,
+            gravity = android.view.Gravity.TOP
+        ) { container ->
+            val listLayout = layoutInflater.inflate(
+                R.layout.layout_episode_side_panel,
+                container,
+                false
+            ) as LinearLayout
+            val thumbViews = mutableListOf<ImageView>()
+            var selectedRow: View? = null
+
+            episodeList.forEachIndexed { idx, ep ->
+                val row = layoutInflater.inflate(R.layout.item_episode_side_row, listLayout, false)
+                val thumbView = row.findViewById<ImageView>(R.id.episodeThumb).apply {
+                    clipToOutline = true
+                }
+                val titleView = row.findViewById<TextView>(R.id.episodeTitle)
+                val subtitleView = row.findViewById<TextView>(R.id.episodeSubtitle)
+
+                val rawTitle = ep.title.trim()
+                val epMatch = epNumberRegex.find(rawTitle)
+                val headline = when {
+                    rawTitle.isEmpty() -> "Episode ${idx + 1}"
+                    epMatch != null -> "Episode ${epMatch.groupValues[1]}"
+                    else -> "Episode ${idx + 1}"
+                }
+                val isSelected = idx == currentEpisodeIndex
+                val baseSubtitle = when {
+                    rawTitle.isNotEmpty() && !rawTitle.equals(headline, ignoreCase = true) -> rawTitle
+                    isSelected -> "Now Playing"
+                    else -> "Episode ${idx + 1} of ${episodeList.size}"
+                }
+                val subtitle = if (isSelected && baseSubtitle != "Now Playing") {
+                    "Now Playing • $baseSubtitle"
+                } else {
+                    baseSubtitle
+                }
+
+                titleView.text = headline
+                titleView.setTextColor(if (isSelected) activeColor else normalColor)
+                subtitleView.text = subtitle
+
+                thumbViews.add(thumbView)
+                applyApplePressFeedback(row)
+                row.setOnClickListener {
+                    hideSidePanelOverlay()
+                    if (idx != currentEpisodeIndex) {
+                        playEpisodeAt(idx)
+                    }
+                }
+                if (isSelected) selectedRow = row
+                listLayout.addView(row)
+            }
+
+            container.addView(listLayout)
+            if (movieImageUrl != null) {
+                loadEpisodeThumbInto(movieImageUrl, thumbViews)
+            }
+            selectedRow?.let { target ->
+                sidePanelScroll.post {
+                    if (sidePanelScroll is android.widget.ScrollView) {
+                        val scroll = sidePanelScroll as android.widget.ScrollView
+                        val y = (target.top - (scroll.height / 3)).coerceAtLeast(0)
+                        scroll.smoothScrollTo(0, y)
+                    }
+                }
+            }
+            selectedRow
+        }
+    }
+
+    private fun loadEpisodeThumbInto(url: String, targets: List<ImageView>) {
+        if (cachedEpisodeThumbUrl == url && cachedEpisodeThumbBitmap != null) {
+            val bmp = cachedEpisodeThumbBitmap
+            targets.forEach { it.setImageBitmap(bmp) }
+            return
+        }
+        Thread {
+            try {
+                val request = okhttp3.Request.Builder().url(url).build()
+                playerOkHttpClient.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val bytes = resp.body.bytes()
+                    val opts = android.graphics.BitmapFactory.Options().apply {
+                        inSampleSize = 2
+                    }
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                        ?: return@use
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        cachedEpisodeThumbUrl = url
+                        cachedEpisodeThumbBitmap = bmp
+                        targets.forEach { iv ->
+                            if (iv.isAttachedToWindow) iv.setImageBitmap(bmp)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep clean rounded placeholder on failure
+            }
+        }.start()
     }
 
     /**
@@ -1921,6 +2177,9 @@ class PlayerActivity : AppCompatActivity() {
         isUserScrubbing = false
         hasAutoPlayedNextEpisode = false
         currentEpisodeIndex = index
+        qualityChoices = arrayListOf()
+        currentQualityIndex = -1
+        isSwitchingQuality = false
         channelName = title
         val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(url, headers)
         channelStreamUrl = cleanUrl
@@ -1952,6 +2211,7 @@ class PlayerActivity : AppCompatActivity() {
 
         setupPlayer()
         updateNextEpisodeButtonVisibility()
+        updateTopSubtitle()
         Toast.makeText(this, "Playing $title", Toast.LENGTH_SHORT).show()
     }
 
@@ -2064,7 +2324,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupFullScreenButton() {
-        fullScreenBtn.setOnClickListener {
+        fitAction.setOnClickListener {
             currentScaleMode = (currentScaleMode + 1) % 3
             updateScaleMode()
 
@@ -2076,7 +2336,7 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Scale Mode: $scaleModeName", Toast.LENGTH_SHORT).show()
         }
 
-        fullScreenBtn.setOnLongClickListener {
+        fitAction.setOnLongClickListener {
             toggleFullscreen()
             true
         }
@@ -2110,10 +2370,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateFullscreenButtonIcon() {
-        fullScreenBtn.setImageResource(
-            if (isFullScreen) R.drawable.fullscreen_exit_icon
-            else R.drawable.fullscreen_icon
-        )
+        fullScreenBtn.setImageResource(R.drawable.ic_player_fit)
     }
 
     private fun initializeSupportedFormats() {
@@ -3066,7 +3323,7 @@ class PlayerActivity : AppCompatActivity() {
         errorTextView.visibility = View.GONE
         playerView.visibility = View.VISIBLE
         progressBar.visibility = View.VISIBLE
-        if (::videoQualityBtn.isInitialized) videoQualityBtn.visibility = View.GONE
+        if (::bottomQualityAction.isInitialized) bottomQualityAction.alpha = 0.65f
         lastAnnouncedAtmosTrackKey = null
         hideDolbyAtmosBadgeImmediate()
         setupPlayer()
@@ -3105,19 +3362,135 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showPlaybackSpeedDialog() {
         val p = player ?: return
-        val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        val labels = speeds.map { if (it == 1.0f) "Normal (1x)" else "${it}x" }.toTypedArray()
+        val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
         val current = p.playbackParameters.speed
-        val checked = speeds.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }.let { if (it < 0) 3 else it }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Playback Speed")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                player?.setPlaybackSpeed(speeds[which])
-                Toast.makeText(this, "Speed: ${labels[which]}", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
+
+        showSidePanelOverlay(desiredWidthDp = 240, startPaddingDp = 64) { container ->
+            var activeView: View? = null
+            speeds.forEach { speed ->
+                val isNormal = kotlin.math.abs(speed - 1.0f) < 0.01f
+                val isSelected = kotlin.math.abs(speed - current) < 0.01f
+                val label = if (isNormal) "Normal" else "${speed}x"
+                val item = createSidePanelItem(label, isSelected, textSizeSp = 18f) {
+                    player?.setPlaybackSpeed(speed)
+                    if (::speedLabel.isInitialized) {
+                        speedLabel.text = if (isNormal) "Speed" else "${speed}x"
+                    }
+                    hideSidePanelOverlay()
+                    Toast.makeText(this@PlayerActivity, "Speed: $label", Toast.LENGTH_SHORT).show()
+                }
+                if (isSelected) activeView = item
+                container.addView(item)
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            activeView
+        }
+    }
+
+    private fun createSidePanelHeader(title: String): TextView {
+        val density = resources.displayMetrics.density
+        return TextView(this).apply {
+            text = title
+            textSize = 19f
+            setTextColor(android.graphics.Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding((10 * density).toInt(), 0, (10 * density).toInt(), (10 * density).toInt())
+        }
+    }
+
+    private fun createSidePanelItem(
+        label: String,
+        isSelected: Boolean,
+        textSizeSp: Float = 16f,
+        enabled: Boolean = true,
+        onClick: () -> Unit
+    ): TextView {
+        val density = resources.displayMetrics.density
+        val padV = (9 * density).toInt()
+        val padH = (10 * density).toInt()
+        val activeColor = android.graphics.Color.parseColor("#2DD4BF")
+        val inactiveColor = if (enabled) {
+            android.graphics.Color.parseColor("#F2FFFFFF")
+        } else {
+            android.graphics.Color.parseColor("#80FFFFFF")
+        }
+        return TextView(this).apply {
+            text = label
+            textSize = textSizeSp
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(if (isSelected) activeColor else inactiveColor)
+            setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            setPadding(padH, padV, padH, padV)
+            if (enabled) {
+                setBackgroundResource(R.drawable.bg_player_pill_ripple)
+                isClickable = true
+                isFocusable = true
+                applyApplePressFeedback(this)
+                setOnClickListener { onClick() }
+            }
+        }
+    }
+
+    private fun showSidePanelOverlay(
+        desiredWidthDp: Int,
+        startPaddingDp: Int,
+        topPaddingDp: Int = 16,
+        gravity: Int = android.view.Gravity.CENTER_VERTICAL,
+        buildContent: (LinearLayout) -> View?
+    ) {
+        if (!::sidePanelOverlay.isInitialized || !::sidePanelScroll.isInitialized || !::sidePanelContent.isInitialized) return
+        val density = resources.displayMetrics.density
+        val maxPanelPx = (resources.displayMetrics.widthPixels * 0.65f).toInt()
+        val widthPx = minOf((desiredWidthDp * density).toInt(), maxPanelPx)
+        sidePanelScroll.layoutParams = (sidePanelScroll.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+            width = widthPx
+        }
+        sidePanelContent.gravity = gravity
+        sidePanelContent.setPadding(
+            (startPaddingDp * density).toInt(),
+            (topPaddingDp * density).toInt(),
+            (28 * density).toInt(),
+            (16 * density).toInt()
+        )
+        sidePanelContent.removeAllViews()
+        val focusTarget = buildContent(sidePanelContent)
+
+        playerView.hideController()
+        sidePanelOverlay.animate().cancel()
+        sidePanelScroll.animate().cancel()
+        sidePanelOverlay.alpha = 0f
+        sidePanelOverlay.visibility = View.VISIBLE
+        sidePanelScroll.translationX = 32f * density
+        sidePanelOverlay.animate().alpha(1f).setDuration(180L).start()
+        sidePanelScroll.animate()
+            .translationX(0f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        focusTarget?.requestFocus()
+    }
+
+    private fun hideSidePanelOverlay(immediate: Boolean = false) {
+        if (!::sidePanelOverlay.isInitialized || sidePanelOverlay.visibility != View.VISIBLE) return
+        sidePanelOverlay.animate().cancel()
+        sidePanelScroll.animate().cancel()
+        if (immediate) {
+            sidePanelOverlay.visibility = View.GONE
+            sidePanelOverlay.alpha = 1f
+            sidePanelScroll.translationX = 0f
+            return
+        }
+        val slideOutPx = 24f * resources.displayMetrics.density
+        sidePanelScroll.animate().translationX(slideOutPx).setDuration(150L).start()
+        sidePanelOverlay.animate()
+            .alpha(0f)
+            .setDuration(150L)
+            .withEndAction {
+                sidePanelOverlay.visibility = View.GONE
+                sidePanelOverlay.alpha = 1f
+                sidePanelScroll.translationX = 0f
+            }
+            .start()
     }
 
     private fun setupNavigationButtons() {
@@ -3137,31 +3510,105 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        nextEpisodeBtn.setOnClickListener { playNextEpisode() }
+        prevEpisodeCenterBtn.setOnClickListener {
+            if (hasPreviousEpisode()) {
+                playEpisodeAt(currentEpisodeIndex - 1)
+            } else {
+                player?.let { requestPlaybackSeek(it, 0L) }
+            }
+        }
+
+        nextEpisodeCenterBtn.setOnClickListener {
+            playNextEpisode()
+        }
+
+        nextEpisodeAction.setOnClickListener { playNextEpisode() }
         updateNextEpisodeButtonVisibility()
     }
 
-    private fun setupRepeatButton() {
-        repeatBtn.setOnClickListener {
-            player?.let {
-                when (it.repeatMode) {
-                    Player.REPEAT_MODE_OFF -> {
-                        it.repeatMode = Player.REPEAT_MODE_ONE
-                        repeatBtn.setImageResource(R.drawable.repeat_one_icon)
-                        Toast.makeText(this, "Repeat One", Toast.LENGTH_SHORT).show()
-                    }
-                    Player.REPEAT_MODE_ONE -> {
-                        it.repeatMode = Player.REPEAT_MODE_ALL
-                        repeatBtn.setImageResource(R.drawable.repeat_all_icon)
-                        Toast.makeText(this, "Repeat All", Toast.LENGTH_SHORT).show()
-                    }
-                    else -> {
-                        it.repeatMode = Player.REPEAT_MODE_OFF
-                        repeatBtn.setImageResource(R.drawable.repeat_off_icon)
-                        Toast.makeText(this, "Repeat Off", Toast.LENGTH_SHORT).show()
-                    }
+    private fun showMoreOptionsMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val repeatTitle = when (player?.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "Repeat: One"
+            Player.REPEAT_MODE_ALL -> "Repeat: All"
+            else -> "Repeat: Off"
+        }
+        popup.menu.add(0, 1, 0, repeatTitle)
+        popup.menu.add(0, 2, 1, "Audio Track")
+        popup.menu.add(0, 3, 2, "Playback Speed")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> toggleRepeatMode()
+                2 -> showAudioTrackSelector()
+                3 -> showPlaybackSpeedDialog()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun toggleRepeatMode() {
+        player?.let {
+            when (it.repeatMode) {
+                Player.REPEAT_MODE_OFF -> {
+                    it.repeatMode = Player.REPEAT_MODE_ONE
+                    Toast.makeText(this, "Repeat One", Toast.LENGTH_SHORT).show()
+                }
+                Player.REPEAT_MODE_ONE -> {
+                    it.repeatMode = Player.REPEAT_MODE_ALL
+                    Toast.makeText(this, "Repeat All", Toast.LENGTH_SHORT).show()
+                }
+                else -> {
+                    it.repeatMode = Player.REPEAT_MODE_OFF
+                    Toast.makeText(this, "Repeat Off", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun applyApplePressFeedback(vararg views: View) {
+        val overshoot = OvershootInterpolator(1.4f)
+        views.forEach { view ->
+            view.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.animate().cancel()
+                        v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(75L).start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate().cancel()
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(180L).setInterpolator(overshoot).start()
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    private fun updateTopSubtitle() {
+        if (!::videoSubtitle.isInitialized) return
+        val parts = mutableListOf<String>()
+        if (episodeList.isNotEmpty() && currentEpisodeIndex >= 0) {
+            parts.add("Ep ${currentEpisodeIndex + 1}/${episodeList.size}")
+        }
+        val p = player
+        if (isLiveStream) {
+            parts.add("LIVE")
+        } else if (p != null && p.duration != C.TIME_UNSET && p.duration > 0) {
+            val sb = StringBuilder()
+            val fmt = java.util.Formatter(sb, java.util.Locale.getDefault())
+            parts.add(androidx.media3.common.util.Util.getStringForTime(sb, fmt, p.duration))
+        }
+        val height = p?.videoSize?.height ?: 0
+        if (height > 0) {
+            parts.add("${height}p")
+        }
+        if (parts.isEmpty()) {
+            videoSubtitle.visibility = View.GONE
+        } else {
+            videoSubtitle.text = parts.joinToString(" • ")
+            videoSubtitle.visibility = View.VISIBLE
         }
     }
 
@@ -3207,6 +3654,10 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (::sidePanelOverlay.isInitialized && sidePanelOverlay.visibility == View.VISIBLE) {
+                hideSidePanelOverlay()
+                return true
+            }
             finish()
             return true
         }
@@ -3413,6 +3864,7 @@ class PlayerActivity : AppCompatActivity() {
 
         if (isInPictureInPictureMode) {
             // Hide controls in PiP
+            hideSidePanelOverlay(immediate = true)
             playerView.useController = false
             topController.visibility = View.GONE
             bottomController.visibility = View.GONE
@@ -3437,7 +3889,7 @@ class PlayerActivity : AppCompatActivity() {
         try {
             super.onConfigurationChanged(newConfig)
             when (newConfig.orientation) {
-                Configuration.ORIENTATION_LANDSCAPE -> hideSystemUi()
+                Configuration.ORIENTATION_LANDSCAPE -> setupFullscreenWithNotch()
                 Configuration.ORIENTATION_PORTRAIT -> showSystemUi()
             }
         } catch (e: Exception) {
@@ -3546,7 +3998,7 @@ class PlayerActivity : AppCompatActivity() {
         if (isResolvingNextEpisode) {
             isResolvingNextEpisode = false
             hasAutoPlayedNextEpisode = false
-            nextEpisodeBtn.isEnabled = true
+            if (::nextEpisodeAction.isInitialized) nextEpisodeAction.isEnabled = true
         }
         clearPrefetchedNextEpisode()
         player?.let { active ->
@@ -3768,6 +4220,10 @@ class PlayerActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (::sidePanelOverlay.isInitialized && sidePanelOverlay.visibility == View.VISIBLE) {
+            hideSidePanelOverlay()
+            return
+        }
         super.onBackPressed()
     }
 
@@ -3928,4 +4384,107 @@ class PlayerActivity : AppCompatActivity() {
  * Top-level helper in :Player checking whether the device supports HEVC Main 10 (10-bit).
  */
 fun isHevcMain10Supported(): Boolean = PlayerActivity.isHevcMain10Supported()
+
+/**
+ * Formats audio and subtitle track labels prioritizing the resolved ISO language name
+ * (e.g. "Hindi", "English") and stripping site-watermark domains from muxed track titles.
+ */
+internal object TrackLabelFormatter {
+    private val DOMAIN_WATERMARK_REGEX =
+        Regex("(?i)(?:https?://)?\\b[a-z0-9-]*[a-z][a-z0-9-]*(?:\\.[a-z]{2,})+\\b")
+    private val EMPTY_BRACKETS_REGEX = Regex("\\(\\s*\\)|\\[\\s*\\]|\\{\\s*\\}")
+    private val WRAPPED_BRACKETS_REGEX = Regex("^\\[([^\\]]+)\\]$")
+    private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
+
+    private val ISO_3_TO_2 = mapOf(
+        "hin" to "hi", "eng" to "en", "fre" to "fr", "fra" to "fr",
+        "ger" to "de", "deu" to "de", "chi" to "zh", "zho" to "zh",
+        "dut" to "nl", "nld" to "nl", "rum" to "ro", "ron" to "ro",
+        "cze" to "cs", "ces" to "cs", "gre" to "el", "ell" to "el",
+        "per" to "fa", "fas" to "fa", "tam" to "ta", "tel" to "te",
+        "mal" to "ml", "kan" to "kn", "ben" to "bn", "mar" to "mr",
+        "pan" to "pa", "guj" to "gu", "urd" to "ur", "jpn" to "ja",
+        "kor" to "ko", "spa" to "es", "ita" to "it", "por" to "pt",
+        "rus" to "ru", "ara" to "ar", "tur" to "tr", "tha" to "th",
+        "vie" to "vi", "ind" to "id", "pol" to "pl", "ukr" to "uk"
+    )
+
+    fun resolveLanguageName(languageCode: String?): String? {
+        val raw = languageCode?.trim()?.replace('_', '-') ?: return null
+        if (raw.isEmpty() || raw.equals("und", ignoreCase = true) || raw.equals("unknown", ignoreCase = true)) {
+            return null
+        }
+        val base = raw.substringBefore('-').lowercase(java.util.Locale.ROOT)
+        val mapped = ISO_3_TO_2[base]
+        val normalizedTag = if (mapped != null) mapped else raw
+        return try {
+            val locale = java.util.Locale.forLanguageTag(normalizedTag)
+            val display = locale.getDisplayLanguage(java.util.Locale.ENGLISH)
+            if (display.isBlank() || display.equals(normalizedTag, ignoreCase = true) || display.equals(base, ignoreCase = true)) {
+                null
+            } else {
+                display
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun cleanTrackLabel(rawLabel: String?): String {
+        if (rawLabel.isNullOrBlank()) return ""
+        var cleaned = DOMAIN_WATERMARK_REGEX.replace(rawLabel, "")
+        cleaned = EMPTY_BRACKETS_REGEX.replace(cleaned, "")
+        cleaned = cleaned.trim().trim('-', '|', '•', '_', ':', '/')
+        cleaned = MULTI_SPACE_REGEX.replace(cleaned, " ")
+        WRAPPED_BRACKETS_REGEX.matchEntire(cleaned)?.let { match ->
+            cleaned = match.groupValues[1].trim()
+        }
+        return cleaned
+    }
+
+    fun format(
+        languageCode: String?,
+        rawLabel: String?,
+        channelCount: Int,
+        trackIndex: Int,
+        isAudio: Boolean
+    ): String {
+        val langName = resolveLanguageName(languageCode)
+        val cleanedLabel = cleanTrackLabel(rawLabel)
+        val channelText = if (isAudio && channelCount > 0) {
+            when (channelCount) {
+                1 -> "Mono"
+                2 -> "Stereo"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> "${channelCount}ch"
+            }
+        } else {
+            null
+        }
+
+        val baseName = when {
+            langName != null -> {
+                val redundant = cleanedLabel.isEmpty() ||
+                    cleanedLabel.equals(langName, ignoreCase = true) ||
+                    (channelText != null && cleanedLabel.equals(channelText, ignoreCase = true))
+                if (redundant) {
+                    langName
+                } else if (cleanedLabel.length <= 12) {
+                    "$langName ($cleanedLabel)"
+                } else {
+                    "$langName • $cleanedLabel"
+                }
+            }
+            cleanedLabel.isNotEmpty() -> cleanedLabel
+            else -> "Track ${trackIndex + 1}"
+        }
+
+        return if (channelText != null && !baseName.contains(channelText, ignoreCase = true)) {
+            "$baseName ($channelText)"
+        } else {
+            baseName
+        }
+    }
+}
 

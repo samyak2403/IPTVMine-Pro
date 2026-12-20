@@ -20,7 +20,18 @@ data class EpisodeItem(
  */
 data class StreamOption(
     val url: String,
-    val headers: HashMap<String, String>? = null
+    val headers: HashMap<String, String>? = null,
+    val label: String? = null
+) : Serializable
+
+/**
+ * An unresolved quality/source choice from the detail screen (e.g. "480p", "720p HEVC",
+ * "1080p WEB-DL", "4K") so the player's Quality selector can switch between them in-place.
+ */
+data class QualityChoice(
+    val label: String,
+    val link: String,
+    val type: String
 ) : Serializable
 
 /**

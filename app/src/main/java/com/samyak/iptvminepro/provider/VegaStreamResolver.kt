@@ -44,7 +44,14 @@ class VegaStreamResolver(context: Context) : StreamResolver {
                     currentScraperValue = scraperValue
                 )
                 if (fallbackRes != null && fallbackRes.allStreams.isNotEmpty()) {
-                    callback(fallbackRes.allStreams.map { StreamOption(it.link, HashMap(it.headers ?: emptyMap())) }, null)
+                    callback(fallbackRes.allStreams.map {
+                        val label = listOf(it.quality.trim(), it.server.trim())
+                            .filter { part -> part.isNotEmpty() }
+                            .distinct()
+                            .joinToString(" • ")
+                            .ifEmpty { null }
+                        StreamOption(it.link, HashMap(it.headers ?: emptyMap()), label)
+                    }, null)
                 } else if (link.startsWith("http://", ignoreCase = true) || link.startsWith("https://", ignoreCase = true)) {
                     callback(listOf(StreamOption(link, HashMap())), null)
                 } else {

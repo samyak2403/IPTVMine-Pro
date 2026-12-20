@@ -3,213 +3,233 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#42000000">
+    android:background="#26000000">
 
+    <!-- Top & bottom gradient scrims for crisp contrast without darkening the center frame -->
+    <View
+        android:id="@+id/topScrim"
+        android:layout_width="0dp"
+        android:layout_height="96dp"
+        android:background="@drawable/bg_player_top_scrim"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <View
+        android:id="@+id/bottomScrim"
+        android:layout_width="0dp"
+        android:layout_height="132dp"
+        android:background="@drawable/bg_player_bottom_scrim"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Top Bar: Back + Title/Metadata + Cast/Audio/Subtitle/More -->
     <LinearLayout
         android:id="@+id/topController"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="#42000000"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="4dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageButton
             android:id="@+id/backBtn"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:background="?attr/selectableItemBackground"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/back_btn"
             android:focusable="true"
             android:nextFocusDown="@+id/playPauseBtn"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/back_icon"
-            android:tint="@color/white"
             app:tint="@color/white" />
 
-        <TextView
-            android:id="@+id/videoTitle"
+        <LinearLayout
+            android:id="@+id/titleContainer"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:ellipsize="marquee"
-            android:gravity="center"
-            android:marqueeRepeatLimit="marquee_forever"
-            android:singleLine="true"
-            android:text="@string/video_name"
-            android:textColor="@color/white"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="false"
+            android:orientation="vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="12dp">
 
-        <!-- Video Quality Button - Shows when multiple video qualities are available -->
-        <ImageButton
-            android:id="@+id/videoQualityBtn"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/video_quality"
-            android:focusable="true"
-            android:nextFocusDown="@+id/playPauseBtn"
-            android:src="@drawable/video_quality"
-            android:visibility="gone"
-            app:tint="@color/white" />
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
 
-        <!-- Audio Track Button - Shows when multiple audio tracks available -->
-        <ImageButton
-            android:id="@+id/audioTrackBtn"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/audio_track"
-            android:focusable="true"
-            android:nextFocusDown="@+id/playPauseBtn"
-            android:src="@drawable/ic_audio_track"
-            android:visibility="gone"
-            app:tint="@color/white" />
+                <TextView
+                    android:id="@+id/videoTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="marquee"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:singleLine="true"
+                    android:text="@string/video_name"
+                    android:textColor="@color/white"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    app:layout_constrainedWidth="true"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/videoTitleChevron"
+                    app:layout_constraintHorizontal_bias="0"
+                    app:layout_constraintHorizontal_chainStyle="packed"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- Subtitle Button - Shows when subtitle tracks are available -->
-        <ImageButton
-            android:id="@+id/subtitleBtn"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:background="?android:selectableItemBackground"
-            android:contentDescription="@string/subtitles"
-            android:focusable="true"
-            android:nextFocusDown="@+id/playPauseBtn"
-            android:src="@drawable/subtitles_icon"
-            android:visibility="gone"
-            app:tint="@color/white" />
+                <ImageView
+                    android:id="@+id/videoTitleChevron"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_arrow_right"
+                    app:layout_constraintBottom_toBottomOf="@id/videoTitle"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/videoTitle"
+                    app:layout_constraintTop_toTopOf="@id/videoTitle"
+                    app:tint="#E6FFFFFF" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- Chromecast Button - Using MediaRouteButton for proper Cast integration -->
+            <TextView
+                android:id="@+id/videoSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="#CCFFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <androidx.mediarouter.app.MediaRouteButton
             android:id="@+id/castBtn"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:mediaRouteTypes="user"
-
             app:mediaRouteButtonTint="@color/white" />
 
+        <ImageButton
+            android:id="@+id/moreBtn"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/menu"
+            android:focusable="true"
+            android:nextFocusDown="@+id/playPauseBtn"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_player_more"
+            app:tint="@color/white" />
     </LinearLayout>
 
-
-    <ImageButton
-        android:id="@+id/playPauseBtn"
-        android:layout_width="100dp"
-        android:layout_height="100dp"
-        android:background="?android:selectableItemBackground"
-        android:clickable="true"
-        android:contentDescription="@string/play_btn"
-        android:focusable="true"
-        android:nextFocusUp="@+id/backBtn"
-        android:nextFocusDown="@+id/prevBtn"
-        android:src="@drawable/play_icon"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:tint="@color/white" />
-
-
+    <!-- Center Transport Controls: Prev | -10s | Play/Pause | +10s | Next -->
     <LinearLayout
-        android:id="@+id/bottomController"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:gravity="end|bottom"
+        android:id="@+id/centerControls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
         android:orientation="horizontal"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <!-- Comment out or remove the orientation button -->
-        <!--
-        <ImageButton
-            android:id="@+id/orientationBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
-            android:contentDescription="@string/orientation"
-            android:src="@drawable/orientation_icon"
-            app:tint="@color/white" />
-        -->
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
 
         <ImageButton
-            android:id="@+id/lockBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
-            android:contentDescription="@string/lock"
-            android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
-            android:src="@drawable/ic_baseline_lock_open"
-            app:tint="@color/white" />
-
-        <ImageButton
-            android:id="@+id/repeatBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
-            android:contentDescription="@string/repeat_btn"
-            android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
-            android:src="@drawable/repeat_off_icon"
-            app:tint="@color/white" />
-
-        <ImageButton
-            android:id="@+id/prevBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
+            android:id="@+id/prevEpisodeCenterBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="20dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/prev_btn"
             android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
+            android:nextFocusLeft="@id/prevEpisodeCenterBtn"
+            android:nextFocusRight="@id/prevBtn"
+            android:nextFocusUp="@id/backBtn"
+            android:nextFocusDown="@id/lockAction"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/previous_icon"
             app:tint="@color/white" />
 
         <ImageButton
+            android:id="@+id/prevBtn"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="28dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/prev_btn"
+            android:focusable="true"
+            android:nextFocusLeft="@id/prevEpisodeCenterBtn"
+            android:nextFocusRight="@id/playPauseBtn"
+            android:nextFocusUp="@id/backBtn"
+            android:nextFocusDown="@id/lockAction"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_player_rewind_10"
+            app:tint="@color/white" />
+
+        <ImageButton
+            android:id="@+id/playPauseBtn"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:background="@drawable/bg_player_play_pause_circle"
+            android:clickable="true"
+            android:contentDescription="@string/play_btn"
+            android:focusable="true"
+            android:nextFocusLeft="@id/prevBtn"
+            android:nextFocusRight="@id/nextBtn"
+            android:nextFocusUp="@id/backBtn"
+            android:nextFocusDown="@id/lockAction"
+            android:padding="16dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/play_icon"
+            app:tint="@color/white" />
+
+        <ImageButton
             android:id="@+id/nextBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="28dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/next_btn"
             android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
-            android:src="@drawable/next_icon"
+            android:nextFocusLeft="@id/playPauseBtn"
+            android:nextFocusRight="@id/nextEpisodeCenterBtn"
+            android:nextFocusUp="@id/backBtn"
+            android:nextFocusDown="@id/lockAction"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_player_forward_10"
             app:tint="@color/white" />
 
         <ImageButton
-            android:id="@+id/nextEpisodeBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
+            android:id="@+id/nextEpisodeCenterBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="20dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/next_episode_btn"
             android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
-            android:src="@drawable/next_episode_icon"
-            android:visibility="gone"
+            android:nextFocusLeft="@id/nextBtn"
+            android:nextFocusRight="@id/nextEpisodeCenterBtn"
+            android:nextFocusUp="@id/backBtn"
+            android:nextFocusDown="@id/lockAction"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/next_icon"
             app:tint="@color/white" />
-
-        <ImageButton
-            android:id="@+id/fullScreenBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
-            android:contentDescription="@string/fullscreen_btn"
-            android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
-            android:src="@drawable/fullscreen_icon"
-            app:tint="@color/white" />
-
-        <ImageButton
-            android:id="@+id/pipBtn"
-            android:layout_width="45dp"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackground"
-            android:contentDescription="@string/pip_mode"
-            android:focusable="true"
-            android:nextFocusUp="@+id/playPauseBtn"
-            android:src="@drawable/pip_icon"
-            app:tint="@color/white" />
-
     </LinearLayout>
 
     <!-- Chromecast Status Indicator -->
@@ -217,15 +237,15 @@
         android:id="@+id/castStatusContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="@drawable/cast_status_background"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="14dp"
         android:layout_marginTop="8dp"
+        android:background="@drawable/cast_status_background"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
         android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/topController">
@@ -234,8 +254,8 @@
             android:id="@+id/castStatusIcon"
             android:layout_width="16dp"
             android:layout_height="16dp"
-            android:src="@drawable/chromecast_connected_icon"
-            android:layout_marginEnd="6dp"/>
+            android:layout_marginEnd="6dp"
+            android:src="@drawable/chromecast_connected_icon" />
 
         <TextView
             android:id="@+id/castStatusText"
@@ -245,7 +265,6 @@
             android:textColor="@color/white"
             android:textSize="12sp"
             android:textStyle="bold" />
-
     </LinearLayout>
 
     <!-- Cast Volume Control -->
@@ -253,14 +272,14 @@
         android:id="@+id/castVolumeContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="#AA000000"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp"
         android:layout_marginTop="8dp"
+        android:background="#AA000000"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp"
         android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/castStatusContainer">
@@ -269,9 +288,9 @@
             android:id="@+id/castVolumeIcon"
             android:layout_width="20dp"
             android:layout_height="20dp"
-            android:src="@drawable/volume_icon"
             android:layout_marginEnd="8dp"
-            app:tint="@color/white"/>
+            android:src="@drawable/volume_icon"
+            app:tint="@color/white" />
 
         <SeekBar
             android:id="@+id/castVolumeSeekBar"
@@ -281,7 +300,6 @@
             android:progress="50"
             android:progressTint="@color/white"
             android:thumbTint="@color/white" />
-
     </LinearLayout>
 
     <!-- Watermark -->
@@ -289,71 +307,62 @@
         android:id="@+id/watermarkText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="14dp"
+        android:alpha="0.6"
+        android:paddingStart="8dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp"
         android:text="Powered by samyak2403"
         android:textColor="#80FFFFFF"
         android:textSize="12sp"
         android:textStyle="italic"
         android:visibility="gone"
-        android:alpha="0.6"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp"
-        android:layout_marginEnd="8dp"
-        android:layout_marginTop="8dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/topController" />
 
-    <!-- Add this to your exo_player_control_view.xml file -->
+    <!-- Live Stream Badge -->
     <TextView
         android:id="@+id/exo_live_text"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="16dp"
         android:background="@drawable/live_indicator_background"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp"
         android:paddingTop="4dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="4dp"
-        android:layout_marginEnd="16dp"
         android:text="LIVE"
         android:textColor="#FF0000"
         android:textSize="14sp"
         android:textStyle="bold"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/watermarkText"
-        android:layout_marginTop="8dp" />
+        app:layout_constraintTop_toBottomOf="@id/watermarkText" />
 
+    <!-- Seek Thumbnail Preview anchored above the progress bar -->
     <com.samyak.iptvminetimebar.YouTubeTimeBarPreview
         android:id="@+id/youtube_preview"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:paddingLeft="16dp"
         android:paddingRight="16dp"
-        app:layout_constraintBottom_toTopOf="@id/exo_progress"
+        app:layout_constraintBottom_toTopOf="@id/progressRow"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <com.samyak.iptvminetimebar.YouTubeTimeBar
-        android:id="@id/exo_progress"
+    <!-- Inline Progress Row: Position | exo_progress (unchanged colors) | Duration -->
+    <LinearLayout
+        android:id="@+id/progressRow"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="5dp"
-        android:layout_marginBottom="40dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:yt_buffered_color="#80FFFFFF"
-        app:yt_played_color="@color/white"
-        app:yt_scrubber_color="@color/white"
-        app:yt_scrubber_size_dragged="20dp"
-        app:yt_scrubber_size_enabled="15dp"
-        app:yt_unplayed_color="#80FFFFFF" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_marginBottom="0dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        app:layout_constraintBottom_toBottomOf="parent"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        app:layout_constraintBottom_toTopOf="@id/bottomController"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
@@ -361,31 +370,380 @@
             android:id="@id/exo_position"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_margin="10dp"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:minWidth="42dp"
             android:text="@string/duration"
             android:textColor="@color/white"
-            android:textSize="16sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
+        <com.samyak.iptvminetimebar.YouTubeTimeBar
+            android:id="@id/exo_progress"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginVertical="10dp"
-            android:text="@string/semi_colon"
-            android:textColor="@color/white"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:layout_marginHorizontal="10dp"
+            android:layout_weight="1"
+            app:yt_buffered_color="#80FFFFFF"
+            app:yt_played_color="@color/white"
+            app:yt_scrubber_color="@color/white"
+            app:yt_scrubber_size_dragged="20dp"
+            app:yt_scrubber_size_enabled="15dp"
+            app:yt_unplayed_color="#80FFFFFF" />
 
         <TextView
             android:id="@id/exo_duration"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_margin="10dp"
+            android:fontFeatureSettings="tnum"
+            android:gravity="end"
+            android:includeFontPadding="false"
+            android:minWidth="42dp"
             android:text="@string/loading"
             android:textColor="@color/white"
-            android:textSize="16sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
-
     </LinearLayout>
 
+    <!-- Bottom Labeled Action Bar (end-to-end spread_inside from Lock to PiP) -->
+    <LinearLayout
+        android:id="@+id/bottomController"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="0dp"
+        android:paddingBottom="4dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="true"
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp">
+
+                <LinearLayout
+                    android:id="@+id/lockAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="@string/lock"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/fitAction"
+                    app:layout_constraintHorizontal_chainStyle="spread_inside"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageButton
+                        android:id="@+id/lockBtn"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:background="@null"
+                        android:clickable="false"
+                        android:contentDescription="@null"
+                        android:focusable="false"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_baseline_lock_open"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Lock"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/fitAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="@string/fullscreen_btn"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/bottomDivider"
+                    app:layout_constraintStart_toEndOf="@id/lockAction"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageButton
+                        android:id="@+id/fullScreenBtn"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:background="@null"
+                        android:clickable="false"
+                        android:contentDescription="@null"
+                        android:focusable="false"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_player_fit"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:id="@+id/fitLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Fit"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/bottomDivider"
+                    android:layout_width="1dp"
+                    android:layout_height="18dp"
+                    android:background="#4DFFFFFF"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/speedAction"
+                    app:layout_constraintStart_toEndOf="@id/fitAction"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <LinearLayout
+                    android:id="@+id/speedAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="Playback Speed"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/bottomSubtitleAction"
+                    app:layout_constraintStart_toEndOf="@id/bottomDivider"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_player_speed"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:id="@+id/speedLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Speed"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/bottomSubtitleAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="@string/subtitles"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/episodesAction"
+                    app:layout_constraintStart_toEndOf="@id/speedAction"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_player_subtitle"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Subtitle"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/episodesAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="Episodes"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:visibility="gone"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/nextEpisodeAction"
+                    app:layout_constraintStart_toEndOf="@id/bottomSubtitleAction"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_player_episodes"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Episodes"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/nextEpisodeAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="@string/next_episode_btn"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:visibility="gone"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/bottomQualityAction"
+                    app:layout_constraintStart_toEndOf="@id/episodesAction"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageButton
+                        android:id="@+id/nextEpisodeBtn"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:background="@null"
+                        android:clickable="false"
+                        android:contentDescription="@null"
+                        android:focusable="false"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/next_icon"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Next Ep."
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/bottomQualityAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="@string/video_quality"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/pipAction"
+                    app:layout_constraintStart_toEndOf="@id/nextEpisodeAction"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageButton
+                        android:id="@+id/videoQualityBtn"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:background="@null"
+                        android:clickable="false"
+                        android:contentDescription="@null"
+                        android:focusable="false"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_player_quality_hd"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:id="@+id/qualityLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Quality"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pipAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_player_pill_ripple"
+                    android:clickable="true"
+                    android:contentDescription="@string/pip_mode"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:nextFocusUp="@id/playPauseBtn"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/bottomQualityAction"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <ImageButton
+                        android:id="@+id/pipBtn"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:background="@null"
+                        android:clickable="false"
+                        android:contentDescription="@null"
+                        android:focusable="false"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/pip_icon"
+                        app:tint="@color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="PiP"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </androidx.constraintlayout.widget.ConstraintLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

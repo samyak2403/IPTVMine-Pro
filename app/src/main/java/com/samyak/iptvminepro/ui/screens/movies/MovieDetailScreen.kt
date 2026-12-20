@@ -82,6 +82,7 @@ import com.samyak.iptvminepro.provider.VegaProviderRunner
 import com.samyak.iptvminepro.provider.VegaStreamFallbackEngine
 import com.samyak.player.PlayerActivity
 import com.samyak.player.EpisodeItem
+import com.samyak.player.QualityChoice
 import com.samyak.player.StreamOption
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundMode
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundPreferenceManager
@@ -269,6 +270,88 @@ fun MovieDetailScreen(
         }
     }
 
+    fun toStreamOptions(streams: List<VegaStream>): ArrayList<StreamOption> =
+        ArrayList(streams.map { s ->
+            val label = listOf(s.quality.trim(), s.server.trim())
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(" • ")
+                .ifEmpty { null }
+            StreamOption(s.link, HashMap(s.headers ?: emptyMap()), label)
+        })
+
+    fun buildQualityChoicesForLink(
+        targetLink: String?,
+        episodeTitle: String? = null
+    ): Pair<ArrayList<QualityChoice>, Int> {
+        val m = meta ?: return Pair(arrayListOf(), -1)
+        val choices = ArrayList<QualityChoice>()
+        val isSeriesMeta = isMetaSeries(m)
+        val targetEpNum = episodeTitle?.let {
+            Regex("(?i)\\b(?:episode|ep)\\s*(\\d+)\\b").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+
+        m.linkList.forEach { vegaLink ->
+            val packLabel = TitleUtils.cleanTitle(vegaLink.title).ifBlank { vegaLink.title }
+            val cleanEp = com.samyak.player.net.VegaEpisodeHelper.cleanOptionalField(vegaLink.episodesLink)
+            if (isSeriesMeta) {
+                val cachedEps = cleanEp?.let { episodesMap[it] }?.let { list ->
+                    com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { ep -> ep.title }
+                }
+                if (!cachedEps.isNullOrEmpty()) {
+                    val epIdx = findMatchingEpisodeIndex(
+                        episodes = cachedEps,
+                        cleanSeasonTitle = packLabel,
+                        fragment = episodeTitle.orEmpty(),
+                        targetEpisode = targetEpNum
+                    )
+                    if (epIdx >= 0) {
+                        val ep = cachedEps[epIdx]
+                        val firstDirect = ep.directLinks?.firstOrNull()
+                        val epLink = firstDirect?.link ?: ep.episodesLink
+                        if (!epLink.isNullOrBlank()) {
+                            choices.add(QualityChoice(packLabel, epLink, getResolveType(firstDirect?.type ?: "series")))
+                        }
+                    }
+                } else {
+                    val dls = vegaLink.directLinks.orEmpty()
+                    if (dls.size == 1) {
+                        choices.add(QualityChoice(packLabel, dls[0].link, getResolveType(dls[0].type)))
+                    } else if (dls.size > 1 && targetEpNum != null) {
+                        val dlIdx = findMatchingDirectEpisodeIndex(
+                            movieTitle = m.title,
+                            cleanSeasonTitle = packLabel,
+                            directLinks = dls,
+                            fragment = episodeTitle.orEmpty(),
+                            targetEpisode = targetEpNum
+                        )
+                        if (dlIdx >= 0) {
+                            val dl = dls[dlIdx]
+                            choices.add(QualityChoice(packLabel, dl.link, getResolveType(dl.type)))
+                        }
+                    }
+                }
+            } else {
+                val dls = vegaLink.directLinks.orEmpty()
+                if (dls.size == 1) {
+                    choices.add(QualityChoice(packLabel, dls[0].link, getResolveType(dls[0].type)))
+                } else {
+                    dls.forEach { dl ->
+                        val dlLabel = TitleUtils.cleanTitle(dl.title)
+                        val label = if (dlLabel.isNotBlank() && !dlLabel.equals(packLabel, ignoreCase = true)) {
+                            "$packLabel • $dlLabel"
+                        } else {
+                            packLabel
+                        }
+                        choices.add(QualityChoice(label, dl.link, getResolveType(dl.type)))
+                    }
+                }
+            }
+        }
+        val activeIdx = targetLink?.let { tgt -> choices.indexOfFirst { it.link == tgt } } ?: -1
+        return Pair(choices, activeIdx)
+    }
+
     val launchDirectLink: (VegaDirectLink, String, String?) -> Unit = { directLink, title, overrideMovieLink ->
         streamResolutionJob?.cancel()
         streamResolutionJob = scope.launch {
@@ -298,8 +381,8 @@ fun MovieDetailScreen(
                     Toast.makeText(context, "No stream links found", Toast.LENGTH_SHORT).show()
                 } else {
                     val selectedStream = fallbackRes.selectedStream
-                    val streams = fallbackRes.allStreams
-                    val fallbacks = ArrayList(streams.map { StreamOption(it.link, HashMap(it.headers ?: emptyMap())) })
+                    val fallbacks = toStreamOptions(fallbackRes.allStreams)
+                    val (qualityChoices, qualityIdx) = buildQualityChoicesForLink(directLink.link)
                     if (fallbackRes.message != null) {
                         Toast.makeText(context, fallbackRes.message, Toast.LENGTH_SHORT).show()
                     } else {
@@ -315,13 +398,16 @@ fun MovieDetailScreen(
                         movieImage = meta?.image ?: "",
                         providerUrl = providerUrl,
                         scraperValue = scraperValue,
-                        streamFallbacks = fallbacks
+                        streamFallbacks = fallbacks,
+                        qualityChoices = qualityChoices,
+                        qualityIndex = qualityIdx
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (isPlayableMediaUrl(directLink.link)) {
+                    val (qualityChoices, qualityIdx) = buildQualityChoicesForLink(directLink.link)
                     PlayerActivity.start(
                         context = context,
                         name = "$title - HD",
@@ -332,7 +418,9 @@ fun MovieDetailScreen(
                         movieImage = meta?.image ?: "",
                         providerUrl = providerUrl,
                         scraperValue = scraperValue,
-                        streamFallbacks = arrayListOf(StreamOption(directLink.link, HashMap()))
+                        streamFallbacks = arrayListOf(StreamOption(directLink.link, HashMap())),
+                        qualityChoices = qualityChoices,
+                        qualityIndex = qualityIdx
                     )
                 } else {
                     Toast.makeText(context, "No stream links found: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -428,8 +516,8 @@ fun MovieDetailScreen(
                 Toast.makeText(context, "No stream links found", Toast.LENGTH_SHORT).show()
             } else {
                 val selectedStream = fallbackRes.selectedStream
-                val streams = fallbackRes.allStreams
-                val fallbacks = ArrayList(streams.map { StreamOption(it.link, HashMap(it.headers ?: emptyMap())) })
+                val fallbacks = toStreamOptions(fallbackRes.allStreams)
+                val (qualityChoices, qualityIdx) = buildQualityChoicesForLink(item.link, item.title)
                 if (fallbackRes.message != null) {
                     Toast.makeText(context, fallbackRes.message, Toast.LENGTH_SHORT).show()
                 } else {
@@ -447,7 +535,9 @@ fun MovieDetailScreen(
                     scraperValue = scraperValue,
                     episodes = playlist,
                     episodeIndex = index,
-                    streamFallbacks = fallbacks
+                    streamFallbacks = fallbacks,
+                    qualityChoices = qualityChoices,
+                    qualityIndex = qualityIdx
                 )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -455,6 +545,7 @@ fun MovieDetailScreen(
         } catch (e: Exception) {
             if (isPlayableMediaUrl(item.link) &&
                 !item.link.contains("pixeldrain", ignoreCase = true) && !item.link.contains("pdrain", ignoreCase = true)) {
+                val (qualityChoices, qualityIdx) = buildQualityChoicesForLink(item.link, item.title)
                 PlayerActivity.start(
                     context = context,
                     name = "${item.title} - HD",
@@ -467,7 +558,9 @@ fun MovieDetailScreen(
                     scraperValue = scraperValue,
                     episodes = playlist,
                     episodeIndex = index,
-                    streamFallbacks = arrayListOf(StreamOption(item.link, HashMap()))
+                    streamFallbacks = arrayListOf(StreamOption(item.link, HashMap())),
+                    qualityChoices = qualityChoices,
+                    qualityIndex = qualityIdx
                 )
             } else {
                 Toast.makeText(context, "No stream links found for this episode", Toast.LENGTH_SHORT).show()
@@ -1749,7 +1842,7 @@ fun MovieDetailScreen(
                                         val selected = stream
                                         val allStreams = streamsToSelect ?: listOf(selected)
                                         val reordered = listOf(selected) + allStreams.filter { it != selected }
-                                        val fallbacks = ArrayList(reordered.map { StreamOption(it.link, HashMap(it.headers ?: emptyMap())) })
+                                        val fallbacks = toStreamOptions(reordered)
                                         val epCtx = selectedEpisodeContext
                                         streamsToSelect = null
                                         selectedEpisodeContext = null
@@ -1758,6 +1851,11 @@ fun MovieDetailScreen(
                                         } else {
                                             cleanLink
                                         }
+                                        val activeEpLink = epCtx?.let { (list, idx) -> list.getOrNull(idx)?.link }
+                                        val (qualityChoices, qualityIdx) = buildQualityChoicesForLink(
+                                            targetLink = activeEpLink,
+                                            episodeTitle = if (epCtx != null) selectedItemTitle else null
+                                        )
                                         PlayerActivity.start(
                                             context = context,
                                             name = "$selectedItemTitle - ${stream.quality}",
@@ -1770,7 +1868,9 @@ fun MovieDetailScreen(
                                             scraperValue = scraperValue,
                                             episodes = epCtx?.first ?: ArrayList(),
                                             episodeIndex = epCtx?.second ?: 0,
-                                            streamFallbacks = fallbacks
+                                            streamFallbacks = fallbacks,
+                                            qualityChoices = qualityChoices,
+                                            qualityIndex = qualityIdx
                                         )
                                     },
                                 colors = CardDefaults.cardColors(
