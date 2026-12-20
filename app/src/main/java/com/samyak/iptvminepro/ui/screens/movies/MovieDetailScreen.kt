@@ -104,7 +104,9 @@ import com.samyak.iptvminepro.utils.SimilarTitle
 import com.samyak.iptvminepro.utils.ResolvedTrailer
 import com.samyak.iptvminepro.utils.TitleUtils
 import com.samyak.iptvminepro.utils.TrailerResolver
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import kotlin.math.roundToInt
 
@@ -198,6 +200,9 @@ fun MovieDetailScreen(
     var episodesMap by remember { mutableStateOf<Map<String, List<VegaLink>>>(emptyMap()) }
     var loadingEpisodesLinks by remember { mutableStateOf<Set<String>>(emptySet()) }
     var episodeErrorsMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var episodeMetadata by remember(cleanLink) {
+        mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
+    }
 
     // Stream resolution state
     var streamsToSelect by remember { mutableStateOf<List<VegaStream>?>(null) }
@@ -499,18 +504,51 @@ fun MovieDetailScreen(
         val targetMovieLink = overrideMovieLink ?: "$cleanLink#${android.net.Uri.encode(item.title)}"
         streamStatusText = "Resolving stream links..."
         try {
-            val fallbackRes = VegaStreamFallbackEngine.resolveWithAutoFallback(
-                context = context,
-                runner = runner,
-                initialLink = item.link,
-                initialType = item.type,
-                itemTitle = item.title,
-                movieTitle = meta?.title ?: item.title,
-                currentMeta = meta,
-                currentProviderUrl = providerUrl,
-                currentScraperValue = scraperValue,
-                onStatusUpdate = { status -> streamStatusText = status }
-            )
+            val activeMeta = meta
+            val needsMetaEnrichment = activeMeta != null &&
+                isMetaSeries(activeMeta) &&
+                playlist.any { it.thumbnailUrl.isNullOrBlank() || it.description.isNullOrBlank() }
+
+            val (fallbackRes, enrichedMetaMap) = kotlinx.coroutines.coroutineScope {
+                val streamDeferred = async {
+                    VegaStreamFallbackEngine.resolveWithAutoFallback(
+                        context = context,
+                        runner = runner,
+                        initialLink = item.link,
+                        initialType = item.type,
+                        itemTitle = item.title,
+                        movieTitle = activeMeta?.title ?: item.title,
+                        currentMeta = activeMeta,
+                        currentProviderUrl = providerUrl,
+                        currentScraperValue = scraperValue,
+                        onStatusUpdate = { status -> streamStatusText = status }
+                    )
+                }
+                val metaDeferred = if (needsMetaEnrichment && activeMeta != null) {
+                    async {
+                        if (episodeMetadata.isNotEmpty()) {
+                            episodeMetadata
+                        } else {
+                            withTimeoutOrNull(4_000L) {
+                                EpisodeThumbnailResolver.fetchEpisodeMetadata(
+                                    imdbId = activeMeta.imdbId,
+                                    seriesTitle = activeMeta.title
+                                )
+                            }.orEmpty()
+                        }
+                    }
+                } else null
+
+                val res = streamDeferred.await()
+                val epMeta = runCatching { metaDeferred?.await() }.getOrNull().orEmpty()
+                res to epMeta
+            }
+
+            val finalPlaylist = if (enrichedMetaMap.isNotEmpty()) {
+                enrichEpisodePlaylist(playlist, enrichedMetaMap, cleanLink)
+            } else {
+                playlist
+            }
 
             if (fallbackRes == null) {
                 Toast.makeText(context, "No stream links found", Toast.LENGTH_SHORT).show()
@@ -533,7 +571,7 @@ fun MovieDetailScreen(
                     movieImage = meta?.image ?: "",
                     providerUrl = providerUrl,
                     scraperValue = scraperValue,
-                    episodes = playlist,
+                    episodes = finalPlaylist,
                     episodeIndex = index,
                     streamFallbacks = fallbacks,
                     qualityChoices = qualityChoices,
@@ -705,9 +743,6 @@ fun MovieDetailScreen(
             val scrollState = rememberScrollState()
             val isSeries = remember(movieMeta) { isMetaSeries(movieMeta) }
 
-            var episodeMetadata by remember(cleanLink) {
-                mutableStateOf<Map<Pair<Int, Int>, EpisodeMetadata>>(emptyMap())
-            }
             LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries) {
                 if (isSeries) {
                     episodeMetadata = EpisodeThumbnailResolver.fetchEpisodeMetadata(
@@ -1145,7 +1180,14 @@ fun MovieDetailScreen(
                                                     com.samyak.player.net.VegaEpisodeHelper.filterRealEpisodes(list) { it.title }
                                                 }
                                                 if (!filtered.isNullOrEmpty()) {
-                                                    val playlist = buildEpisodePlaylist(filtered, cleanSeason, getResolveType)
+                                                    val playlist = buildEpisodePlaylist(
+                                                        episodes = filtered,
+                                                        seasonTitle = cleanSeason,
+                                                        resolveType = getResolveType,
+                                                        episodeMetadata = episodeMetadata,
+                                                        basePageLink = cleanLink,
+                                                        rawSeasonNumber = matchedSeason.seasonNumber
+                                                    )
                                                     if (playlist.isNotEmpty()) {
                                                         val epIdx = if (target.episodeListIndex in filtered.indices && target.matchFragment.isBlank()) {
                                                             target.episodeListIndex
@@ -1177,14 +1219,15 @@ fun MovieDetailScreen(
 
                                             val dls = matchedSeason.directLinks
                                             if (!dls.isNullOrEmpty()) {
-                                                val seasonPlaylist = ArrayList(
-                                                    dls.map { dl ->
-                                                        EpisodeItem(
-                                                            title = "${movieMeta.title} - $cleanSeason (${TitleUtils.cleanTitle(dl.title)})",
-                                                            link = dl.link,
-                                                            type = getResolveType(dl.type)
-                                                        )
-                                                    }
+                                                val seasonPlaylist = buildDirectEpisodePlaylist(
+                                                    movieTitle = movieMeta.title,
+                                                    cleanSeasonTitle = cleanSeason,
+                                                    directLinks = dls,
+                                                    resolveType = getResolveType,
+                                                    episodeMetadata = episodeMetadata,
+                                                    basePageLink = cleanLink,
+                                                    seasonImage = matchedSeason.image,
+                                                    rawSeasonNumber = matchedSeason.seasonNumber
                                                 )
                                                 val dlIdx = if (target.episodeListIndex in dls.indices && target.matchFragment.isBlank()) {
                                                     target.episodeListIndex
@@ -1413,7 +1456,14 @@ fun MovieDetailScreen(
                                                         }
                                                     } else {
                                                         val cleanSeasonTitle = TitleUtils.cleanTitle(vegaLink.title)
-                                                        val episodePlaylist = buildEpisodePlaylist(episodes, cleanSeasonTitle, getResolveType)
+                                                        val episodePlaylist = buildEpisodePlaylist(
+                                                            episodes = episodes,
+                                                            seasonTitle = cleanSeasonTitle,
+                                                            resolveType = getResolveType,
+                                                            episodeMetadata = episodeMetadata,
+                                                            basePageLink = cleanLink,
+                                                            rawSeasonNumber = vegaLink.seasonNumber
+                                                        )
                                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                             episodes.forEachIndexed { epListIdx, episodeLink ->
                                                                 val firstDirect = episodeLink.directLinks?.firstOrNull()
@@ -1548,14 +1598,15 @@ fun MovieDetailScreen(
                                                         Regex("(?i)\\bep?\\s*\\d{1,3}\\b").containsMatchIn(it.title)
                                                     })
                                                 if (isSeriesLinks) {
-                                                    val seasonPlaylist = ArrayList(
-                                                        vegaLink.directLinks.map { dl ->
-                                                            EpisodeItem(
-                                                                title = "${movieMeta.title} - $cleanSeasonTitle (${TitleUtils.cleanTitle(dl.title)})",
-                                                                link = dl.link,
-                                                                type = getResolveType(dl.type)
-                                                            )
-                                                        }
+                                                    val seasonPlaylist = buildDirectEpisodePlaylist(
+                                                        movieTitle = movieMeta.title,
+                                                        cleanSeasonTitle = cleanSeasonTitle,
+                                                        directLinks = vegaLink.directLinks,
+                                                        resolveType = getResolveType,
+                                                        episodeMetadata = episodeMetadata,
+                                                        basePageLink = cleanLink,
+                                                        seasonImage = vegaLink.image,
+                                                        rawSeasonNumber = vegaLink.seasonNumber
                                                     )
                                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                         vegaLink.directLinks.forEachIndexed { dlIndex, directLink ->
@@ -2821,7 +2872,7 @@ private fun resolveMediaImageUrl(rawUrl: String, pageLink: String): String {
     if (rawUrl.startsWith("//")) return "https:$rawUrl"
     if (rawUrl.startsWith("/")) {
         return try {
-            val host = pageLink.toUri().host
+            val host = runCatching { java.net.URI(pageLink).host }.getOrNull() ?: pageLink.toUri().host
             if (host != null) "https://$host$rawUrl" else rawUrl
         } catch (_: Exception) {
             rawUrl
@@ -2852,34 +2903,147 @@ private fun extractImageReferer(resolvedUrl: String): String? {
  * StreamResolver. Episodes that expose neither a direct link nor an episodes link are
  * skipped so indices stay consistent with what is actually playable.
  */
-private fun buildEpisodePlaylist(
+private fun resolveEpisodeExtras(
+    episodeTitle: String,
+    seasonTitle: String,
+    rawSeasonNumber: String?,
+    rawEpisodeNumber: String?,
+    rawDuration: String?,
+    fallbackQualitySource: String,
+    primaryImage: String?,
+    secondaryImage: String?,
+    episodeMetadata: Map<Pair<Int, Int>, EpisodeMetadata>,
+    basePageLink: String
+): Pair<String?, String?> {
+    val badgeMeta = TitleUtils.extractEpisodeBadgeMeta(
+        episodeTitle = episodeTitle,
+        seasonTitle = seasonTitle,
+        rawSeasonNumber = rawSeasonNumber,
+        rawEpisodeNumber = rawEpisodeNumber,
+        rawDuration = rawDuration,
+        fallbackQualitySource = fallbackQualitySource
+    )
+    val matchedMeta = if (badgeMeta.seasonNumber != null && badgeMeta.episodeNumber != null) {
+        episodeMetadata[badgeMeta.seasonNumber to badgeMeta.episodeNumber]
+    } else {
+        null
+    }
+    val rawThumb = primaryImage?.takeIf { it.isNotBlank() }
+        ?: secondaryImage?.takeIf { it.isNotBlank() }
+        ?: matchedMeta?.thumbnailUrl?.takeIf { it.isNotBlank() }
+    val thumbUrl = rawThumb
+        ?.let { if (basePageLink.isNotBlank()) resolveMediaImageUrl(it, basePageLink) else it }
+        ?.takeIf { it.isNotBlank() }
+    val description = matchedMeta?.description?.trim()
+        ?.ifBlank { matchedMeta.title.trim() }
+        ?.takeIf { it.isNotBlank() }
+    return thumbUrl to description
+}
+
+internal fun buildEpisodePlaylist(
     episodes: List<VegaLink>,
     seasonTitle: String,
-    resolveType: (String) -> String
+    resolveType: (String) -> String,
+    episodeMetadata: Map<Pair<Int, Int>, EpisodeMetadata> = emptyMap(),
+    basePageLink: String = "",
+    rawSeasonNumber: String? = null
 ): ArrayList<EpisodeItem> {
-    val list = ArrayList<EpisodeItem>()
+    val list = ArrayList<EpisodeItem>(episodes.size)
     for (ep in episodes) {
         val dls = ep.directLinks
-        if (dls != null && dls.isNotEmpty()) {
-            val dl = dls[0]
-            list.add(
-                EpisodeItem(
-                    title = "$seasonTitle - ${ep.title} (${dl.title})",
-                    link = dl.link,
-                    type = resolveType(dl.type)
-                )
-            )
-        } else if (ep.episodesLink != null) {
-            list.add(
-                EpisodeItem(
-                    title = "$seasonTitle - ${ep.title}",
-                    link = ep.episodesLink,
-                    type = resolveType("series")
-                )
-            )
+        val firstDirect = dls?.firstOrNull()
+        val link = firstDirect?.link ?: ep.episodesLink ?: continue
+        val type = if (firstDirect != null) resolveType(firstDirect.type) else resolveType("series")
+        val title = if (firstDirect != null) {
+            "$seasonTitle - ${ep.title} (${firstDirect.title})"
+        } else {
+            "$seasonTitle - ${ep.title}"
         }
+        val (thumbUrl, description) = resolveEpisodeExtras(
+            episodeTitle = ep.title,
+            seasonTitle = seasonTitle,
+            rawSeasonNumber = ep.seasonNumber ?: rawSeasonNumber,
+            rawEpisodeNumber = ep.episodeNumber,
+            rawDuration = ep.duration,
+            fallbackQualitySource = firstDirect?.title.orEmpty(),
+            primaryImage = ep.image,
+            secondaryImage = firstDirect?.image,
+            episodeMetadata = episodeMetadata,
+            basePageLink = basePageLink
+        )
+        list.add(
+            EpisodeItem(
+                title = title,
+                link = link,
+                type = type,
+                thumbnailUrl = thumbUrl,
+                description = description
+            )
+        )
     }
     return list
+}
+
+internal fun buildDirectEpisodePlaylist(
+    movieTitle: String,
+    cleanSeasonTitle: String,
+    directLinks: List<VegaDirectLink>,
+    resolveType: (String) -> String,
+    episodeMetadata: Map<Pair<Int, Int>, EpisodeMetadata> = emptyMap(),
+    basePageLink: String = "",
+    seasonImage: String? = null,
+    rawSeasonNumber: String? = null
+): ArrayList<EpisodeItem> {
+    val list = ArrayList<EpisodeItem>(directLinks.size)
+    for (dl in directLinks) {
+        val (thumbUrl, description) = resolveEpisodeExtras(
+            episodeTitle = dl.title,
+            seasonTitle = cleanSeasonTitle,
+            rawSeasonNumber = dl.seasonNumber ?: rawSeasonNumber,
+            rawEpisodeNumber = dl.episodeNumber,
+            rawDuration = dl.duration,
+            fallbackQualitySource = "",
+            primaryImage = dl.image,
+            secondaryImage = seasonImage,
+            episodeMetadata = episodeMetadata,
+            basePageLink = basePageLink
+        )
+        list.add(
+            EpisodeItem(
+                title = "$movieTitle - $cleanSeasonTitle (${TitleUtils.cleanTitle(dl.title)})",
+                link = dl.link,
+                type = resolveType(dl.type),
+                thumbnailUrl = thumbUrl,
+                description = description
+            )
+        )
+    }
+    return list
+}
+
+internal fun enrichEpisodePlaylist(
+    playlist: ArrayList<EpisodeItem>,
+    episodeMetadata: Map<Pair<Int, Int>, EpisodeMetadata>,
+    basePageLink: String = ""
+): ArrayList<EpisodeItem> {
+    if (episodeMetadata.isEmpty() || playlist.isEmpty()) return playlist
+    val enriched = ArrayList<EpisodeItem>(playlist.size)
+    for ((idx, item) in playlist.withIndex()) {
+        val (seasonNum, epNum) = TitleUtils.extractSeasonAndEpisode(item.title)
+        val matchedMeta = episodeMetadata[(seasonNum ?: 1) to (epNum ?: (idx + 1))]
+        if (matchedMeta == null) {
+            enriched.add(item)
+            continue
+        }
+        val nextThumb = item.thumbnailUrl?.takeIf { it.isNotBlank() }
+            ?: matchedMeta.thumbnailUrl.takeIf { it.isNotBlank() }
+                ?.let { if (basePageLink.isNotBlank()) resolveMediaImageUrl(it, basePageLink) else it }
+                ?.takeIf { it.isNotBlank() }
+        val nextDesc = item.description?.takeIf { it.isNotBlank() }
+            ?: matchedMeta.description.trim().ifBlank { matchedMeta.title.trim() }.takeIf { it.isNotBlank() }
+        enriched.add(item.copy(thumbnailUrl = nextThumb, description = nextDesc))
+    }
+    return enriched
 }
 
 private fun isMetaSeries(movieMeta: VegaMeta?): Boolean {

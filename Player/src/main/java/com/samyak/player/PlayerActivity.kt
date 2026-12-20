@@ -294,8 +294,7 @@ class PlayerActivity : AppCompatActivity() {
     private var prefetchedEpisodeLink: String? = null
     private var prefetchedEpisodeStreams: ArrayList<StreamOption>? = null
     private var isPrefetchingNextEpisode = false
-    private var cachedEpisodeThumbUrl: String? = null
-    private var cachedEpisodeThumbBitmap: android.graphics.Bitmap? = null
+    private val episodeThumbCache = android.util.LruCache<String, android.graphics.Bitmap>(24)
     private var requestHeaders: Map<String, String> = emptyMap()
     private var requestUserAgent: String? = null
 
@@ -2366,7 +2365,7 @@ class PlayerActivity : AppCompatActivity() {
                 container,
                 false
             ) as LinearLayout
-            val thumbViews = mutableListOf<ImageView>()
+            val thumbTargetsByUrl = linkedMapOf<String, MutableList<ImageView>>()
             var selectedRow: View? = null
 
             episodeList.forEachIndexed { idx, ep ->
@@ -2385,7 +2384,9 @@ class PlayerActivity : AppCompatActivity() {
                     else -> "Episode ${idx + 1}"
                 }
                 val isSelected = idx == currentEpisodeIndex
+                val epDesc = ep.description?.trim()?.takeIf { it.isNotBlank() }
                 val baseSubtitle = when {
+                    epDesc != null -> epDesc
                     rawTitle.isNotEmpty() && !rawTitle.equals(headline, ignoreCase = true) -> rawTitle
                     isSelected -> "Now Playing"
                     else -> "Episode ${idx + 1} of ${episodeList.size}"
@@ -2400,7 +2401,11 @@ class PlayerActivity : AppCompatActivity() {
                 titleView.setTextColor(if (isSelected) activeColor else normalColor)
                 subtitleView.text = subtitle
 
-                thumbViews.add(thumbView)
+                val thumbUrl = ep.thumbnailUrl?.trim()?.takeIf { it.isNotBlank() } ?: movieImageUrl
+                if (thumbUrl != null) {
+                    thumbView.tag = thumbUrl
+                    thumbTargetsByUrl.getOrPut(thumbUrl) { mutableListOf() }.add(thumbView)
+                }
                 applyApplePressFeedback(row)
                 row.setOnClickListener {
                     hideSidePanelOverlay()
@@ -2413,8 +2418,8 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             container.addView(listLayout)
-            if (movieImageUrl != null) {
-                loadEpisodeThumbInto(movieImageUrl, thumbViews)
+            thumbTargetsByUrl.forEach { (url, targets) ->
+                loadEpisodeThumbInto(url, targets)
             }
             selectedRow?.let { target ->
                 sidePanelScroll.post {
@@ -2430,14 +2435,18 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun loadEpisodeThumbInto(url: String, targets: List<ImageView>) {
-        if (cachedEpisodeThumbUrl == url && cachedEpisodeThumbBitmap != null) {
-            val bmp = cachedEpisodeThumbBitmap
-            targets.forEach { it.setImageBitmap(bmp) }
+        episodeThumbCache.get(url)?.let { bmp ->
+            targets.forEach { iv ->
+                if (iv.tag == url) iv.setImageBitmap(bmp)
+            }
             return
         }
         Thread {
             try {
-                val request = okhttp3.Request.Builder().url(url).build()
+                val request = okhttp3.Request.Builder()
+                    .url(url)
+                    .header("User-Agent", requestUserAgent ?: CHROME_USER_AGENT)
+                    .build()
                 playerOkHttpClient.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val bytes = resp.body.bytes()
@@ -2446,12 +2455,11 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                         ?: return@use
+                    episodeThumbCache.put(url, bmp)
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
-                        cachedEpisodeThumbUrl = url
-                        cachedEpisodeThumbBitmap = bmp
                         targets.forEach { iv ->
-                            if (iv.isAttachedToWindow) iv.setImageBitmap(bmp)
+                            if (iv.isAttachedToWindow && iv.tag == url) iv.setImageBitmap(bmp)
                         }
                     }
                 }

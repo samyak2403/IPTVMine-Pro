@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 
 data class EpisodeMetadata(
     val thumbnailUrl: String = "",
-    val title: String = ""
+    val title: String = "",
+    val description: String = ""
 )
 
 /**
@@ -19,10 +20,12 @@ data class EpisodeMetadata(
  * (seasonNumber, episodeNumber) using Cinemeta (by IMDb ID or title search) with a TVMaze fallback.
  */
 object EpisodeThumbnailResolver {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .build()
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+    }
 
     suspend fun fetchEpisodeThumbnails(
         imdbId: String,
@@ -112,8 +115,13 @@ object EpisodeThumbnailResolver {
             }
             val thumb = video.optString("thumbnail").trim()
             val title = video.optString("name").ifBlank { video.optString("title") }.trim()
-            if (season > 0 && episode > 0 && (thumb.isNotBlank() || title.isNotBlank())) {
-                result[season to episode] = EpisodeMetadata(thumbnailUrl = thumb, title = title)
+            val desc = video.optString("overview").trim()
+            if (season > 0 && episode > 0 && (thumb.isNotBlank() || title.isNotBlank() || desc.isNotBlank())) {
+                result[season to episode] = EpisodeMetadata(
+                    thumbnailUrl = thumb,
+                    title = title,
+                    description = desc
+                )
             }
         }
         return result
@@ -129,16 +137,33 @@ object EpisodeThumbnailResolver {
             val season = ep.optInt("season", -1)
             val episode = ep.optInt("number", -1)
             val epTitle = ep.optString("name").trim()
+            val summary = stripHtmlTags(ep.optString("summary"))
             val imageObj = ep.optObject("image")
             val thumb = imageObj?.let {
                 it.optString("medium").ifBlank { it.optString("original") }.trim()
             }.orEmpty()
-            if (season > 0 && episode > 0 && (thumb.isNotBlank() || epTitle.isNotBlank())) {
-                result[season to episode] = EpisodeMetadata(thumbnailUrl = thumb, title = epTitle)
+            if (season > 0 && episode > 0 && (thumb.isNotBlank() || epTitle.isNotBlank() || summary.isNotBlank())) {
+                result[season to episode] = EpisodeMetadata(
+                    thumbnailUrl = thumb,
+                    title = epTitle,
+                    description = summary
+                )
             }
         }
         return result
     }
+
+    private fun stripHtmlTags(html: String): String {
+        if (html.isBlank()) return ""
+        return html.replace(BLOCK_TAG_REGEX, " ")
+            .replace(HTML_TAG_REGEX, "")
+            .replace(WHITESPACE_REGEX, " ")
+            .trim()
+    }
+
+    private val BLOCK_TAG_REGEX = Regex("(?i)</?(?:p|div|br|li|tr)\\b[^>]*>")
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     private fun getJson(url: String): JsonObject? {
         val request = Request.Builder()

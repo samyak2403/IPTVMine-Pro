@@ -11,7 +11,9 @@ data class EpisodeItem(
     val title: String,
     val link: String,
     val type: String,
-    val headers: HashMap<String, String>? = null
+    val headers: HashMap<String, String>? = null,
+    val thumbnailUrl: String? = null,
+    val description: String? = null
 ) : Serializable
 
 /**
