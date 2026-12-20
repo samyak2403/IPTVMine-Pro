@@ -24,7 +24,8 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
-    implementation("androidx.mediarouter:mediarouter:1.7.0")
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.play.services.cast.framework)
     implementation(libs.gson)
     
     // Media3 for Video Playback
@@ -35,6 +36,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.exoplayer.rtsp)
     implementation(libs.androidx.media3.exoplayer.smoothstreaming)
+    implementation(libs.androidx.media3.cast)
     implementation(libs.androidx.media3.session)
 
     implementation(libs.androidx.media3.common.ktx)
