@@ -142,4 +142,18 @@ class VegaCookieUtilsTest {
         assertFalse(patched.contains("mxplayer.in"))
         assertEquals(patched, VegaCookieUtils.patchCollectionMetaJs(patched))
     }
+
+    @Test
+    fun `isValidJsModule rejects blank NUL-corrupted and HTML responses while accepting valid JS`() {
+        assertFalse(VegaCookieUtils.isValidJsModule(""))
+        assertFalse(VegaCookieUtils.isValidJsModule("   \n\t  "))
+        assertFalse(VegaCookieUtils.isValidJsModule("\u0000".repeat(9519)))
+        assertFalse(VegaCookieUtils.isValidJsModule("exports.getMeta = 1;\u0000"))
+        assertFalse(VegaCookieUtils.isValidJsModule("<!DOCTYPE html><html><body>502 Bad Gateway</body></html>"))
+        assertFalse(VegaCookieUtils.isValidJsModule("  <html lang=\"en\">404</html>"))
+        assertFalse(VegaCookieUtils.isValidJsModule("<?xml version=\"1.0\"?><Error/>"))
+
+        assertTrue(VegaCookieUtils.isValidJsModule("// @vertex-provider mxplayer\nexports.getMeta = async () => ({});"))
+        assertTrue(VegaCookieUtils.isValidJsModule("\"use strict\";module.exports={getMeta:async()=>({})};"))
+    }
 }

@@ -630,4 +630,18 @@ object VegaCookieUtils {
 
         return "$js\n$wrapper"
     }
+
+    /**
+     * Validates fetched/cached module or manifest text before storing or evaluating it.
+     * Rejects blank text, NUL-filled/corrupted files, and HTML/XML error pages.
+     */
+    fun isValidJsModule(content: String): Boolean {
+        if (content.isBlank()) return false
+        if (content.indexOf('\u0000') >= 0) return false
+        val trimmed = content.trimStart()
+        return !trimmed.startsWith("<!doctype", ignoreCase = true) &&
+            !trimmed.startsWith("<html", ignoreCase = true) &&
+            !trimmed.startsWith("<head", ignoreCase = true) &&
+            !trimmed.startsWith("<?xml", ignoreCase = true)
+    }
 }

@@ -583,23 +583,57 @@ class VegaProviderRunner(private val context: Context) {
         return java.io.File(scraperCacheDir, "mod_$hash.js")
     }
 
+    private fun readValidCachedModule(cacheFile: java.io.File, fileUrl: String): String? {
+        if (!cacheFile.exists() || cacheFile.length() == 0L) return null
+        return try {
+            val content = cacheFile.readText()
+            if (com.samyak.player.net.VegaCookieUtils.isValidJsModule(content)) {
+                content
+            } else {
+                Log.w(TAG, "Discarding invalid cached module (${cacheFile.name}) for $fileUrl")
+                runCatching { cacheFile.delete() }
+                null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read cache for $fileUrl: ${e.message}")
+            null
+        }
+    }
+
+    private fun writeCacheFileAtomically(cacheFile: java.io.File, body: String, fileUrl: String) {
+        val tmpFile = java.io.File(scraperCacheDir, "${cacheFile.name}.tmp")
+        try {
+            tmpFile.writeText(body)
+            if (!tmpFile.renameTo(cacheFile)) {
+                cacheFile.writeText(body)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write scraper cache for $fileUrl: ${e.message}")
+        } finally {
+            runCatching { if (tmpFile.exists()) tmpFile.delete() }
+        }
+    }
+
+    private fun evictModuleCache(fileUrl: String) {
+        sharedFileCache.remove(fileUrl)
+        runCatching { getCacheFileForUrl(fileUrl).delete() }
+    }
+
     private suspend fun fetchFile(fileUrl: String): String {
         val now = System.currentTimeMillis()
         val memCached = sharedFileCache[fileUrl]
-        if (memCached != null && (now - memCached.second) < MODULE_CACHE_TTL_MS && memCached.first.isNotBlank()) {
-            return memCached.first
+        if (memCached != null && (now - memCached.second) < MODULE_CACHE_TTL_MS) {
+            if (com.samyak.player.net.VegaCookieUtils.isValidJsModule(memCached.first)) {
+                return memCached.first
+            }
+            sharedFileCache.remove(fileUrl)
         }
 
         val cacheFile = getCacheFileForUrl(fileUrl)
-        if (cacheFile.exists() && cacheFile.length() > 0 && (now - cacheFile.lastModified() < MODULE_CACHE_TTL_MS)) {
-            try {
-                val cached = cacheFile.readText()
-                if (cached.isNotBlank()) {
-                    sharedFileCache[fileUrl] = cached to cacheFile.lastModified()
-                    return cached
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to read cache for $fileUrl: ${e.message}")
+        if (cacheFile.exists() && (now - cacheFile.lastModified() < MODULE_CACHE_TTL_MS)) {
+            readValidCachedModule(cacheFile, fileUrl)?.let { cached ->
+                sharedFileCache[fileUrl] = cached to cacheFile.lastModified()
+                return cached
             }
         }
 
@@ -608,31 +642,31 @@ class VegaProviderRunner(private val context: Context) {
             try {
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        if (cacheFile.exists() && cacheFile.length() > 0) {
+                        readValidCachedModule(cacheFile, fileUrl)?.let { cached ->
                             Log.w(TAG, "Fetch $fileUrl returned ${response.code}, using disk cache fallback")
-                            return@withContext cacheFile.readText().also {
-                                if (it.isNotBlank()) sharedFileCache[fileUrl] = it to System.currentTimeMillis()
-                            }
+                            sharedFileCache[fileUrl] = cached to System.currentTimeMillis()
+                            return@withContext cached
                         }
                         throw Exception("Failed to fetch $fileUrl: code ${response.code}")
                     }
                     val body = response.body?.string() ?: ""
-                    if (body.isNotBlank()) {
-                        sharedFileCache[fileUrl] = body to System.currentTimeMillis()
-                        try {
-                            cacheFile.writeText(body)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to write scraper cache for $fileUrl: ${e.message}")
+                    if (!com.samyak.player.net.VegaCookieUtils.isValidJsModule(body)) {
+                        readValidCachedModule(cacheFile, fileUrl)?.let { cached ->
+                            Log.w(TAG, "Fetch $fileUrl returned invalid content, using disk cache fallback")
+                            sharedFileCache[fileUrl] = cached to System.currentTimeMillis()
+                            return@withContext cached
                         }
+                        throw Exception("Invalid module content from $fileUrl")
                     }
+                    sharedFileCache[fileUrl] = body to System.currentTimeMillis()
+                    writeCacheFileAtomically(cacheFile, body, fileUrl)
                     body
                 }
             } catch (e: Exception) {
-                if (cacheFile.exists() && cacheFile.length() > 0) {
+                readValidCachedModule(cacheFile, fileUrl)?.let { cached ->
                     Log.w(TAG, "Fetch $fileUrl failed (${e.message}), using disk cache fallback")
-                    return@withContext cacheFile.readText().also {
-                        if (it.isNotBlank()) sharedFileCache[fileUrl] = it to System.currentTimeMillis()
-                    }
+                    sharedFileCache[fileUrl] = cached to System.currentTimeMillis()
+                    return@withContext cached
                 }
                 throw e
             }
@@ -1531,6 +1565,7 @@ class VegaProviderRunner(private val context: Context) {
 
     private val loadedScrapers = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val missingEpisodesModules = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val missingMetaModules = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private suspend fun loadScraperInternal(
         repoUrl: String,
@@ -1550,13 +1585,15 @@ class VegaProviderRunner(private val context: Context) {
             .replace("\r", "\\r")
             .replace("\n", "\\n")
         val checkEpisodes = requireEpisodes && !missingEpisodesModules.contains(cacheKey)
+        val checkMeta = !missingMetaModules.contains(cacheKey)
         // Skip if already verified in JS memory with required modules loaded
         if (loadedScrapers.contains(cacheKey)) {
             val isActuallyLoaded = try {
                 val check = evalJsAsync("""
                     const m = (typeof window.vegaModules !== 'undefined') ? window.vegaModules['$safeProviderValue'] : null;
                     const epLoaded = !${checkEpisodes} || !!(m && m['episodes']);
-                    const isReady = !!m && (!!m['catalog'] || !!m['posts']) && !!m['stream'] && epLoaded;
+                    const metaLoaded = !${checkMeta} || !!(m && m['meta']);
+                    const isReady = !!m && (!!m['catalog'] || !!m['posts']) && !!m['stream'] && epLoaded && metaLoaded;
                     window.AndroidBridge.onResult('__CALLBACK_ID__', isReady ? '1' : '0');
                 """.trimIndent())
                 check == "1"
@@ -1628,6 +1665,9 @@ class VegaProviderRunner(private val context: Context) {
                 if (module == "episodes" && !anyNon404Failure) {
                     missingEpisodesModules.add(cacheKey)
                 }
+                if (module == "meta" && !anyNon404Failure) {
+                    missingMetaModules.add(cacheKey)
+                }
                 if (lastErr?.message?.contains("code 404") == true) {
                     Log.d(TAG, "Module $module not found for $providerValue (optional)")
                 } else {
@@ -1637,6 +1677,9 @@ class VegaProviderRunner(private val context: Context) {
             }
             if (module == "episodes") {
                 missingEpisodesModules.remove(cacheKey)
+            }
+            if (module == "meta") {
+                missingMetaModules.remove(cacheKey)
             }
 
             try {
@@ -1676,7 +1719,9 @@ class VegaProviderRunner(private val context: Context) {
                 val escapedProviderValue = providerValue.replace("\\", "\\\\").replace("'", "\\'")
                 val escapedModule = module.replace("\\", "\\\\").replace("'", "\\'")
                 val base64Js = android.util.Base64.encodeToString(js.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-                batchJs.append("window.__vegaExecModule('")
+                batchJs.append("__execResults['")
+                    .append(escapedModule)
+                    .append("'] = window.__vegaExecModule('")
                     .append(escapedProviderValue)
                     .append("', '")
                     .append(escapedModule)
@@ -1690,14 +1735,30 @@ class VegaProviderRunner(private val context: Context) {
         }
         if (batchJs.isNotEmpty()) {
             try {
-                evalJsAsync(batchJs.toString() + "window.AndroidBridge.onResult('__CALLBACK_ID__', 'ok');")
-                loadedModules.addAll(pendingLoaded)
+                val execJsonStr = evalJsAsync(
+                    "const __execResults = {};\n" +
+                        batchJs.toString() +
+                        "window.AndroidBridge.onResult('__CALLBACK_ID__', JSON.stringify(__execResults));"
+                )
+                val execResults = runCatching { JSONObject(execJsonStr) }.getOrNull()
+                for (module in pendingLoaded) {
+                    if (execResults == null || execResults.optString(module) == "ok") {
+                        loadedModules.add(module)
+                    } else {
+                        Log.w(TAG, "Module $providerValue/$module failed JS execution; evicting cached copy")
+                        reposToTry.forEach { repo -> evictModuleCache("$repo/dist/$providerValue/$module.js") }
+                    }
+                }
                 Log.d(TAG, "Loaded modules in parallel for $providerValue: $loadedModules")
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to evaluate module batch for $providerValue: ${e.message}")
+                pendingLoaded.forEach { module ->
+                    reposToTry.forEach { repo -> evictModuleCache("$repo/dist/$providerValue/$module.js") }
+                }
             }
         }
-        if ("catalog" in loadedModules || "posts" in loadedModules) {
+        val allPendingOk = pendingLoaded.all { it in loadedModules }
+        if (allPendingOk && ("catalog" in loadedModules || "posts" in loadedModules)) {
             loadedScrapers.add("${resolvedRepo}::${providerValue}")
         }
     }
@@ -1954,26 +2015,7 @@ class VegaProviderRunner(private val context: Context) {
                     window.providerContext = {};
                 }
                 const mod = (window.vegaModules && window.vegaModules['$providerValue']) ? window.vegaModules['$providerValue']['posts'] : null;
-                if (!mod) {
-                    window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
-                    return;
-                }
-                let fn = null;
-                if (typeof mod === 'function') {
-                    fn = mod;
-                } else if (mod) {
-                    if (typeof mod.getPosts === 'function') {
-                        fn = mod.getPosts;
-                    } else if (mod.default && typeof mod.default === 'function') {
-                        fn = mod.default;
-                    } else if (mod.default && typeof mod.default.getPosts === 'function') {
-                        fn = mod.default.getPosts;
-                    } else if (typeof mod.default === 'object' && mod.default) {
-                        fn = mod.default.getPosts || mod.default;
-                    } else {
-                        fn = mod;
-                    }
-                }
+                const fn = window.__vegaResolveExport(mod, ['getPosts'], false);
                 if (typeof fn !== 'function') {
                     window.AndroidBridge.onResult('__CALLBACK_ID__', '[]');
                     return;
@@ -2021,24 +2063,13 @@ class VegaProviderRunner(private val context: Context) {
                     window.providerContext = {};
                 }
                 const mod = (window.vegaModules && window.vegaModules['$providerValue']) ? window.vegaModules['$providerValue']['posts'] : null;
-                let fn = null;
+                let fn = window.__vegaResolveExport(mod, ['getSearchPosts'], false);
                 let isSearchPosts = true;
-                if (mod) {
-                    if (typeof mod.getSearchPosts === 'function') {
-                        fn = mod.getSearchPosts;
-                    } else if (mod.default && typeof mod.default.getSearchPosts === 'function') {
-                        fn = mod.default.getSearchPosts;
-                    } else if (typeof mod.getPosts === 'function') {
-                        fn = mod.getPosts;
-                        isSearchPosts = false;
-                    } else if (mod.default && typeof mod.default.getPosts === 'function') {
-                        fn = mod.default.getPosts;
-                        isSearchPosts = false;
-                    } else if (mod.default && typeof mod.default === 'function') {
-                        fn = mod.default;
-                    }
+                if (typeof fn !== 'function') {
+                    fn = window.__vegaResolveExport(mod, ['getPosts'], true);
+                    isSearchPosts = false;
                 }
-                if (fn) {
+                if (typeof fn === 'function') {
                     window.providerGlobal = window.__vegaGetProviderGlobal('$providerValue');
                     const localContext = window.__vegaMakeLocalContext('$providerValue');
                     const queryStr = $quotedQuery;
@@ -2088,23 +2119,8 @@ class VegaProviderRunner(private val context: Context) {
                     window.providerContext = {};
                 }
                 const mod = (window.vegaModules && window.vegaModules['$escapedPV']) ? window.vegaModules['$escapedPV']['meta'] : null;
-                let fn = null;
-                if (typeof mod === 'function') {
-                    fn = mod;
-                } else if (mod) {
-                    if (typeof mod.getMeta === 'function') {
-                        fn = mod.getMeta;
-                    } else if (mod.default && typeof mod.default === 'function') {
-                        fn = mod.default;
-                    } else if (mod.default && typeof mod.default.getMeta === 'function') {
-                        fn = mod.default.getMeta;
-                    } else if (typeof mod.default === 'object' && mod.default) {
-                        fn = mod.default.getMeta || mod.default;
-                    } else {
-                        fn = mod;
-                    }
-                }
-                if (!fn) {
+                const fn = window.__vegaResolveExport(mod, ['getMeta'], true);
+                if (typeof fn !== 'function') {
                     window.AndroidBridge.onResult('__CALLBACK_ID__', '{}');
                     return;
                 }

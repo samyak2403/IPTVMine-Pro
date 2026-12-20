@@ -596,6 +596,7 @@ object VegaCompatJs {
                 const module = { exports: exports };
                 const pGlobal = window.__vegaGetProviderGlobal(providerValue);
                 window.providerGlobal = pGlobal;
+                let execOk = true;
                 try {
                     const rawBin = atob(base64Js);
                     let decodedJs;
@@ -628,10 +629,15 @@ object VegaCompatJs {
                         window
                     );
                 } catch (e) {
+                    execOk = false;
                     console.error("Error executing " + providerValue + "/" + moduleName + ":", e);
                 }
                 if (!window.vegaModules) window.vegaModules = {};
                 if (!window.vegaModules[providerValue]) window.vegaModules[providerValue] = {};
+                if (!execOk) {
+                    delete window.vegaModules[providerValue][moduleName];
+                    return 'error';
+                }
                 let moduleExports = module.exports;
                 if (moduleExports && moduleExports.__esModule && moduleExports.default) {
                     if (typeof moduleExports.default === 'object' && moduleExports.default !== null) {
