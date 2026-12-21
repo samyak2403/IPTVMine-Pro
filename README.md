@@ -22,6 +22,11 @@ IPTVMine Pro is a premium, versatile, and high-performance Android IPTV applicat
 > [!NOTE]
 > **Origin Project**: Looking for a simple standalone M3U8 player? Check out [samyak2403/M3U8-video-Player](https://github.com/samyak2403/M3U8-video-Player) — my very first project built for M3U8 video playback, which laid the groundwork for **IPTVMine Pro**.
 
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.samyak.iptvminepro%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fsamyak2403%2FIPTVMine-Pro%22%2C%22author%22%3A%22samyak2403%22%2C%22name%22%3A%22IPTVMine%20Pro%22%7D"><img src="assets/badge_obtainium.png" height="64" alt="Get it on Obtainium" /></a>
+  <a href="https://f-droid.org/packages/com.samyak.iptvminepro/"><img src="assets/badge_fdroid.png" height="64" alt="Get it on F-Droid" /></a>
+</p>
+
 ---
 
 ## 🎨 Screenshot Galleries
