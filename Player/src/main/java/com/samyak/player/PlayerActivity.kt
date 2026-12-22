@@ -39,7 +39,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.OptIn
@@ -56,9 +55,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
-import androidx.mediarouter.app.MediaRouteButton
-import com.samyak.player.cast.CastController
-import com.samyak.player.cast.CastHost
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -215,11 +211,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var bottomQualityAction: View
     private lateinit var qualityLabel: TextView
     private lateinit var pipAction: View
-    private lateinit var castBtn: MediaRouteButton
-    private lateinit var castStatusContainer: View
-    private lateinit var castStatusText: TextView
-    private lateinit var castVolumeContainer: View
-    private lateinit var castVolumeSeekBar: SeekBar
 
     private var channelName: String? = null
     private var channelStreamUrl: String? = null
@@ -245,58 +236,6 @@ class PlayerActivity : AppCompatActivity() {
     // Picture-in-Picture
     private var isInPipMode = false
     private var pipReceiver: BroadcastReceiver? = null
-
-    // Cast (GMS CastController in gms flavor, no-op stub in foss flavor)
-    private val castController by lazy {
-        CastController(
-            this,
-            object : CastHost {
-                override val castBtn get() = this@PlayerActivity.castBtn
-                override val castStatusContainer get() = this@PlayerActivity.castStatusContainer
-                override val castStatusText get() = this@PlayerActivity.castStatusText
-                override val castVolumeContainer get() = this@PlayerActivity.castVolumeContainer
-                override val castVolumeSeekBar get() = this@PlayerActivity.castVolumeSeekBar
-                override val progressBar get() = this@PlayerActivity.progressBar
-                override val isLiveStream get() = this@PlayerActivity.isLiveStream
-                override val channelName get() = this@PlayerActivity.channelName
-                override val channelStreamUrl get() = this@PlayerActivity.channelStreamUrl
-                override val movieImageUrl get() = intent?.getStringExtra("movie_image")?.takeIf { it.isNotBlank() }
-                override val currentLocalPositionMs get() = player?.currentPosition?.takeIf { it > 0L } ?: playbackPosition
-                override fun isHostAlive() = !isFinishing && !isDestroyed
-                override fun createBaseMediaItem(url: String) = detectAndCreateMediaItem(url)
-                override fun pauseLocalPlayer() { player?.pause() }
-                override fun attachPlayerToView(target: Player?) { playerView.player = target }
-                override fun resumeLocalPlayerAt(positionMs: Long) {
-                    player?.let { local ->
-                        playerView.player = local
-                        val url = channelStreamUrl
-                        if (local.currentMediaItem == null && !url.isNullOrBlank()) {
-                            probeAndPrepare(url, detectAndCreateMediaItem(url), positionMs)
-                        } else {
-                            if (positionMs > 0L && !isLiveStream) {
-                                local.seekTo(positionMs)
-                            }
-                            local.playWhenReady = true
-                            local.play()
-                        }
-                        updatePlayPauseButton(local.isPlaying)
-                    }
-                }
-                override fun onCastIsPlayingChanged(isPlaying: Boolean) = updatePlayPauseButton(isPlaying)
-                override fun onCastReady(isPlaying: Boolean) {
-                    this@PlayerActivity.progressBar.visibility = View.GONE
-                    updatePlayPauseButton(isPlaying)
-                    updateTopSubtitle()
-                }
-                override fun onCastEnded() {
-                    this@PlayerActivity.progressBar.visibility = View.GONE
-                    updatePlayPauseButton(false)
-                    maybeShowNextEpisodeOverlay()
-                }
-                override fun startProgressUpdates() = startProgressBarUpdates()
-            }
-        )
-    }
 
     // Player listener reference for proper cleanup
     private var playerListener: Player.Listener? = null
@@ -752,11 +691,6 @@ class PlayerActivity : AppCompatActivity() {
         bottomQualityAction = playerView.findViewById(R.id.bottomQualityAction)
         qualityLabel = playerView.findViewById(R.id.qualityLabel)
         pipAction = playerView.findViewById(R.id.pipAction)
-        castBtn = playerView.findViewById(R.id.castBtn)
-        castStatusContainer = playerView.findViewById(R.id.castStatusContainer)
-        castStatusText = playerView.findViewById(R.id.castStatusText)
-        castVolumeContainer = playerView.findViewById(R.id.castVolumeContainer)
-        castVolumeSeekBar = playerView.findViewById(R.id.castVolumeSeekBar)
 
         prevEpisodeCenterBtn = playerView.findViewById(R.id.prevEpisodeCenterBtn)
         prevBtn = playerView.findViewById(R.id.prevBtn)
@@ -785,9 +719,6 @@ class PlayerActivity : AppCompatActivity() {
 
         // Setup video quality button
         setupVideoQualityButton()
-
-        // Setup Google Cast button, session listener, and remote CastPlayer
-        castController.setup()
 
         // Hide unnecessary buttons on TV
         if (isTvMode) {
@@ -965,8 +896,7 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun activePlaybackPlayer(): Player? =
-        castController.activePlayer ?: player
+    private fun activePlaybackPlayer(): Player? = player
 
     private fun toggleScreenLock(locked: Boolean) {
         isScreenLocked = locked
@@ -1616,7 +1546,7 @@ class PlayerActivity : AppCompatActivity() {
                 .build()
             manager.attach(player!!)
 
-            playerView.player = castController.activePlayer ?: player
+            playerView.player = player
             playerView.keepScreenOn = true
 
             // Style subtitles for better readability over video.
@@ -1776,20 +1706,15 @@ class PlayerActivity : AppCompatActivity() {
 
             player?.apply {
                 addListener(playerListener!!)
-                setPlayWhenReady(!castController.isCasting && this@PlayerActivity.playWhenReady)
+                setPlayWhenReady(this@PlayerActivity.playWhenReady)
             }
 
-            if (castController.isCasting) {
-                castController.loadMedia(startPosition)
-                progressBar.visibility = View.GONE
-            } else {
-                // Probe the stream's real content type on a background thread before
-                // preparing. Extension-less IPTV/scraper links often lack a usable
-                // Content-Type, making ExoPlayer fall back to a progressive source and fail.
-                // The probe forces the correct MediaSource (HLS/DASH/TS) and detects dead
-                // links that return an HTML page instead of media.
-                probeAndPrepare(channelStreamUrl ?: "", mediaItem, startPosition)
-            }
+            // Probe the stream's real content type on a background thread before
+            // preparing. Extension-less IPTV/scraper links often lack a usable
+            // Content-Type, making ExoPlayer fall back to a progressive source and fail.
+            // The probe forces the correct MediaSource (HLS/DASH/TS) and detects dead
+            // links that return an HTML page instead of media.
+            probeAndPrepare(channelStreamUrl ?: "", mediaItem, startPosition)
             scheduleConnectivityRecovery()
 
             setupProgressBarHandler()
@@ -1872,18 +1797,14 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateProgressBar() {
         try {
             activePlaybackPlayer()?.let {
-                if (castController.isCasting && it.currentPosition > 0L) {
-                    castController.recordPosition(it.currentPosition)
-                } else {
-                    val requestedSeek = streamRecovery.latestRequestedSeekMs
-                    if (it.isPlaying && streamRecovery.confirmRecoveryPlayback(it.currentPosition)) {
-                        resetPlaybackRetryState()
-                    }
-                    if (requestedSeek != null && it.isPlaying && it.currentPosition > 0L &&
-                        kotlin.math.abs(it.currentPosition - requestedSeek) <= 1_000L
-                    ) {
-                        streamRecovery.playbackProgressed()
-                    }
+                val requestedSeek = streamRecovery.latestRequestedSeekMs
+                if (it.isPlaying && streamRecovery.confirmRecoveryPlayback(it.currentPosition)) {
+                    resetPlaybackRetryState()
+                }
+                if (requestedSeek != null && it.isPlaying && it.currentPosition > 0L &&
+                    kotlin.math.abs(it.currentPosition - requestedSeek) <= 1_000L
+                ) {
+                    streamRecovery.playbackProgressed()
                 }
                 if (isLiveStream) {
                     playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.visibility = View.GONE
@@ -4297,7 +4218,6 @@ class PlayerActivity : AppCompatActivity() {
                     Log.e(TAG, "Error unregistering PiP receiver", e)
                 }
             }
-            castController.cleanup()
             pipReceiver = null
 
             super.onDestroy()

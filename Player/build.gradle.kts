@@ -18,26 +18,14 @@ android {
     buildFeatures {
         viewBinding = true
     }
-    flavorDimensions += "dist"
-    productFlavors {
-        create("gms") {
-            isDefault = true
-            dimension = "dist"
-        }
-        create("foss") {
-            dimension = "dist"
-        }
-    }
 }
 
 dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
-    implementation(libs.androidx.mediarouter)
-    "gmsImplementation"(libs.play.services.cast.framework)
     implementation(libs.gson)
-    
+
     // Media3 for Video Playback
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
@@ -46,7 +34,6 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.exoplayer.rtsp)
     implementation(libs.androidx.media3.exoplayer.smoothstreaming)
-    "gmsImplementation"(libs.androidx.media3.cast)
     implementation(libs.androidx.media3.session)
 
     implementation(libs.androidx.media3.common.ktx)

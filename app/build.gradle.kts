@@ -11,8 +11,8 @@ android {
         applicationId = "com.samyak.iptvminepro"
         minSdk = 24
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.1.9"
+        versionCode = 20
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -31,15 +31,8 @@ android {
             }
         }
     }
-    flavorDimensions += listOf("dist", "abi")
+    flavorDimensions += "abi"
     productFlavors {
-        create("gms") {
-            isDefault = true
-            dimension = "dist"
-        }
-        create("foss") {
-            dimension = "dist"
-        }
         // universal
         create("universal") {
             isDefault = true
@@ -93,8 +86,7 @@ androidComponents {
             .forEach { output ->
                 output.outputFileName.set(
                     output.versionName.map { version ->
-                        val cleanBase = output.baseName.removePrefix("gms-")
-                        "IPTVMinePro-$version-$cleanBase.apk"
+                        "IPTVMinePro-$version-${output.baseName}.apk"
                     }
                 )
             }
