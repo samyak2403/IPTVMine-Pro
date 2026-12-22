@@ -1,5 +1,24 @@
 # IPTVMine Pro — Release Notes
 
+## Version 1.1.7 (versionCode 17)
+
+### What's New
+
+#### Player UI Redesign & Overlays
+- **Side-Panel Overlays**: Redesigned the Media3 controller with right-side overlays for **Speed**, **Subtitle / Audio** (with normalized language labels via `TrackLabelFormatter`), **Quality** (`QualityChoice` multi-quality switching), and **Episodes**, and removed the redundant top-bar audio/subtitle buttons.
+- **Per-Episode Screenshots & Synopses**: Forwarded episode thumbnails and descriptions from providers, Cinemeta, and TVMaze into `PlayerActivity`'s **Episodes** overlay with an `LruCache` bitmap cache.
+- **Google Cast Support**: Added `CastOptionsProvider`, `media3-cast` (`CastPlayer`), MediaRoute button wiring, and volume/session synchronization.
+
+#### Playback & Provider Engine
+- **NextLib 1.12.0-rc01-0.20.0**: Upgraded `nextlib-media3ext` with FFmpeg decoder, subtitle, and container fallbacks.
+- **JS Module Self-Healing**: Added `VegaCookieUtils.isValidJsModule` checks, atomic `.tmp` cache writes, `__vegaExecModule` error eviction, and `__vegaResolveExport` guards to eliminate corrupted cache `SyntaxError` / `TypeError: fn is not a function` failures.
+
+#### Documentation & Community
+- **Download Badges**: Added Obtainium and F-Droid download badges in `README.md` (`assets/badge_obtainium.png`, `assets/badge_fdroid.png`).
+- **Contributors Polish**: Styled the Bug Hunter badge with an amber shine and unified contributor pill sizing.
+
+---
+
 ## Version 1.1.6 (versionCode 16)
 
 ### What's New

@@ -24,6 +24,16 @@ android {
     buildFeatures {
         compose = true
     }
+    flavorDimensions += "dist"
+    productFlavors {
+        create("gms") {
+            isDefault = true
+            dimension = "dist"
+        }
+        create("foss") {
+            dimension = "dist"
+        }
+    }
 }
 
 dependencies {
