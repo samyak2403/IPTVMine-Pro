@@ -4,6 +4,8 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.samyak.player.epg.EpgProgramme
+import com.samyak.player.epg.EpgRepository
 import com.samyak.television.model.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +33,9 @@ class TelevisionViewModel(application: Application) : AndroidViewModel(applicati
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _currentPrograms = MutableStateFlow<Map<String, EpgProgramme>>(emptyMap())
+    val currentPrograms: StateFlow<Map<String, EpgProgramme>> = _currentPrograms.asStateFlow()
+
     init {
         refreshChannels()
     }
@@ -46,12 +51,14 @@ class TelevisionViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(Dispatchers.IO) {
             val providers = providerRepository.getProviders()
             val allChannels = mutableListOf<Channel>()
+            val allEpgUrls = LinkedHashSet<String>()
 
             for (provider in providers) {
                 if (provider.isActive && provider.safeType == com.samyak.television.model.ProviderType.IPTV) {
                     Log.d(TAG, "Loading channels from provider: ${provider.title}")
-                    val list = ChannelsLoader.fetchChannels(provider.url, provider.title)
-                    allChannels.addAll(list)
+                    val result = ChannelsLoader.fetchChannelsWithEpg(provider.url, provider.title)
+                    allChannels.addAll(result.channels)
+                    allEpgUrls.addAll(result.epgUrls)
                 }
             }
 
@@ -68,6 +75,14 @@ class TelevisionViewModel(application: Application) : AndroidViewModel(applicati
                     _errorMessage.value = "No channels loaded. Check your Internet connection and playlist URL."
                 }
                 Log.d(TAG, "Loaded ${allChannels.size} channels total, categories: ${categoryList.size}")
+            }
+
+            val channelIds = allChannels.mapNotNull { it.tvgId.takeIf(String::isNotBlank) }.toSet()
+            if (allEpgUrls.isNotEmpty() && channelIds.isNotEmpty()) {
+                val programs = EpgRepository.loadCurrentPrograms(allEpgUrls.toList(), channelIds)
+                _currentPrograms.value = programs
+            } else {
+                _currentPrograms.value = emptyMap()
             }
         }
     }

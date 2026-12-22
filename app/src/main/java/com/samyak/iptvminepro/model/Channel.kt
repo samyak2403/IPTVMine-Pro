@@ -2,6 +2,7 @@ package com.samyak.iptvminepro.model
 
 import android.os.Parcel
 import android.os.Parcelable
+import com.samyak.player.drm.DrmConfig
 
 data class Channel(
     val name: String,
@@ -12,7 +13,9 @@ data class Channel(
     val team1: String = "",
     val team2: String = "",
     val status: String = "UNKNOWN",
-    val startTime: String = ""
+    val startTime: String = "",
+    val drmConfig: DrmConfig? = null,
+    val tvgId: String = ""
 ) : Parcelable {
     constructor(parcel: Parcel) : this(
         parcel.readString() ?: "",
@@ -23,6 +26,8 @@ data class Channel(
         parcel.readString() ?: "",
         parcel.readString() ?: "",
         parcel.readString() ?: "UNKNOWN",
+        parcel.readString() ?: "",
+        if (parcel.readByte() != 0.toByte()) DrmConfig(parcel) else null,
         parcel.readString() ?: ""
     )
 
@@ -36,6 +41,13 @@ data class Channel(
         parcel.writeString(team2)
         parcel.writeString(status)
         parcel.writeString(startTime)
+        if (drmConfig != null) {
+            parcel.writeByte(1)
+            drmConfig.writeToParcel(parcel, flags)
+        } else {
+            parcel.writeByte(0)
+        }
+        parcel.writeString(tvgId)
     }
 
     override fun describeContents(): Int {

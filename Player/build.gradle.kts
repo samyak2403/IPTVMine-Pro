@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.nextlib.media3ext)
     implementation(libs.okhttp)
+    implementation(libs.tukaani.xz)
     implementation(project(":doubletapplayerview"))
     implementation(project(":iptvminetimebar"))
 

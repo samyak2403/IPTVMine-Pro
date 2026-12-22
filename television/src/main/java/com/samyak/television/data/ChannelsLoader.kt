@@ -1,6 +1,7 @@
 package com.samyak.television.data
 
 import android.util.Log
+import com.samyak.player.epg.XmltvParser
 import com.samyak.television.model.Channel
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,18 +27,28 @@ object ChannelsLoader {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    suspend fun fetchChannels(url: String, providerTitle: String? = null): List<Channel> {
+    data class PlaylistLoadResult(
+        val channels: List<Channel>,
+        val epgUrls: List<String> = emptyList()
+    )
+
+    suspend fun fetchChannels(url: String, providerTitle: String? = null): List<Channel> =
+        fetchChannelsWithEpg(url, providerTitle).channels
+
+    suspend fun fetchChannelsWithEpg(url: String, providerTitle: String? = null): PlaylistLoadResult {
         return try {
             // Pre-flight check: handle direct video file URLs
             val lowerUrl = url.lowercase().split("?").first().split("#").first()
             if (VIDEO_EXTENSIONS.any { lowerUrl.endsWith(it) }) {
                 val name = providerTitle ?: lowerUrl.substringAfterLast("/").substringBeforeLast(".")
-                return listOf(
-                    Channel(
-                        name = name,
-                        logoUrl = DEFAULT_LOGO_URL,
-                        streamUrl = url,
-                        category = "Direct Videos"
+                return PlaylistLoadResult(
+                    listOf(
+                        Channel(
+                            name = name,
+                            logoUrl = DEFAULT_LOGO_URL,
+                            streamUrl = url,
+                            category = "Direct Videos"
+                        )
                     )
                 )
             }
@@ -50,44 +61,45 @@ object ChannelsLoader {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.e(TAG, "Unsuccessful response fetching channels: ${response.code}")
-                    return emptyList()
+                    return PlaylistLoadResult(emptyList())
                 }
 
                 // Validate Content-Type: reject video/audio/image responses
                 val contentType = response.header("Content-Type")?.lowercase() ?: ""
                 if (BLOCKED_CONTENT_TYPES.any { contentType.startsWith(it) }) {
                     Log.w(TAG, "Rejected content type '$contentType' for URL: $url")
-                    return emptyList()
+                    return PlaylistLoadResult(emptyList())
                 }
 
                 // Validate Content-Length: reject responses larger than 10MB
                 val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
                 if (contentLength > MAX_RESPONSE_SIZE) {
                     Log.w(TAG, "Rejected oversized response (${contentLength} bytes) for URL: $url")
-                    return emptyList()
+                    return PlaylistLoadResult(emptyList())
                 }
 
-                val body = response.body?.string() ?: return emptyList()
+                val body = response.body?.string() ?: return PlaylistLoadResult(emptyList())
                 parseContent(body)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching channels from $url", e)
-            emptyList()
+            PlaylistLoadResult(emptyList())
         }
     }
 
-    private fun parseContent(content: String): List<Channel> {
+    private fun parseContent(content: String): PlaylistLoadResult {
         val trimmed = content.trim()
         val isHlsMaster = trimmed.contains("#EXT-X-STREAM-INF") && !trimmed.contains("#EXTINF")
         return if (isHlsMaster) {
-            parseHlsMasterPlaylist(content)
+            PlaylistLoadResult(parseHlsMasterPlaylist(content))
         } else {
             parseM3U(content)
         }
     }
 
-    private fun parseM3U(content: String): List<Channel> {
+    private fun parseM3U(content: String): PlaylistLoadResult {
         val channels = mutableListOf<Channel>()
+        val epgUrls = LinkedHashSet<String>()
         try {
             val reader = BufferedReader(StringReader(content))
             var line: String? = reader.readLine()
@@ -95,30 +107,43 @@ object ChannelsLoader {
             var name: String? = null
             var logoUrl: String = DEFAULT_LOGO_URL
             var category = "Uncategorized"
+            var tvgId = ""
             val pendingHeaders = LinkedHashMap<String, String>()
+            val pendingKodiProps = LinkedHashMap<String, String>()
 
             while (line != null) {
                 val trimmed = line.trim()
-                if (trimmed.startsWith("#EXTINF:")) {
+                if (trimmed.startsWith("#EXTM3U", ignoreCase = true)) {
+                    epgUrls.addAll(XmltvParser.extractEpgUrls(trimmed))
+                } else if (trimmed.startsWith("#EXTINF:")) {
                     name = extractChannelName(trimmed)
                     logoUrl = extractLogoUrl(trimmed) ?: DEFAULT_LOGO_URL
                     category = extractCategory(trimmed) ?: "Uncategorized"
+                    tvgId = XmltvParser.extractTvgId(trimmed).orEmpty()
                     pendingHeaders.clear()
+                    pendingKodiProps.clear()
                 } else if (trimmed.startsWith("#EXTVLCOPT:", ignoreCase = true)) {
                     com.samyak.player.net.StreamUrlParser.parseExtVlcOptLine(trimmed)?.let { (k, v) ->
                         pendingHeaders[k] = v
+                    }
+                } else if (trimmed.startsWith("#KODIPROP:", ignoreCase = true)) {
+                    com.samyak.player.drm.KodiDrmParser.parseKodiPropLine(trimmed)?.let { (k, v) ->
+                        pendingKodiProps[k] = v
                     }
                 } else if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
                     val baseUrl = com.samyak.player.net.StreamUrlParser.splitUrlAndHeaders(trimmed).url
                     if (isValidStreamUrl(baseUrl)) {
                         val finalName = name ?: "Unknown Channel"
                         val finalUrl = com.samyak.player.net.StreamUrlParser.appendPipeHeaders(trimmed, pendingHeaders)
+                        val drmConfig = com.samyak.player.drm.KodiDrmParser.resolveDrmConfig(pendingKodiProps)
                         channels.add(
                             Channel(
                                 name = finalName,
                                 logoUrl = logoUrl,
                                 streamUrl = finalUrl,
-                                category = category
+                                category = category,
+                                drmConfig = drmConfig,
+                                tvgId = tvgId
                             )
                         )
                     }
@@ -126,14 +151,16 @@ object ChannelsLoader {
                     name = null
                     logoUrl = DEFAULT_LOGO_URL
                     category = "Uncategorized"
+                    tvgId = ""
                     pendingHeaders.clear()
+                    pendingKodiProps.clear()
                 }
                 line = reader.readLine()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing M3U", e)
         }
-        return channels
+        return PlaylistLoadResult(channels, epgUrls.toList())
     }
 
     private fun extractChannelName(line: String): String? {

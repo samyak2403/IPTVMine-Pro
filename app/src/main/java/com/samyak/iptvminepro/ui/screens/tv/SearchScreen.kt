@@ -35,6 +35,7 @@ fun SearchScreen(
 ) {
     val isBlackTheme = LocalIsBlackTheme.current
     val channels by viewModel.filteredChannels.observeAsState(emptyList())
+    val currentPrograms by viewModel.currentPrograms.observeAsState(emptyMap())
     val allChannels by viewModel.channels.observeAsState(emptyList())
     val categories by viewModel.categories.observeAsState(emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -181,9 +182,11 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(channels) { channel ->
-                            ChannelCard(channel = channel, onClick = {
-                                onChannelClick(channel)
-                            })
+                            ChannelCard(
+                                channel = channel,
+                                currentProgram = currentPrograms[channel.tvgId]?.title,
+                                onClick = { onChannelClick(channel) }
+                            )
                         }
                     }
                 }

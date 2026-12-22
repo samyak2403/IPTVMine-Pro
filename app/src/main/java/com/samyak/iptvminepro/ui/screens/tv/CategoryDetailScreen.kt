@@ -24,6 +24,7 @@ fun CategoryDetailScreen(
     viewModel: ChannelsProvider = viewModel()
 ) {
     val channels by viewModel.channels.observeAsState(emptyList())
+    val currentPrograms by viewModel.currentPrograms.observeAsState(emptyMap())
     val isLoading by viewModel.isLoading.observeAsState(false)
     val context = androidx.compose.ui.platform.LocalContext.current
     val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
@@ -60,13 +61,21 @@ fun CategoryDetailScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filteredChannels) { channel ->
+                    val currentProgram = currentPrograms[channel.tvgId]?.title
                     ChannelCard(
                         channel = channel,
+                        currentProgram = currentProgram,
                         onClick = {
                             if (channel.streamUrl.isEmpty()) {
                                 android.widget.Toast.makeText(context, msgMatchNotLive, android.widget.Toast.LENGTH_SHORT).show()
                             } else {
-                                com.samyak.player.PlayerActivity.start(context, channel.name, channel.streamUrl)
+                                com.samyak.player.PlayerActivity.start(
+                                    context,
+                                    channel.name,
+                                    channel.streamUrl,
+                                    drmConfig = channel.drmConfig,
+                                    currentProgram = currentProgram
+                                )
                             }
                         }
                     )

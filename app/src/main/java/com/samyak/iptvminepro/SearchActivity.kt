@@ -21,7 +21,7 @@ class SearchActivity : ComponentActivity() {
                         if (channel.streamUrl.isEmpty()) {
                             android.widget.Toast.makeText(context, "This match is not live yet!", android.widget.Toast.LENGTH_SHORT).show()
                         } else {
-                            com.samyak.player.PlayerActivity.start(context, channel.name, channel.streamUrl)
+                            com.samyak.player.PlayerActivity.start(context, channel.name, channel.streamUrl, drmConfig = channel.drmConfig)
                         }
                     },
                     onBack = { finish() }

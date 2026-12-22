@@ -118,6 +118,7 @@ fun TelevisionApp(
     }.collectAsState(initial = NetworkUtils.isNetworkAvailable(context))
 
     val channels by viewModel.channels.collectAsState()
+    val currentPrograms by viewModel.currentPrograms.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
@@ -238,13 +239,20 @@ fun TelevisionApp(
                 0 -> {
                     LiveTvScreen(
                         channels = channels,
+                        currentPrograms = currentPrograms,
                         categories = categories,
                         selectedCategory = selectedCategory,
                         isLoading = isLoading,
                         errorMessage = errorMessage,
                         onSelectCategory = { viewModel.selectCategory(it) },
                         onChannelClick = { channel ->
-                            com.samyak.player.PlayerActivity.start(context, channel.name, channel.streamUrl)
+                            com.samyak.player.PlayerActivity.start(
+                                context,
+                                channel.name,
+                                channel.streamUrl,
+                                drmConfig = channel.drmConfig,
+                                currentProgram = currentPrograms[channel.tvgId]?.title
+                            )
                         },
                         primaryFocusRequester = contentFocusRequester
                     )
@@ -594,6 +602,7 @@ fun SidebarItem(
 @Composable
 fun LiveTvScreen(
     channels: List<Channel>,
+    currentPrograms: Map<String, com.samyak.player.epg.EpgProgramme> = emptyMap(),
     categories: List<String>,
     selectedCategory: String,
     isLoading: Boolean,
@@ -724,7 +733,10 @@ fun LiveTvScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(filteredChannels, key = { it.name + "_" + it.streamUrl }) { channel ->
-                            TvChannelCard(channel = channel) {
+                            TvChannelCard(
+                                channel = channel,
+                                currentProgram = currentPrograms[channel.tvgId]?.title
+                            ) {
                                 onChannelClick(channel)
                             }
                         }
@@ -737,7 +749,11 @@ fun LiveTvScreen(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun TvChannelCard(channel: Channel, onClick: () -> Unit) {
+fun TvChannelCard(
+    channel: Channel,
+    currentProgram: String? = null,
+    onClick: () -> Unit
+) {
     val context = LocalContext.current
     val logoRequest = remember(context, channel.logoUrl) { buildOttImageRequest(context, channel.logoUrl) }
     var isFocused by remember { mutableStateOf(false) }
@@ -803,6 +819,19 @@ fun TvChannelCard(channel: Channel, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (!currentProgram.isNullOrBlank()) {
+                    Text(
+                        text = currentProgram,
+                        fontSize = 11.sp,
+                        color = OttTextSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                    )
+                }
             }
         }
     }

@@ -86,7 +86,7 @@ class Http403RetryPlannerAndUrlParserTest {
 
         val optHeaders = LinkedHashMap<String, String>()
         listOf(
-            "#EXTVLCOPT:http-user-agent=VLC/3.0.18",
+            "#EXTVLCOPT:http-user-agent=\"VLC/3.0.18\"",
             "#EXTVLCOPT:http-referrer=https://embed.example/",
             "#EXTVLCOPT:http-origin=https://embed.example",
             "#EXTVLCOPT:network-caching=1000"

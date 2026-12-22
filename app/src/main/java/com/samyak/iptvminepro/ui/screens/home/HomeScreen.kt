@@ -48,6 +48,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
     val channels by viewModel.channels.observeAsState(emptyList())
+    val currentPrograms by viewModel.currentPrograms.observeAsState(emptyMap())
     val isLoading by viewModel.isLoading.observeAsState(false)
     val errorMessage by viewModel.error.observeAsState(null)
 
@@ -181,9 +182,11 @@ fun HomeScreen(
                             ) {
                                 rowChannels.forEach { channel ->
                                     Box(modifier = Modifier.weight(1f)) {
-                                        ChannelCard(channel = channel, onClick = {
-                                            onChannelClick(channel)
-                                        })
+                                        ChannelCard(
+                                            channel = channel,
+                                            currentProgram = currentPrograms[channel.tvgId]?.title,
+                                            onClick = { onChannelClick(channel) }
+                                        )
                                     }
                                 }
                                 if (rowChannels.size < tvColumns) {

@@ -32,7 +32,11 @@ import com.samyak.iptvminepro.model.Channel
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 
 @Composable
-fun ChannelCard(channel: Channel, onClick: () -> Unit) {
+fun ChannelCard(
+    channel: Channel,
+    currentProgram: String? = null,
+    onClick: () -> Unit
+) {
     val isBlackTheme = LocalIsBlackTheme.current
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -105,5 +109,19 @@ fun ChannelCard(channel: Channel, onClick: () -> Unit) {
                 .fillMaxWidth()
                 .padding(horizontal = 2.dp)
         )
+
+        if (!currentProgram.isNullOrBlank()) {
+            Text(
+                text = currentProgram,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 1.dp)
+            )
+        }
     }
 }

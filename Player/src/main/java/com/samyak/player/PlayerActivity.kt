@@ -45,6 +45,7 @@ import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -69,6 +70,7 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.withFfmpegSubtitles
 import com.samyak.player.audio.DolbyAtmosDetector
 import com.samyak.player.dns.DnsPreferenceManager
+import com.samyak.player.drm.DrmConfig
 import com.samyak.player.net.Http403RetryPlanner
 import com.samyak.player.net.HttpSecurityUtils
 import com.samyak.player.net.NetworkErrorUtils
@@ -79,6 +81,11 @@ import com.samyak.player.net.StreamUrlParser
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -270,6 +277,8 @@ class PlayerActivity : AppCompatActivity() {
     private val episodeThumbCache = android.util.LruCache<String, android.graphics.Bitmap>(24)
     private var requestHeaders: Map<String, String> = emptyMap()
     private var requestUserAgent: String? = null
+    private var activeDrmConfig: DrmConfig? = null
+    private var currentProgramTitle: String? = null
 
     // Cascading format-retry state. Used when ExoPlayer cannot recognize the
     // container of an extension-less IPTV stream (ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED).
@@ -381,7 +390,9 @@ class PlayerActivity : AppCompatActivity() {
             episodeIndex: Int = -1,
             streamFallbacks: ArrayList<StreamOption>? = null,
             qualityChoices: ArrayList<QualityChoice>? = null,
-            qualityIndex: Int = -1
+            qualityIndex: Int = -1,
+            drmConfig: DrmConfig? = null,
+            currentProgram: String? = null
         ) {
             val intent = Intent(context, PlayerActivity::class.java).apply {
                 putExtra("channel_name", name)
@@ -391,6 +402,12 @@ class PlayerActivity : AppCompatActivity() {
                 putExtra("movie_image", movieImage)
                 putExtra("provider_url", providerUrl)
                 putExtra("scraper_value", scraperValue)
+                if (!currentProgram.isNullOrBlank()) {
+                    putExtra("channel_program", currentProgram)
+                }
+                if (drmConfig != null) {
+                    putExtra("drm_config", drmConfig as android.os.Parcelable)
+                }
                 if (episodes != null && episodes.isNotEmpty()) {
                     putExtra("episodes", episodes)
                     putExtra("episode_index", episodeIndex)
@@ -485,6 +502,12 @@ class PlayerActivity : AppCompatActivity() {
         hasAutoPlayedNextEpisode = false
         isResolvingNextEpisode = false
         channelName = intent?.getStringExtra("channel_name")
+        currentProgramTitle = intent?.getStringExtra("channel_program")
+        activeDrmConfig = if (intent != null) {
+            IntentCompat.getParcelableExtra(intent, "drm_config", DrmConfig::class.java)
+        } else {
+            null
+        }
         val initialHeaders = extractIntentHeaders(intent)
         val rawUrl = intent?.getStringExtra("channel_stream_url")
         if (rawUrl != null) {
@@ -1541,6 +1564,7 @@ class PlayerActivity : AppCompatActivity() {
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(rtmpAwareFactory, extractorsFactory)
+                        .setDrmSessionManagerProvider(buildDrmSessionManagerProvider(httpDataSourceFactory))
                         .withFfmpegSubtitles(rtmpAwareFactory)
                 )
                 .build()
@@ -2476,7 +2500,7 @@ class PlayerActivity : AppCompatActivity() {
                     else -> null
                 }
                 val item = if (mime != null) {
-                    MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mime).build()
+                    buildMediaItem(url, mime)
                 } else {
                     fallbackItem
                 }
@@ -2625,6 +2649,48 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildDrmSessionManagerProvider(
+        httpDataSourceFactory: androidx.media3.datasource.DataSource.Factory
+    ): DrmSessionManagerProvider {
+        val defaultProvider = DefaultDrmSessionManagerProvider().apply {
+            setDrmHttpDataSourceFactory(httpDataSourceFactory)
+        }
+        val drmConfig = activeDrmConfig
+        val clearKeyBytes = drmConfig?.clearKeyJson?.toByteArray(Charsets.UTF_8)
+        if (drmConfig == null || clearKeyBytes == null || drmConfig.uuid != C.CLEARKEY_UUID) {
+            return defaultProvider
+        }
+        val clearKeyManager = DefaultDrmSessionManager.Builder()
+            .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+            .setMultiSession(drmConfig.multiSession)
+            .build(LocalMediaDrmCallback(clearKeyBytes))
+        return DrmSessionManagerProvider { mediaItem ->
+            if (mediaItem.localConfiguration?.drmConfiguration?.scheme == C.CLEARKEY_UUID) {
+                clearKeyManager
+            } else {
+                defaultProvider.get(mediaItem)
+            }
+        }
+    }
+
+    private fun buildMediaItem(url: String, mimeType: String? = null): MediaItem {
+        val builder = MediaItem.Builder().setUri(Uri.parse(url))
+        mimeType?.let { builder.setMimeType(it) }
+        activeDrmConfig?.let { drm ->
+            val drmBuilder = MediaItem.DrmConfiguration.Builder(drm.uuid)
+                .setMultiSession(drm.multiSession)
+            if (!drm.licenseUrl.isNullOrEmpty()) {
+                drmBuilder.setLicenseUri(drm.licenseUrl)
+                drmBuilder.setForceDefaultLicenseUri(true)
+            }
+            if (drm.licenseHeaders.isNotEmpty()) {
+                drmBuilder.setLicenseRequestHeaders(drm.licenseHeaders)
+            }
+            builder.setDrmConfiguration(drmBuilder.build())
+        }
+        return builder.build()
+    }
+
     private fun detectAndCreateMediaItem(url: String): MediaItem {
         if (!url.startsWith("http") && !url.startsWith("rtmp")) {
             Log.w(TAG, "Invalid URL scheme: $url")
@@ -2632,8 +2698,6 @@ class PlayerActivity : AppCompatActivity() {
 
         val extension = url.substringAfterLast('.', "").lowercase()
         val containsFormat = getFormatIdentifierFromUrl(url)
-
-        val builder = MediaItem.Builder().setUri(Uri.parse(url))
 
         val detectedFormat = when {
             containsFormat.isNotEmpty() && supportedFormats.containsKey(containsFormat) -> {
@@ -2659,7 +2723,6 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         detectedFormat?.let {
-            builder.setMimeType(it)
             Log.d(TAG, "Setting MIME type: $it")
         }
 
@@ -2668,7 +2731,7 @@ class PlayerActivity : AppCompatActivity() {
         // Forcing live configuration onto VOD content breaks seeking and hides the
         // seek bar. Actual live status is resolved later via isCurrentMediaItemDynamic.
 
-        return builder.build()
+        return buildMediaItem(url, detectedFormat)
     }
 
     private fun getFormatIdentifierFromUrl(url: String): String {
@@ -3014,9 +3077,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 if (channelStreamUrl?.lowercase()?.endsWith(".m3u8") == true) {
                     Log.d(TAG, "HLS parsing failed, trying direct media without format hint")
-                    val genericMediaItem = MediaItem.Builder()
-                        .setUri(Uri.parse(channelStreamUrl))
-                        .build()
+                    val genericMediaItem = buildMediaItem(channelStreamUrl ?: "")
                     player?.apply {
                         clearMediaItems()
                         setMediaItem(genericMediaItem)
@@ -3025,7 +3086,7 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 } else {
                     Log.d(TAG, "HLS parsing failed, trying raw URI")
-                    val nonHlsMediaItem = MediaItem.fromUri(Uri.parse(channelStreamUrl ?: ""))
+                    val nonHlsMediaItem = buildMediaItem(channelStreamUrl ?: "")
                     player?.apply {
                         clearMediaItems()
                         setMediaItem(nonHlsMediaItem)
@@ -3087,6 +3148,15 @@ class PlayerActivity : AppCompatActivity() {
                 "Network connection failed. The server is unreachable or timed out. Please try another source or check DNS settings."
             error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
                 "Playback position is out of range or this stream ended. Tap here to restart from beginning."
+            error.errorCode == PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED ->
+                "This stream's DRM scheme is not supported on your device."
+            error.errorCode == PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED ->
+                "DRM provisioning failed on this device."
+            error.errorCode == PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED ->
+                "Failed to acquire DRM license for this stream."
+            error.errorCode == PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION ||
+            error.errorCode == PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR ->
+                "DRM decryption failed for this stream."
             error.errorCodeName == "ERROR_CODE_AUDIO_TRACK_INIT_FAILED" ->
                 "Audio format not supported by your device."
             else -> "Playback error: ${error.errorCodeName}"
@@ -3120,16 +3190,13 @@ class PlayerActivity : AppCompatActivity() {
         Log.d(TAG, "Format retry ${formatRetryIndex + 1}/${formatRetryMimeTypes.size}: ${mimeType ?: "auto-detect"}")
 
         try {
-            val builder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
-            mimeType?.let { builder.setMimeType(it) }
-
             errorTextView.visibility = View.GONE
             playerView.visibility = View.VISIBLE
             progressBar.visibility = View.VISIBLE
 
             player?.apply {
                 clearMediaItems()
-                setMediaItem(builder.build())
+                setMediaItem(buildMediaItem(streamUrl, mimeType))
                 prepare()
             }
         } catch (e: Exception) {
@@ -3613,6 +3680,9 @@ class PlayerActivity : AppCompatActivity() {
         val height = p?.videoSize?.height ?: 0
         if (height > 0) {
             parts.add("${height}p")
+        }
+        currentProgramTitle?.takeIf { it.isNotBlank() }?.let {
+            parts.add(it)
         }
         if (parts.isEmpty()) {
             videoSubtitle.visibility = View.GONE

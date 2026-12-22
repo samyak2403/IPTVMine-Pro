@@ -40,6 +40,7 @@ fun TelevisionScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
     val channels by viewModel.filteredChannels.observeAsState(emptyList())
+    val currentPrograms by viewModel.currentPrograms.observeAsState(emptyMap())
     val allChannels by viewModel.channels.observeAsState(emptyList())
     val categories by viewModel.categories.observeAsState(emptyList())
     val isLoading by viewModel.isLoading.observeAsState(false)
@@ -185,6 +186,7 @@ fun TelevisionScreen(
                     items(channels, key = { it.name + "_" + it.streamUrl }) { channel ->
                         ChannelCard(
                             channel = channel,
+                            currentProgram = currentPrograms[channel.tvgId]?.title,
                             onClick = { onChannelClick(channel) }
                         )
                     }

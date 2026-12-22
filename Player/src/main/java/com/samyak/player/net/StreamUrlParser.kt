@@ -42,6 +42,16 @@ object StreamUrlParser {
             return ParsedStreamUrl(trimmed, emptyMap())
         }
 
+        val parsedHeaders = parseQueryHeaders(rawSpec)
+
+        return if (parsedHeaders.isNotEmpty()) {
+            ParsedStreamUrl(baseUrl, parsedHeaders)
+        } else {
+            ParsedStreamUrl(trimmed, emptyMap())
+        }
+    }
+
+    fun parseQueryHeaders(rawSpec: String): Map<String, String> {
         val parsedHeaders = LinkedHashMap<String, String>()
         val pairs = rawSpec.split('&')
         for (pair in pairs) {
@@ -60,12 +70,17 @@ object StreamUrlParser {
                 }
             }
         }
+        return parsedHeaders
+    }
 
-        return if (parsedHeaders.isNotEmpty()) {
-            ParsedStreamUrl(baseUrl, parsedHeaders)
-        } else {
-            ParsedStreamUrl(trimmed, emptyMap())
+    private fun stripOuterQuotes(value: String): String {
+        if (value.length >= 2 &&
+            ((value.startsWith('"') && value.endsWith('"')) ||
+                (value.startsWith('\'') && value.endsWith('\'')))
+        ) {
+            return value.substring(1, value.length - 1).trim()
         }
+        return value
     }
 
     fun parseExtVlcOptLine(line: String): Pair<String, String>? {
@@ -75,7 +90,7 @@ object StreamUrlParser {
         val eqIdx = directive.indexOf('=')
         if (eqIdx <= 0) return null
         val rawKey = directive.substring(0, eqIdx).trim()
-        val rawVal = directive.substring(eqIdx + 1).trim()
+        val rawVal = stripOuterQuotes(directive.substring(eqIdx + 1).trim())
         if (!rawKey.startsWith("http-", ignoreCase = true) || rawVal.isEmpty()) return null
         val canonicalKey = canonicalHeaderName(rawKey)
         return if (canonicalKey.equals("User-Agent", ignoreCase = true)) {

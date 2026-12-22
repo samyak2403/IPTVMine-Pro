@@ -8,6 +8,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.samyak.iptvminepro.model.Channel
 import com.samyak.iptvminepro.utils.ContentFilter
+import com.samyak.player.epg.EpgProgramme
+import com.samyak.player.epg.EpgRepository
+import com.samyak.player.epg.XmltvParser
 import kotlinx.coroutines.*
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -43,6 +46,12 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
 
     private val _providerChannelCounts = MutableLiveData<Map<String, Int>>(emptyMap())
     val providerChannelCounts: LiveData<Map<String, Int>> get() = _providerChannelCounts
+
+    private val _currentPrograms = MutableLiveData<Map<String, EpgProgramme>>(emptyMap())
+    val currentPrograms: LiveData<Map<String, EpgProgramme>> get() = _currentPrograms
+
+    fun getCurrentProgramTitle(tvgId: String): String? =
+        if (tvgId.isBlank()) null else _currentPrograms.value?.get(tvgId)?.title
 
     private val sourceUrls = mutableListOf<String>()
 
@@ -132,6 +141,24 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     }
 
     private var fetchJob: Job? = null
+    private var epgJob: Job? = null
+
+    private fun refreshEpgAsync(epgUrls: List<String>, channels: List<Channel>, forceRefresh: Boolean = false) {
+        epgJob?.cancel()
+        val channelIds = channels.mapNotNull { it.tvgId.takeIf(String::isNotBlank) }.toSet()
+        if (epgUrls.isEmpty() || channelIds.isEmpty()) {
+            _currentPrograms.postValue(emptyMap())
+            return
+        }
+        epgJob = viewModelScope.launch(Dispatchers.IO) {
+            val programs = EpgRepository.loadCurrentPrograms(
+                epgUrls = epgUrls,
+                channelIds = channelIds,
+                forceRefresh = forceRefresh
+            )
+            _currentPrograms.postValue(programs)
+        }
+    }
 
     companion object {
         private const val TAG = "ChannelsProvider"
@@ -256,6 +283,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
 
         fetchJob = viewModelScope.launch(Dispatchers.IO) {
             val allChannels = mutableListOf<Channel>()
+            val allEpgUrls = LinkedHashSet<String>()
             val errorMessages = StringBuilder()
             var successCount = 0
             val totalSources = sourceUrlsSnapshot.size
@@ -357,7 +385,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         }
 
                         val provider = repository.getProviders().find { it.url == sourceUrl }
-                        val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "")
+                        val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "", allEpgUrls)
                         allChannels.addAll(channels)
                         channelCounts[sourceUrl] = channels.size
                         successCount++
@@ -414,6 +442,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     } else null
                     
                     Log.d(TAG, "Total channels: ${allChannels.size}")
+                    refreshEpgAsync(allEpgUrls.toList(), allChannels, forceRefresh = forceRefresh)
                 } else {
                     _error.value = if (errorMessages.isNotEmpty()) {
                         "Failed to fetch channels from all sources:\n$errorMessages"
@@ -511,7 +540,8 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     }
 
                     val provider = repository.getProviders().find { it.url == sourceUrl }
-                    val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "")
+                    val epgUrls = LinkedHashSet<String>()
+                    val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "", epgUrls)
                     recordSourceSuccess(sourceUrl)
 
                     // Update persisted count in SharedPreferences
@@ -531,6 +561,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         updateCategories(channels)
                         _error.value = null
                     }
+                    refreshEpgAsync(epgUrls.toList(), channels, forceRefresh = true)
                 } else {
                     recordSourceFailure(sourceUrl)
                     withContext(Dispatchers.Main) {
@@ -582,7 +613,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun parseM3UFile(fileText: String): List<Channel> {
+    private fun parseM3UFile(fileText: String, outEpgUrls: MutableSet<String>? = null): List<Channel> {
         Log.d(TAG, "Starting to parse M3U file, content length: ${fileText.length}")
         
         val lines = fileText.split("\n")
@@ -592,7 +623,9 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         var logoUrl = DEFAULT_LOGO_URL
         var streamUrl: String? = null
         var category: String? = null
+        var tvgId = ""
         val pendingHeaders = LinkedHashMap<String, String>()
+        val pendingKodiProps = LinkedHashMap<String, String>()
         
         var validUrlCount = 0
         var invalidUrlCount = 0
@@ -600,21 +633,32 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         for (rawLine in lines) {
             val line = rawLine.trim()
             when {
+                line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                    outEpgUrls?.addAll(XmltvParser.extractEpgUrls(line))
+                }
                 line.startsWith("#EXTINF:") -> {
                     name = extractChannelName(line)
                     logoUrl = extractLogoUrl(line) ?: DEFAULT_LOGO_URL
                     category = extractCategory(line)
+                    tvgId = XmltvParser.extractTvgId(line).orEmpty()
                     pendingHeaders.clear()
+                    pendingKodiProps.clear()
                 }
                 line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
                     com.samyak.player.net.StreamUrlParser.parseExtVlcOptLine(line)?.let { (k, v) ->
                         pendingHeaders[k] = v
                     }
                 }
+                line.startsWith("#KODIPROP:", ignoreCase = true) -> {
+                    com.samyak.player.drm.KodiDrmParser.parseKodiPropLine(line)?.let { (k, v) ->
+                        pendingKodiProps[k] = v
+                    }
+                }
                 line.isNotEmpty() && !line.startsWith("#") -> {
                     val baseUrl = com.samyak.player.net.StreamUrlParser.splitUrlAndHeaders(line).url
                     if (isValidStreamUrl(baseUrl)) {
                         streamUrl = com.samyak.player.net.StreamUrlParser.appendPipeHeaders(line, pendingHeaders)
+                        val drmConfig = com.samyak.player.drm.KodiDrmParser.resolveDrmConfig(pendingKodiProps)
                         validUrlCount++
                         
                         // Filter out adult content using ContentFilter
@@ -625,7 +669,9 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                                         name = name,
                                         logoUrl = logoUrl,
                                         streamUrl = streamUrl,
-                                        category = category ?: "Uncategorized"
+                                        category = category ?: "Uncategorized",
+                                        drmConfig = drmConfig,
+                                        tvgId = tvgId
                                     )
                                 )
                                 Log.d(TAG, "Added channel: $name with URL: ${streamUrl.take(50)}")
@@ -637,11 +683,13 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         name = null
                         logoUrl = DEFAULT_LOGO_URL
                         category = null
+                        tvgId = ""
                     } else if (baseUrl.startsWith("http", ignoreCase = true)) {
                         invalidUrlCount++
                         Log.d(TAG, "Invalid stream URL rejected: ${line.take(50)}")
                     }
                     pendingHeaders.clear()
+                    pendingKodiProps.clear()
                 }
             }
         }
@@ -650,7 +698,12 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         return channelsList
     }
 
-    private fun parsePlaylistContent(content: String, sourceUrl: String = "", fallbackName: String = ""): List<Channel> {
+    private fun parsePlaylistContent(
+        content: String,
+        sourceUrl: String = "",
+        fallbackName: String = "",
+        outEpgUrls: MutableSet<String>? = null
+    ): List<Channel> {
         val trimmed = content.trim()
         
         // Check if it's M3U format
@@ -703,12 +756,12 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 if (jsonStart != -1) {
                     val channels = parseJSONFile(trimmed.substring(jsonStart).trim())
                     // Fall back to M3U parsing if JSON produced nothing (e.g. malformed / not really JSON)
-                    if (channels.isNotEmpty()) channels else parseM3UFile(content)
+                    if (channels.isNotEmpty()) channels else parseM3UFile(content, outEpgUrls)
                 } else {
-                    parseM3UFile(content)
+                    parseM3UFile(content, outEpgUrls)
                 }
             }
-            else -> parseM3UFile(content)
+            else -> parseM3UFile(content, outEpgUrls)
         }
     }
 
@@ -1064,5 +1117,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     override fun onCleared() {
         super.onCleared()
         fetchJob?.cancel()
+        epgJob?.cancel()
     }
 }
