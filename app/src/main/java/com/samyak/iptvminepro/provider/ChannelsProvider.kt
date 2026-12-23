@@ -182,30 +182,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             "application/vnd.apple.mpegurl", "application/vnd.apple.mpegurl.audio",
             "application/octet-stream"
         )
-
-        // Generic JSON field-name candidates used to parse arbitrary IPTV JSON playlists.
-        private val JSON_URL_KEYS = listOf(
-            "url", "link", "stream", "stream_url", "streamurl", "streamUrl",
-            "source_url", "adfree_url", "dai_url", "file", "playback_url",
-            "manifest", "hls", "m3u8", "playbackUrl", "streamLink"
-        )
-        private val JSON_NAME_KEYS = listOf(
-            "name", "title", "channel", "channel_name", "channelName",
-            "tvg-name", "tvg_name", "tvgName", "display_name"
-        )
-        private val JSON_LOGO_KEYS = listOf(
-            "logo", "logo_url", "logoUrl", "tvg-logo", "tvg_logo", "tvgLogo",
-            "icon", "image", "img", "thumbnail", "poster", "src"
-        )
-        private val JSON_CATEGORY_KEYS = listOf(
-            "group", "group-title", "group_title", "groupTitle", "category",
-            "genre", "event_category", "categoryName", "type"
-        )
-        // Container/wrapper keys that should NOT be used as a category name.
-        private val JSON_CONTAINER_KEYS = setOf(
-            "channels", "streams", "data", "items", "list", "results", "result",
-            "playlist", "playlists", "stations", "entries", "categories", "content"
-        )
     }
 
     fun getSourceUrls(): List<String> = synchronized(sourceUrls) {
@@ -328,8 +304,9 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         continue
                     }
 
+                    val resolvedSourceUrl = ProviderDetectionEngine.normalizeSourceUrl(sourceUrl)
                     // BUG-021 fix: validate URL scheme to prevent local file read (SSRF)
-                    val scheme = URL(sourceUrl).protocol
+                    val scheme = URL(resolvedSourceUrl).protocol
                     if (scheme != "http" && scheme != "https") {
                         errorMessages.append("Source ${index + 1}: Rejected — unsupported URL scheme '$scheme'. Only http/https allowed.\n")
                         channelCounts[sourceUrl] = 0
@@ -337,7 +314,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         continue
                     }
 
-                    val url = URL(sourceUrl)
+                    val url = URL(resolvedSourceUrl)
                     connection = url.openConnection() as HttpURLConnection
                     connection.connectTimeout = CONNECT_TIMEOUT
                     connection.readTimeout = READ_TIMEOUT
@@ -493,7 +470,7 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
 
-                val url = URL(sourceUrl)
+                val url = URL(ProviderDetectionEngine.normalizeSourceUrl(sourceUrl))
                 connection = url.openConnection() as HttpURLConnection
                 connection.connectTimeout = CONNECT_TIMEOUT
                 connection.readTimeout = READ_TIMEOUT
@@ -797,9 +774,18 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                 }
                 lastMatchCount = totalMatches
             } else {
-                // Generic recursive parser — handles arbitrary IPTV JSON shapes:
-                // nested category maps, flat arrays, channels/streams/data wrappers, etc.
-                extractChannelsFromJson(root, null, channelsList)
+                for (entry in ProviderDetectionEngine.extractIptvJsonChannels(trimmed)) {
+                    if (!ContentFilter.shouldBlockContent(entry.name, entry.category)) {
+                        channelsList.add(
+                            Channel(
+                                name = entry.name,
+                                logoUrl = entry.logoUrl.ifBlank { DEFAULT_LOGO_URL },
+                                streamUrl = entry.streamUrl,
+                                category = entry.category
+                            )
+                        )
+                    }
+                }
                 Log.d(TAG, "Generic JSON parse produced ${channelsList.size} channels")
             }
         } catch (e: Exception) {
@@ -813,69 +799,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         return obj.has("team_1") || obj.has("team_2") || obj.has("adfree_url") ||
                 obj.has("dai_url") || obj.has("event_name") || obj.has("match_name") ||
                 obj.has("event_category")
-    }
-
-    /**
-     * Recursively walk arbitrary JSON and extract channels. An object is treated as a channel
-     * when it contains a valid http(s) URL under any known URL key; otherwise we recurse into
-     * its arrays/objects. When recursing through a category map (e.g. {"General": [...]}), the
-     * map key is inherited as the category unless the channel object specifies its own group.
-     */
-    private fun extractChannelsFromJson(element: Any?, inheritedCategory: String?, out: ArrayList<Channel>) {
-        when (element) {
-            is JSONObject -> {
-                val streamUrl = findFirstValidUrl(element)
-                if (streamUrl != null) {
-                    val name = findFirstString(element, JSON_NAME_KEYS) ?: "Unknown Channel"
-                    val logo = findFirstString(element, JSON_LOGO_KEYS) ?: DEFAULT_LOGO_URL
-                    val category = findFirstString(element, JSON_CATEGORY_KEYS)
-                        ?: inheritedCategory ?: "Uncategorized"
-                    if (!ContentFilter.shouldBlockContent(name, category)) {
-                        out.add(Channel(name = name, logoUrl = logo, streamUrl = streamUrl, category = category))
-                    }
-                } else {
-                    val keys = element.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val value = element.get(key)
-                        val isContainer = value is JSONArray || value is JSONObject
-                        val childCategory = if (isContainer && !JSON_CONTAINER_KEYS.contains(key.lowercase())) {
-                            key
-                        } else {
-                            inheritedCategory
-                        }
-                        extractChannelsFromJson(value, childCategory, out)
-                    }
-                }
-            }
-            is JSONArray -> {
-                for (i in 0 until element.length()) {
-                    extractChannelsFromJson(element.opt(i), inheritedCategory, out)
-                }
-            }
-        }
-    }
-
-    /** Return the first valid http(s) URL found under any known URL key, or null. */
-    private fun findFirstValidUrl(obj: JSONObject): String? {
-        for (key in JSON_URL_KEYS) {
-            if (obj.has(key) && !obj.isNull(key)) {
-                val value = obj.optString(key, "").trim()
-                if (isValidUrl(value)) return value
-            }
-        }
-        return null
-    }
-
-    /** Return the first non-empty string value found under the given candidate keys, or null. */
-    private fun findFirstString(obj: JSONObject, keys: List<String>): String? {
-        for (key in keys) {
-            if (obj.has(key) && !obj.isNull(key)) {
-                val value = obj.optString(key, "").trim()
-                if (value.isNotEmpty()) return value
-            }
-        }
-        return null
     }
 
     private fun parseMatchesArray(matchesArray: JSONArray, channelsList: ArrayList<Channel>) {

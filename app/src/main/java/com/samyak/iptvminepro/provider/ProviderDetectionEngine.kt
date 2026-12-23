@@ -48,6 +48,13 @@ object ProviderDetectionEngine {
         val userAgent: String? = null
     )
 
+    data class ParsedJsonChannel(
+        val name: String,
+        val logoUrl: String,
+        val streamUrl: String,
+        val category: String
+    )
+
     private val VIDEO_EXTENSIONS = setOf(
         ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm",
         ".mpg", ".mpeg", ".3gp", ".ogv", ".m4v", ".rm", ".rmvb"
@@ -55,21 +62,49 @@ object ProviderDetectionEngine {
 
     private val STREAM_URL_EXTENSIONS = setOf(".m3u8", ".m3u", ".mpd", ".ts")
 
-    private val IPTV_CONTAINER_KEYS = setOf(
-        "channels", "streams", "matches", "playlists", "stations"
+    private val GITHUB_FILE_URL_REGEX = Regex(
+        """^https?://github\.com/([^/]+)/([^/]+)/(?:blob|raw)/([^/]+/.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val RAW_GITHUB_FILE_URL_REGEX = Regex(
+        """^https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(?:refs/heads/)?([^/]+)/(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    internal val IPTV_CONTAINER_KEYS = setOf(
+        "channels", "streams", "matches", "data", "items", "list",
+        "results", "result", "playlist", "playlists", "stations",
+        "entries", "categories", "content"
     )
 
     private val IPTV_CHANNEL_FIELDS = setOf(
-        "logo", "logo_url", "logoUrl", "tvg-logo", "tvg_logo", "tvgLogo",
-        "group", "group-title", "group_title", "groupTitle",
+        "logo", "logo_url", "logoUrl", "channel_logo", "channelLogo", "tvg-logo", "tvg_logo", "tvgLogo",
+        "group", "group-title", "group_title", "groupTitle", "category",
         "source", "stream_url", "streamUrl", "streamurl", "m3u8", "hls",
-        "adfree_url", "dai_url", "team_1", "team_2", "event_name", "match_name"
+        "url_free_tv", "free_tv_url", "adfree_url", "dai_url",
+        "team_1", "team_2", "event_name", "match_name"
     )
 
-    private val IPTV_URL_KEYS = listOf(
-        "url", "link", "stream", "stream_url", "streamurl", "streamUrl",
-        "source_url", "adfree_url", "dai_url", "file", "playback_url",
-        "manifest", "hls", "m3u8", "playbackUrl", "streamLink"
+    internal val IPTV_URL_KEYS = listOf(
+        "url", "url_free_tv", "free_tv_url", "link", "stream", "stream_url", "streamurl", "streamUrl",
+        "source_url", "backup_url", "channel_url", "adfree_url", "dai_url", "file", "playback_url",
+        "manifest", "hls", "m3u8", "playbackUrl", "streamLink", "stream_link"
+    )
+
+    internal val IPTV_NAME_KEYS = listOf(
+        "name", "title", "channel", "channel_name", "channelName",
+        "tvg-name", "tvg_name", "tvgName", "display_name"
+    )
+
+    internal val IPTV_LOGO_KEYS = listOf(
+        "logo", "logo_url", "logoUrl", "channel_logo", "channelLogo", "tvg-logo", "tvg_logo", "tvgLogo",
+        "icon", "image", "img", "thumbnail", "poster", "src"
+    )
+
+    internal val IPTV_CATEGORY_KEYS = listOf(
+        "group", "group-title", "group_title", "groupTitle", "category",
+        "genre", "event_category", "categoryName", "type"
     )
 
     private val discoveredEndpoints = ConcurrentHashMap<String, String>()
@@ -170,6 +205,26 @@ object ProviderDetectionEngine {
             lower.contains(".json")
     }
 
+    /**
+     * Converts GitHub `blob/` or `raw/` web URLs into raw `raw.githubusercontent.com` URLs
+     * so JSON/M3U files hosted on GitHub can be fetched directly.
+     */
+    fun normalizeSourceUrl(url: String): String {
+        val trimmed = url.trim()
+        val withoutSuffix = trimmed.substringBefore("?").substringBefore("#")
+        val match = GITHUB_FILE_URL_REGEX.find(withoutSuffix) ?: return trimmed
+        val (owner, repo, branchAndPath) = match.destructured
+        val resolvedOwner = if (owner.equals("vega", ignoreCase = true)) "vega-org" else owner
+        return "https://raw.githubusercontent.com/$resolvedOwner/$repo/$branchAndPath"
+    }
+
+    private fun toJsDelivrFileMirror(rawUrl: String): String? {
+        val withoutSuffix = rawUrl.trim().substringBefore("?").substringBefore("#")
+        val match = RAW_GITHUB_FILE_URL_REGEX.find(withoutSuffix) ?: return null
+        val (owner, repo, branch, filePath) = match.destructured
+        return "https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/$filePath"
+    }
+
     /** Fast URL/title heuristic for live form updates before network inspection. */
     fun detectQuick(inputUrl: String, title: String = ""): ProviderType {
         val trimmed = inputUrl.trim()
@@ -216,16 +271,19 @@ object ProviderDetectionEngine {
             return true
         }
         return (lowerPath.startsWith("https://github.com/") ||
-            lowerPath.startsWith("http://github.com/")) && !lowerPath.endsWith(".m3u")
+            lowerPath.startsWith("http://github.com/")) &&
+            !lowerPath.endsWith(".m3u") &&
+            !lowerPath.endsWith(".m3u8") &&
+            !lowerPath.endsWith(".json")
     }
 
     /**
-     * Fetches the target URL (with jsDelivr mirror fallback for GitHub raw URLs)
+     * Fetches the target URL (with GitHub blob->raw normalization and jsDelivr mirror fallback)
      * and classifies its content structure.
      */
     suspend fun detectFromUrl(url: String, client: OkHttpClient = httpClient): DetectionResult =
         withContext(Dispatchers.IO) {
-            val trimmed = url.trim()
+            val trimmed = normalizeSourceUrl(url)
             if (!needsContentInspection(trimmed)) {
                 val type = detectQuick(trimmed)
                 val kind = when (type) {
@@ -238,6 +296,7 @@ object ProviderDetectionEngine {
 
             val candidates = buildList {
                 add(trimmed)
+                toJsDelivrFileMirror(trimmed)?.let { add(it) }
                 VegaProviderRunner.toJsDelivrMirror(trimmed)?.let { add(it) }
                 // If it's a GitHub/raw repo root without a trailing .json/.m3u, try manifest.json
                 val lowerPath = trimmed.lowercase().substringBefore("?").substringBefore("#").removeSuffix("/")
@@ -342,7 +401,8 @@ object ProviderDetectionEngine {
             val obj = element.asJsonObject
 
             // Explicit IPTV container wrapper (e.g. LiveTV.json has "channels", sports JSON has "matches")
-            if (IPTV_CONTAINER_KEYS.any { key -> obj.has(key) }) {
+            val primaryContainerKeys = setOf("channels", "streams", "matches", "playlists", "stations")
+            if (primaryContainerKeys.any { key -> obj.has(key) }) {
                 return DetectionResult(ProviderType.IPTV, SourceKind.IPTV_JSON)
             }
 
@@ -440,6 +500,67 @@ object ProviderDetectionEngine {
         return list
     }
 
+    /**
+     * Parses arbitrary IPTV JSON payloads (flat channel arrays, nested category maps, or
+     * container wrappers like `channels`/`streams`/`data`) into normalized channel records.
+     */
+    internal fun extractIptvJsonChannels(jsonText: String): List<ParsedJsonChannel> {
+        val root = parseJsonSafely(jsonText) ?: return emptyList()
+        val out = ArrayList<ParsedJsonChannel>()
+        collectJsonChannels(root, null, out)
+        return out
+    }
+
+    private fun collectJsonChannels(
+        element: JsonElement?,
+        inheritedCategory: String?,
+        out: MutableList<ParsedJsonChannel>
+    ) {
+        if (element == null || element.isJsonNull) return
+        when {
+            element.isJsonObject -> {
+                val obj = element.asJsonObject
+                val streamUrl = IPTV_URL_KEYS.firstNotNullOfOrNull { key ->
+                    obj.optString(key).trim().takeIf { isHttpUrl(it) }
+                }
+                if (streamUrl != null) {
+                    val name = IPTV_NAME_KEYS.firstNotNullOfOrNull { key ->
+                        obj.optString(key).trim().takeIf { it.isNotEmpty() }
+                    } ?: "Unknown Channel"
+                    val logo = IPTV_LOGO_KEYS.firstNotNullOfOrNull { key ->
+                        obj.optString(key).trim().takeIf { it.isNotEmpty() }
+                    } ?: ""
+                    val category = IPTV_CATEGORY_KEYS.firstNotNullOfOrNull { key ->
+                        obj.optString(key).trim().takeIf { it.isNotEmpty() }
+                    } ?: inheritedCategory ?: "Uncategorized"
+                    out.add(
+                        ParsedJsonChannel(
+                            name = name,
+                            logoUrl = logo,
+                            streamUrl = streamUrl,
+                            category = category
+                        )
+                    )
+                } else {
+                    for ((key, value) in obj.entrySet()) {
+                        val isContainer = value.isJsonArray || value.isJsonObject
+                        val childCategory = if (isContainer && !IPTV_CONTAINER_KEYS.contains(key.lowercase())) {
+                            key
+                        } else {
+                            inheritedCategory
+                        }
+                        collectJsonChannels(value, childCategory, out)
+                    }
+                }
+            }
+            element.isJsonArray -> {
+                for (child in element.asJsonArray) {
+                    collectJsonChannels(child, inheritedCategory, out)
+                }
+            }
+        }
+    }
+
     private fun containsIptvChannelObject(element: JsonElement, depth: Int = 0): Boolean {
         if (depth > 5) return false
         when {
@@ -464,7 +585,7 @@ object ProviderDetectionEngine {
             }
             element.isJsonArray -> {
                 val arr = element.asJsonArray
-                val sampleLimit = minOf(arr.size(), 10)
+                val sampleLimit = minOf(arr.size(), 50)
                 for (i in 0 until sampleLimit) {
                     if (containsIptvChannelObject(arr[i], depth + 1)) return true
                 }

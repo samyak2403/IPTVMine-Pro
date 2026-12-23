@@ -181,4 +181,73 @@ class ProviderDetectionEngineTest {
         val invalidQr = ProviderDetectionEngine.parseProviderQrPayload("just some random text")
         assertEquals(null, invalidQr)
     }
+
+    @Test
+    fun `normalizeSourceUrl converts GitHub blob and raw URLs to rawgithubusercontent`() {
+        assertEquals(
+            "https://raw.githubusercontent.com/tareq236/JapanIPTV/main/jp_tv_channels.json",
+            ProviderDetectionEngine.normalizeSourceUrl(
+                "https://github.com/tareq236/JapanIPTV/blob/main/jp_tv_channels.json"
+            )
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/tareq236/JapanIPTV/main/jp_tv_channels.json",
+            ProviderDetectionEngine.normalizeSourceUrl(
+                "https://github.com/tareq236/JapanIPTV/raw/main/jp_tv_channels.json?raw=true"
+            )
+        )
+        assertEquals(
+            ProviderType.IPTV,
+            ProviderDetectionEngine.detectQuick(
+                "https://github.com/tareq236/JapanIPTV/blob/main/jp_tv_channels.json"
+            )
+        )
+    }
+
+    @Test
+    fun `classifyContent and extractIptvJsonChannels handle url_free_tv and channel_logo array`() {
+        val japanIptvSample = """
+            [
+              {
+                "name": "DTB 釣り (Primehome)",
+                "category": "BS",
+                "url": "",
+                "url_free_tv": "https://cdn.example.com/fishing/playlist.m3u8",
+                "channel_logo": "https://cdn.example.com/198_fishing.png",
+                "id": 10704
+              },
+              {
+                "name": "DTB ショップチャンネル (Primehome)",
+                "category": "CS",
+                "url": "https://stream3.shopch.jp/HLS/master.m3u8",
+                "url_free_tv": "",
+                "channel_logo": "https://i.imgur.com/3K36JEA.jpg",
+                "id": 10724
+              },
+              {
+                "name": "Broken Relative Entry",
+                "category": "terrestrial",
+                "url": "",
+                "url_free_tv": "8e4c80725b9842cdb0f6f91260945222/0.m3u8",
+                "channel_logo": ""
+              }
+            ]
+        """.trimIndent()
+
+        val result = ProviderDetectionEngine.classifyContent(
+            content = japanIptvSample,
+            sourceUrl = "https://github.com/tareq236/JapanIPTV/blob/main/jp_tv_channels.json"
+        )
+        assertEquals(ProviderType.IPTV, result.providerType)
+        assertEquals(SourceKind.IPTV_JSON, result.sourceKind)
+
+        val channels = ProviderDetectionEngine.extractIptvJsonChannels(japanIptvSample)
+        assertEquals(2, channels.size)
+        assertEquals("DTB 釣り (Primehome)", channels[0].name)
+        assertEquals("https://cdn.example.com/fishing/playlist.m3u8", channels[0].streamUrl)
+        assertEquals("https://cdn.example.com/198_fishing.png", channels[0].logoUrl)
+        assertEquals("BS", channels[0].category)
+        assertEquals("https://stream3.shopch.jp/HLS/master.m3u8", channels[1].streamUrl)
+        assertEquals("https://i.imgur.com/3K36JEA.jpg", channels[1].logoUrl)
+    }
 }

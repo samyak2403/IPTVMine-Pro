@@ -69,15 +69,15 @@ fun AddProviderScreen(
 
     suspend fun saveProvider(rawTitle: String, rawUrl: String, rawUserAgent: String) {
         val trimmedTitle = rawTitle.trim()
-        val trimmedUrl = rawUrl.trim()
-        if (trimmedTitle.isEmpty() || trimmedUrl.isEmpty()) {
+        val normalizedUrl = ProviderDetectionEngine.normalizeSourceUrl(rawUrl)
+        if (trimmedTitle.isEmpty() || normalizedUrl.isEmpty()) {
             Toast.makeText(context, msgRequiredFields, Toast.LENGTH_SHORT).show()
             return
         }
         isDetecting = true
         try {
-            val resolvedType = if (ProviderDetectionEngine.needsContentInspection(trimmedUrl)) {
-                val result = ProviderDetectionEngine.detectFromUrl(trimmedUrl)
+            val resolvedType = if (ProviderDetectionEngine.needsContentInspection(normalizedUrl)) {
+                val result = ProviderDetectionEngine.detectFromUrl(normalizedUrl)
                 providerType = result.providerType
                 val detectedLabel = when (result.sourceKind) {
                     ProviderDetectionEngine.SourceKind.VOD_SCRAPER_MAP ->
@@ -97,12 +97,12 @@ fun AddProviderScreen(
                 }
                 result.providerType
             } else {
-                ProviderDetectionEngine.detectQuick(trimmedUrl, trimmedTitle)
+                ProviderDetectionEngine.detectQuick(normalizedUrl, trimmedTitle)
             }
 
             val provider = Provider(
                 title = trimmedTitle,
-                url = trimmedUrl,
+                url = normalizedUrl,
                 userAgent = rawUserAgent.trim().takeIf { it.isNotEmpty() },
                 type = resolvedType
             )
