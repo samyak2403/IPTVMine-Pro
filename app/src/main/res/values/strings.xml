@@ -114,6 +114,10 @@
     <string name="setting_watch_history">Watch History</string>
     <string name="setting_playlist">Playlist</string>
     <string name="setting_favourites">Favourites</string>
+    <string name="section_private_space">Private Space</string>
+    <string name="setting_private_space">Private Space</string>
+    <string name="setting_recover_private_pin">Recover Private Space PIN</string>
+    <string name="desc_recover_private_pin">Use your downloaded recovery code file to view or reset your PIN</string>
     <string name="favourites_empty_title">No Favourites Yet</string>
     <string name="favourites_empty_desc">Tap the heart icon on any movie or series to save it here.</string>
     <string name="tab_downloading">Downloading</string>

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -99,6 +100,7 @@ fun SettingsScreen(
     onNavigateToDownloads: () -> Unit,
     onNavigateToWatchHistory: () -> Unit,
     onNavigateToPlaylist: () -> Unit,
+    onNavigateToPrivateSpace: () -> Unit,
     onNavigateToLegal: () -> Unit,
     onNavigateToDonate: () -> Unit,
     onNavigateToHelp: () -> Unit,
@@ -208,6 +210,32 @@ fun SettingsScreen(
                     .fillMaxHeight(),
                 onClick = onNavigateToPlaylist
             )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Private Space box matching the Downloads quick-action card below Downloads
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SettingsQuickActionCard(
+                title = stringResource(id = R.string.setting_private_space),
+                icon = Icons.Filled.Lock,
+                iconTint = BadgeIndigo,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                onClick = onNavigateToPrivateSpace
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.weight(1f))
         }
 
         Spacer(modifier = Modifier.height(22.dp))

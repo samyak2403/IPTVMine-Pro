@@ -107,6 +107,8 @@ import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.HelpScreen
 import com.samyak.iptvminepro.ui.screens.settings.MoreSettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.PrivateSpaceRecoveryScreen
+import com.samyak.iptvminepro.ui.screens.settings.PrivateSpaceScreen
 import com.samyak.iptvminepro.ui.screens.settings.ThemeSettingsScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
@@ -230,6 +232,8 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
     object MovieSearch : Screen("movie_search", "Movie Search", { })
     object Downloads : Screen("downloads", "Downloads", { })
+    object PrivateSpace : Screen("private_space?unlocked={unlocked}", "Private Space", { })
+    object PrivateSpaceRecovery : Screen("private_space_recovery", "Recover PIN", { })
     object BugReport : Screen("bug_report", "Report Bug", { })
     object WatchHistory : Screen("watch_history", "Watch History", { })
     object Playlist : Screen("playlist", "Playlist", { })
@@ -285,6 +289,8 @@ fun MainApp() {
         currentRoute != Screen.SetupExtensions.route &&
         currentRoute != Screen.MovieSearch.route &&
         currentRoute != Screen.Downloads.route &&
+        currentRoute != Screen.PrivateSpace.route &&
+        currentRoute != Screen.PrivateSpaceRecovery.route &&
         currentRoute != Screen.BugReport.route &&
         currentRoute != Screen.WatchHistory.route &&
         currentRoute != Screen.Playlist.route &&
@@ -670,6 +676,8 @@ fun MainApp() {
                                 Screen.ThemeSettings.route -> "Theme Settings"
                                 Screen.CategoryDetail.route -> categoryName ?: "Category"
                                 Screen.Downloads.route -> "Downloads"
+                                Screen.PrivateSpace.route -> "Private Space"
+                                Screen.PrivateSpaceRecovery.route -> "Recover PIN"
                                 Screen.BugReport.route -> "Report Bug"
                                 Screen.WatchHistory.route -> "Watch History"
                                 Screen.Playlist.route -> "Playlist"
@@ -722,6 +730,8 @@ fun MainApp() {
                             currentRoute == Screen.Support.route ||
                             currentRoute == Screen.Donate.route ||
                             currentRoute == Screen.Downloads.route ||
+                            currentRoute == Screen.PrivateSpace.route ||
+                            currentRoute == Screen.PrivateSpaceRecovery.route ||
                             currentRoute == Screen.BugReport.route ||
                             currentRoute == Screen.WatchHistory.route ||
                             currentRoute == Screen.Playlist.route ||
@@ -843,6 +853,8 @@ fun MainApp() {
                             currentRoute != Screen.Support.route &&
                             currentRoute != Screen.Donate.route &&
                             currentRoute != Screen.Downloads.route &&
+                            currentRoute != Screen.PrivateSpace.route &&
+                            currentRoute != Screen.PrivateSpaceRecovery.route &&
                             currentRoute != Screen.BugReport.route &&
                             currentRoute != Screen.WatchHistory.route &&
                             currentRoute != Screen.Playlist.route &&
@@ -1003,6 +1015,7 @@ fun MainApp() {
                     onNavigateToDownloads = { navController.navigate(Screen.Downloads.route) },
                     onNavigateToWatchHistory = { navController.navigate(Screen.WatchHistory.route) },
                     onNavigateToPlaylist = { navController.navigate(Screen.Playlist.route) },
+                    onNavigateToPrivateSpace = { navController.navigate("private_space?unlocked=false") },
                     onNavigateToLegal = { navController.navigate(Screen.LegalMenu.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
                     onNavigateToHelp = { navController.navigate(Screen.Help.route) },
@@ -1015,7 +1028,8 @@ fun MainApp() {
                     onNavigateToDetailBackgroundSettings = { navController.navigate(Screen.DetailBackgroundSettings.route) },
                     onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) },
                     onNavigateToGridLayoutSettings = { navController.navigate(Screen.GridLayoutSettings.route) },
-                    onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) }
+                    onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) },
+                    onNavigateToPrivateSpaceRecovery = { navController.navigate(Screen.PrivateSpaceRecovery.route) }
                 )
             }
             composable(Screen.Help.route) {
@@ -1061,6 +1075,29 @@ fun MainApp() {
             composable(Screen.Downloads.route) {
                 DownloadsScreen(
                     navController = navController
+                )
+            }
+            composable(
+                route = Screen.PrivateSpace.route,
+                arguments = listOf(navArgument("unlocked") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                })
+            ) { backStackEntry ->
+                val startUnlocked = backStackEntry.arguments?.getBoolean("unlocked") ?: false
+                PrivateSpaceScreen(
+                    navController = navController,
+                    onNavigateToRecovery = { navController.navigate(Screen.PrivateSpaceRecovery.route) },
+                    startUnlocked = startUnlocked
+                )
+            }
+            composable(Screen.PrivateSpaceRecovery.route) {
+                PrivateSpaceRecoveryScreen(
+                    onNavigateToPrivateSpaceUnlocked = {
+                        navController.navigate("private_space?unlocked=true") {
+                            popUpTo(Screen.PrivateSpaceRecovery.route) { inclusive = true }
+                        }
+                    }
                 )
             }
             composable(

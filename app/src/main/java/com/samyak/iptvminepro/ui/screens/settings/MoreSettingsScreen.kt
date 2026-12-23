@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,9 +27,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.network.DnsMode
 import com.samyak.iptvminepro.network.DnsPreferenceManager
+import com.samyak.iptvminepro.provider.PrivateSpaceRepository
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
 import com.samyak.iptvminepro.update.ShizukuAppUpdater
@@ -42,7 +47,8 @@ fun MoreSettingsScreen(
     onNavigateToDetailBackgroundSettings: () -> Unit,
     onNavigateToTmdbApiKeySettings: () -> Unit,
     onNavigateToGridLayoutSettings: () -> Unit,
-    onNavigateToDnsSettings: () -> Unit
+    onNavigateToDnsSettings: () -> Unit,
+    onNavigateToPrivateSpaceRecovery: () -> Unit
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -76,6 +82,17 @@ fun MoreSettingsScreen(
     val shizukuStatus by rememberShizukuStatus()
     var isBatteryExempt by remember { mutableStateOf(ShizukuSystemTools.isIgnoringBatteryOptimizations(context)) }
     var isUpdatingBattery by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isPrivatePinSet by remember { mutableStateOf(PrivateSpaceRepository.isPinSet(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isPrivatePinSet = PrivateSpaceRepository.isPinSet(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -207,6 +224,24 @@ fun MoreSettingsScreen(
                         }
                     }
                 }
+            )
+        }
+
+        // 6. Private Space
+        SettingsSection(title = stringResource(id = R.string.section_private_space)) {
+            val pinTint = if (isPrivatePinSet) Color(0xFF34C759) else Color(0xFF8E8E93)
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_recover_private_pin),
+                subtitle = stringResource(id = R.string.desc_recover_private_pin),
+                icon = Icons.Filled.Key,
+                iconTint = Color(0xFFFF9500),
+                trailingText = if (isPrivatePinSet) "PIN set" else "Not set",
+                statusDotColor = pinTint,
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToPrivateSpaceRecovery
             )
         }
 

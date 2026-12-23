@@ -33,6 +33,7 @@ newpipeExtractor = "v0.27.1"
 desugarJdkLibs = "2.1.5"
 shizuku = "13.1.5"
 xz = "1.10"
+slidingButton = "1.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -98,6 +99,7 @@ desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_n
 rikka-shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 rikka-shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 tukaani-xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
+sliding-button = { group = "com.github.samyak2403", name = "SlidingButton", version.ref = "slidingButton" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
