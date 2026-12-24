@@ -1,10 +1,12 @@
 package com.samyak.iptvminepro.ui.screens.tv
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -21,10 +23,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.provider.ChannelsProvider
+import com.samyak.iptvminepro.provider.RecentChannelsRepository
 import com.samyak.iptvminepro.ui.components.ChannelCard
+import com.samyak.iptvminepro.ui.components.ContinueWatchingChannelsRow
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -47,6 +54,18 @@ fun TelevisionScreen(
     val errorMessage by viewModel.error.observeAsState(null)
 
     var selectedCategory by remember { mutableStateOf("All") }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var recentChannels by remember { mutableStateOf(RecentChannelsRepository.getRecentChannels(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                recentChannels = RecentChannelsRepository.getRecentChannels(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.loadIfNeeded()
@@ -183,6 +202,22 @@ fun TelevisionScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (selectedCategory == "All" && searchQuery.isBlank() && recentChannels.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ContinueWatchingChannelsRow(
+                                channels = recentChannels,
+                                currentPrograms = currentPrograms.mapValues { it.value.title },
+                                onChannelClick = onChannelClick,
+                                onRemoveChannel = { ch ->
+                                    RecentChannelsRepository.removeChannel(context, ch.streamUrl)
+                                    recentChannels = RecentChannelsRepository.getRecentChannels(context)
+                                    Toast.makeText(context, "Removed from history", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+                    }
+
                     items(channels, key = { it.name + "_" + it.streamUrl }) { channel ->
                         ChannelCard(
                             channel = channel,

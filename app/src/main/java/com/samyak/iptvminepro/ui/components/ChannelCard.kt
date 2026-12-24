@@ -9,9 +9,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -35,6 +41,7 @@ import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 fun ChannelCard(
     channel: Channel,
     currentProgram: String? = null,
+    onRemoveClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val isBlackTheme = LocalIsBlackTheme.current
@@ -84,14 +91,36 @@ fun ChannelCard(
                 defaultElevation = if (isFocused) 6.dp else 1.dp
             )
         ) {
-            AsyncImage(
-                model = channel.logoUrl,
-                contentDescription = channel.name,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (isBlackTheme) Color(0xFF141416) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
-                contentScale = ContentScale.Fit
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = channel.name,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (isBlackTheme) Color(0xFF141416) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                    contentScale = ContentScale.Fit
+                )
+
+                if (onRemoveClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .clickable(onClick = onRemoveClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Remove",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -122,6 +151,41 @@ fun ChannelCard(
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp, vertical = 1.dp)
             )
+        }
+    }
+}
+
+@Composable
+fun ContinueWatchingChannelsRow(
+    channels: List<Channel>,
+    currentPrograms: Map<String, String?>,
+    onChannelClick: (Channel) -> Unit,
+    onRemoveChannel: (Channel) -> Unit,
+    title: String = "Continue Watching",
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(channels, key = { it.streamUrl }) { channel ->
+                Box(modifier = Modifier.width(104.dp)) {
+                    ChannelCard(
+                        channel = channel,
+                        currentProgram = currentPrograms[channel.tvgId],
+                        onRemoveClick = { onRemoveChannel(channel) },
+                        onClick = { onChannelClick(channel) }
+                    )
+                }
+            }
         }
     }
 }

@@ -29,9 +29,6 @@ fun CategoryDetailScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
 
-    // Hoist resource string so it isn't queried via LocalContext inside the click lambda
-    val msgMatchNotLive = stringResource(id = R.string.msg_match_not_live)
-
     val filteredChannels = remember(channels, categoryName) {
         channels.filter { it.category == categoryName }
     }
@@ -66,17 +63,11 @@ fun CategoryDetailScreen(
                         channel = channel,
                         currentProgram = currentProgram,
                         onClick = {
-                            if (channel.streamUrl.isEmpty()) {
-                                android.widget.Toast.makeText(context, msgMatchNotLive, android.widget.Toast.LENGTH_SHORT).show()
-                            } else {
-                                com.samyak.player.PlayerActivity.start(
-                                    context,
-                                    channel.name,
-                                    channel.streamUrl,
-                                    drmConfig = channel.drmConfig,
-                                    currentProgram = currentProgram
-                                )
-                            }
+                            com.samyak.iptvminepro.provider.RecentChannelsRepository.launchChannelPlayer(
+                                context,
+                                channel,
+                                currentProgram = currentProgram
+                            )
                         }
                     )
                 }

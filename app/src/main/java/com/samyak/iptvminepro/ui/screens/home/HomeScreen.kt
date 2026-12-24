@@ -1,6 +1,7 @@
 package com.samyak.iptvminepro.ui.screens.home
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,6 +23,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.samyak.iptvminepro.R
@@ -33,9 +37,14 @@ import com.samyak.iptvminepro.model.Provider
 import com.samyak.iptvminepro.model.ProviderType
 import com.samyak.iptvminepro.provider.ChannelsProvider
 import com.samyak.iptvminepro.provider.ExtensionRepository
+import com.samyak.iptvminepro.provider.RecentChannelsRepository
 import com.samyak.iptvminepro.ui.components.ChannelCard
+import com.samyak.iptvminepro.ui.components.ContinueWatchingChannelsRow
 import com.samyak.iptvminepro.ui.components.MovieCard
+import com.samyak.iptvminepro.ui.screens.settings.WatchHistoryMovieCard
 import com.samyak.iptvminepro.ui.viewmodel.HomeViewModel
+import com.samyak.player.PlayerActivity
+import com.samyak.player.WatchHistoryRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +76,20 @@ fun HomeScreen(
 
     val extensionRepo = remember { ExtensionRepository.getInstance(context) }
     val installedExtensionsState by extensionRepo.installedExtensionsFlow.collectAsState()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var watchHistory by remember { mutableStateOf(WatchHistoryRepository.getWatchHistory(context)) }
+    var recentChannels by remember { mutableStateOf(RecentChannelsRepository.getRecentChannels(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                watchHistory = WatchHistoryRepository.getWatchHistory(context)
+                recentChannels = RecentChannelsRepository.getRecentChannels(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.loadIfNeeded()
@@ -101,6 +124,60 @@ fun HomeScreen(
                                 count = videoProviders.size,
                                 onClick = { navController.navigate("video_list") }
                             )
+                        }
+                    }
+
+                    if (watchHistory.isNotEmpty()) {
+                        item {
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { navController.navigate("watch_history") }
+                                        .padding(bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Continue Watching",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "View All",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(watchHistory.take(20), key = { it.link }) { entry ->
+                                        WatchHistoryMovieCard(
+                                            entry = entry,
+                                            onClick = {
+                                                if (entry.providerUrl.isNotBlank() && entry.scraperValue.isNotBlank()) {
+                                                    val encodedLink = Uri.encode(entry.link)
+                                                    val encodedProviderUrl = Uri.encode(entry.providerUrl)
+                                                    val scraperValue = Uri.encode(entry.scraperValue)
+                                                    navController.navigate("movie_detail?link=$encodedLink&providerUrl=$encodedProviderUrl&scraperValue=$scraperValue")
+                                                } else if (entry.streamUrl.isNotBlank()) {
+                                                    PlayerActivity.start(context, entry.title, entry.streamUrl)
+                                                }
+                                            },
+                                            onDeleteClick = {
+                                                WatchHistoryRepository.deleteEntry(context, entry.link)
+                                                watchHistory = WatchHistoryRepository.getWatchHistory(context)
+                                                Toast.makeText(context, "Removed from history", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.width(130.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -165,6 +242,23 @@ fun HomeScreen(
                         }
                     }
 
+                    if (recentChannels.isNotEmpty()) {
+                        item {
+                            ContinueWatchingChannelsRow(
+                                title = if (watchHistory.isNotEmpty()) "Continue Watching TV" else "Continue Watching",
+                                channels = recentChannels,
+                                currentPrograms = currentPrograms.mapValues { it.value.title },
+                                onChannelClick = onChannelClick,
+                                onRemoveChannel = { ch ->
+                                    RecentChannelsRepository.removeChannel(context, ch.streamUrl)
+                                    recentChannels = RecentChannelsRepository.getRecentChannels(context)
+                                    Toast.makeText(context, "Removed from history", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                            )
+                        }
+                    }
+
                     if (channels.isNotEmpty()) {
                         item {
                             Text(
@@ -196,7 +290,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    } else if (!isLoading && !isMoviesLoading && moviesByCategory.isEmpty() && videoProviders.isEmpty()) {
+                    } else if (!isLoading && !isMoviesLoading && moviesByCategory.isEmpty() && videoProviders.isEmpty() && watchHistory.isEmpty() && recentChannels.isEmpty()) {
                         item {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(32.dp),
