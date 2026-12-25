@@ -373,13 +373,18 @@ class MovieSearchViewModel(application: Application) : AndroidViewModel(applicat
 
         if (cached != null) {
             if (isNextPage) {
-                _movies.value = _movies.value + cached
-                page = targetPage + 1
-                _hasMore.value = cached.isNotEmpty()
+                val (merged, hasNew) = HomeViewModel.appendUniquePosts(_movies.value, cached)
+                if (hasNew) {
+                    _movies.value = merged
+                    page = targetPage + 1
+                } else {
+                    _hasMore.value = false
+                }
             } else {
-                _movies.value = cached
+                val unique = cached.distinctBy { it.link }
+                _movies.value = unique
                 page = 2
-                _hasMore.value = cached.isNotEmpty()
+                _hasMore.value = unique.isNotEmpty()
             }
             _isLoading.value = false
             return
@@ -410,8 +415,16 @@ class MovieSearchViewModel(application: Application) : AndroidViewModel(applicat
 
             if (results.isEmpty()) {
                 _hasMore.value = false
+            } else if (isNextPage) {
+                val (merged, hasNew) = HomeViewModel.appendUniquePosts(_movies.value, results)
+                if (hasNew) {
+                    _movies.value = merged
+                    page = targetPage + 1
+                } else {
+                    _hasMore.value = false
+                }
             } else {
-                _movies.value = if (isNextPage) _movies.value + results else results
+                _movies.value = results.distinctBy { it.link }
                 page = targetPage + 1
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

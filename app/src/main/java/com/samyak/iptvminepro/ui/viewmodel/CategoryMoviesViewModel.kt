@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.provider.VegaProviderRunner
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +62,7 @@ class CategoryMoviesViewModel(
 
     private var page = 1
     private var dataLoaded = false
+    private var loadJob: Job? = null
 
     // ── Public actions ───────────────────────────────────────────────────────────
 
@@ -100,26 +102,38 @@ class CategoryMoviesViewModel(
     }
 
     fun loadMovies(isNextPage: Boolean) {
-        if (_isLoading.value) return
+        if (isNextPage) {
+            if (_isLoading.value || loadJob?.isActive == true || !_hasMore.value) return
+        } else {
+            loadJob?.cancel()
+            page = 1
+            _movies.value = emptyList()
+            _hasMore.value = true
+        }
 
-        viewModelScope.launch {
+        val requestPage = if (isNextPage) page else 1
+        loadJob = viewModelScope.launch {
             _isLoading.value = true
-            if (!isNextPage) {
-                page = 1
-                _movies.value = emptyList()
-                _hasMore.value = true
-            }
             try {
                 val newMovies = if (_isSearchActive.value && _searchQuery.value.isNotBlank()) {
-                    runner.getSearchPosts(providerUrl, scraperValue, _searchQuery.value.trim(), page)
+                    runner.getSearchPosts(providerUrl, scraperValue, _searchQuery.value.trim(), requestPage)
                 } else {
-                    runner.getPosts(providerUrl, scraperValue, categoryFilter, page)
+                    runner.getPosts(providerUrl, scraperValue, categoryFilter, requestPage)
                 }
                 if (newMovies.isEmpty()) {
                     _hasMore.value = false
+                } else if (isNextPage) {
+                    val (merged, hasNew) = HomeViewModel.appendUniquePosts(_movies.value, newMovies)
+                    Log.d("CategoryMoviesViewModel", "loadMovies '$categoryName' p=$requestPage: incoming=${newMovies.size}, total=${merged.size}, hasNew=$hasNew")
+                    if (hasNew) {
+                        _movies.value = merged
+                        page = requestPage + 1
+                    } else {
+                        _hasMore.value = false
+                    }
                 } else {
-                    _movies.value = if (isNextPage) _movies.value + newMovies else newMovies
-                    page++
+                    _movies.value = newMovies.distinctBy { it.link }
+                    page = 2
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

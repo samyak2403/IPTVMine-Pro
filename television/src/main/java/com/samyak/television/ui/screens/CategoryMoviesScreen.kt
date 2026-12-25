@@ -88,9 +88,18 @@ fun CategoryMoviesScreen(
                     val newMovies = runner.getPosts(provider.url, scraper.value, filter = category.filter, page = page)
                     if (newMovies.isEmpty()) {
                         hasMore = false
+                    } else if (isNextPage) {
+                        val existingLinks = movies.map { it.link }.toHashSet()
+                        val fresh = newMovies.distinctBy { it.link }.filter { it.link !in existingLinks }
+                        if (fresh.isEmpty()) {
+                            hasMore = false
+                        } else {
+                            movies = movies + fresh
+                            page++
+                        }
                     } else {
-                        movies = if (isNextPage) movies + newMovies else newMovies
-                        page++
+                        movies = newMovies.distinctBy { it.link }
+                        page = 2
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -193,7 +202,7 @@ fun CategoryMoviesScreen(
                     }
                 }
 
-                LaunchedEffect(shouldLoadMore.value) {
+                LaunchedEffect(shouldLoadMore.value, movies.size, isLoading, hasMore) {
                     if (shouldLoadMore.value && hasMore && !isLoading && movies.isNotEmpty()) {
                         loadMovies(true)
                     }

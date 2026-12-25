@@ -81,4 +81,20 @@ class VegaCompatJsTest {
         assertTrue(js.contains("a.compareDocumentPosition(b)"))
         assertTrue(js.contains("return sortInDocumentOrder(results);"))
     }
+
+    @Test
+    fun `buildCompatJs provides generic rel-next pagination and skeleton JSON hydration without site hardcoding`() {
+        val js = VegaCompatJs.buildCompatJs("Mozilla/5.0 TestAgent", isTv = false)
+
+        assertFalse(js.contains("\${"))
+        assertTrue(js.contains("window.__vegaResolvePaginationUrl"))
+        assertTrue(js.contains("window.__vegaLearnPaginationFromHtml"))
+        assertTrue(js.contains("function hydrateSkeletonLinksFromEmbeddedJson(doc)"))
+        assertTrue(js.contains("hydrateSkeletonLinksFromEmbeddedJson(doc);"))
+
+        // Must stay fully generic — no hardcoded provider selectors or JSON property names
+        assertFalse(js.contains("videoThumbProps"))
+        assertFalse(js.contains("window.initials"))
+        assertFalse(js.contains(".video-thumb"))
+    }
 }

@@ -80,6 +80,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     private var lastInstalledExtensions: Set<String>? = null
     private var scrapersLoadJob: Job? = null
     private var catalogLoadJob: Job? = null
+    private var moviesLoadJob: Job? = null
 
     init {
         // Observe installed extensions for real-time updates.
@@ -121,6 +122,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         if (provider == null || installed.isEmpty()) {
             scrapersLoadJob?.cancel()
             catalogLoadJob?.cancel()
+            moviesLoadJob?.cancel()
             clearExtensionContent()
             lastInstalledExtensions = installed
             dataLoaded = true
@@ -152,6 +154,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
                 val cachedPosts = cacheStore.getMovies(provider.url, firstScraper.value, targetCat.filter)
                 if (!cachedPosts.isNullOrEmpty() && _movies.value.isEmpty()) {
                     _movies.value = cachedPosts
+                    _page.value = 2
                     _isLoading.value = false
                 }
             }
@@ -184,6 +187,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         _searchQuery.value = ""
         scrapersLoadJob?.cancel()
         catalogLoadJob?.cancel()
+        moviesLoadJob?.cancel()
         clearExtensionContent()
         _hasMore.value = true
         dataLoaded = false       // Allow re-init for new provider
@@ -199,6 +203,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         }
         _selectedScraper.value = scraper
         _searchQuery.value = ""
+        moviesLoadJob?.cancel()
 
         // Instant Cache Memory lookup: populate categories and movies immediately,
         // or clear stale data from the previous scraper while the new one loads.
@@ -213,6 +218,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
             } else null
             if (!cachedMovies.isNullOrEmpty()) {
                 _movies.value = cachedMovies
+                _page.value = 2
                 _isLoading.value = false
             } else {
                 _movies.value = emptyList()
@@ -238,6 +244,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     fun selectCategory(category: VegaCatalog) {
         if (_selectedCategory.value?.filter == category.filter) return
         _selectedCategory.value = category
+        moviesLoadJob?.cancel()
 
         // Instant Cache Memory lookup for category filter
         val provider = _selectedProvider.value
@@ -268,39 +275,58 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     fun loadMovies(isNextPage: Boolean) {
         val provider = _selectedProvider.value ?: return
         val scraper = _selectedScraper.value ?: return
-        if (_isLoading.value) return
+        if (isNextPage) {
+            if (_isLoading.value || moviesLoadJob?.isActive == true || catalogLoadJob?.isActive == true || !_hasMore.value) {
+                return
+            }
+        } else {
+            moviesLoadJob?.cancel()
+            catalogLoadJob?.cancel()
+            _page.value = 1
+            _hasMore.value = true
+        }
 
-        viewModelScope.launch {
+        val requestPage = if (isNextPage) _page.value else 1
+        moviesLoadJob = viewModelScope.launch {
             val filter = _selectedCategory.value?.filter ?: ""
             if (!isNextPage) {
-                _page.value = 1
                 val cached = if (_searchQuery.value.isBlank()) cacheStore.getMovies(provider.url, scraper.value, filter) else null
                 if (!cached.isNullOrEmpty()) {
                     _movies.value = cached
+                    _page.value = 2
                     _isLoading.value = false
                 } else if (_movies.value.isEmpty()) {
                     _isLoading.value = true
                 }
-                _hasMore.value = true
             } else {
                 _isLoading.value = true
             }
             try {
                 val newMovies = if (_searchQuery.value.isNotBlank()) {
-                    runner.getSearchPosts(provider.url, scraper.value, _searchQuery.value.trim(), _page.value)
+                    runner.getSearchPosts(provider.url, scraper.value, _searchQuery.value.trim(), requestPage)
                 } else {
-                    runner.getPosts(provider.url, scraper.value, filter, _page.value)
+                    runner.getPosts(provider.url, scraper.value, filter, requestPage)
                 }
                 if (newMovies.isEmpty()) {
                     if (!isNextPage && _movies.value.isEmpty()) {
                         _movies.value = emptyList()
                     }
                     _hasMore.value = false
+                } else if (isNextPage) {
+                    val (merged, hasNew) = HomeViewModel.appendUniquePosts(_movies.value, newMovies)
+                    Log.d("MoviesViewModel", "loadMovies '$filter' p=$requestPage: incoming=${newMovies.size}, total=${merged.size}, hasNew=$hasNew")
+                    if (hasNew) {
+                        _movies.value = merged
+                        _page.value = requestPage + 1
+                    } else {
+                        _hasMore.value = false
+                    }
                 } else {
-                    _movies.value = if (isNextPage) _movies.value + newMovies else newMovies
-                    _page.value++
-                    if (!isNextPage && _searchQuery.value.isBlank()) {
-                        cacheStore.putMovies(provider.url, scraper.value, filter, newMovies)
+                    val unique = newMovies.distinctBy { it.link }
+                    _movies.value = unique
+                    _page.value = 2
+                    if (_searchQuery.value.isBlank()) {
+                        cacheStore.putMovies(provider.url, scraper.value, filter, unique)
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -357,6 +383,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         scrapersLoadJob?.cancel()
         catalogLoadJob?.cancel()
+        moviesLoadJob?.cancel()
         scrapersLoadJob = viewModelScope.launch {
             loadScrapers(installed = installed, initialCategoryTitle = initialCategoryTitle)
         }
@@ -451,6 +478,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         val primaryScraper = _selectedScraper.value ?: return
 
         catalogLoadJob?.cancel()
+        moviesLoadJob?.cancel()
         catalogLoadJob = viewModelScope.launch {
             if (_movies.value.isEmpty()) {
                 _isLoading.value = true
@@ -499,9 +527,10 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
                                     _hasMore.value = false
                                 }
                             } else {
-                                _movies.value = newMovies
+                                val unique = newMovies.distinctBy { it.link }
+                                _movies.value = unique
                                 _page.value = 2
-                                cacheStore.putMovies(provider.url, scraper.value, filter, newMovies)
+                                cacheStore.putMovies(provider.url, scraper.value, filter, unique)
                                 loadedAny = true
                             }
                             break

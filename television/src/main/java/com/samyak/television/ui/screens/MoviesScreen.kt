@@ -119,10 +119,10 @@ fun MoviesScreen(
             val cachedCats = cacheStore.getCategories(provider.url, scraper.value)
             if (!cachedCats.isNullOrEmpty()) {
                 val cachedMap = mutableMapOf<VegaCatalog, List<VegaPost>>()
-                for (cat in cachedCats.take(6)) {
+                for (cat in cachedCats) {
                     val cachedPosts = cacheStore.getMovies(provider.url, scraper.value, cat.filter)
                     if (!cachedPosts.isNullOrEmpty()) {
-                        cachedMap[cat] = cachedPosts.take(15)
+                        cachedMap[cat] = cachedPosts.distinctBy { it.link }
                     }
                 }
                 if (cachedMap.isNotEmpty()) {
@@ -141,20 +141,21 @@ fun MoviesScreen(
                 }
                 val postsMap = mutableMapOf<VegaCatalog, List<VegaPost>>()
 
-                val catalogsToFetch = catalogs.take(6)
-                if (catalogsToFetch.isEmpty()) {
+                if (catalogs.isEmpty()) {
                     val posts = runner.getPosts(provider.url, scraper.value, filter = "", page = 1)
                     if (posts.isNotEmpty()) {
-                        moviesByCategory = mapOf(VegaCatalog("Featured", "") to posts.take(15))
-                        cacheStore.putMovies(provider.url, scraper.value, "", posts)
+                        val unique = posts.distinctBy { it.link }
+                        moviesByCategory = mapOf(VegaCatalog("Featured", "") to unique)
+                        cacheStore.putMovies(provider.url, scraper.value, "", unique)
                     }
                 } else {
-                    for (cat in catalogsToFetch) {
+                    for (cat in catalogs) {
                         val posts = runner.getPosts(provider.url, scraper.value, filter = cat.filter, page = 1)
                         if (posts.isNotEmpty()) {
-                            postsMap[cat] = posts.take(15)
+                            val unique = posts.distinctBy { it.link }
+                            postsMap[cat] = unique
                             moviesByCategory = postsMap.toMap()
-                            cacheStore.putMovies(provider.url, scraper.value, cat.filter, posts)
+                            cacheStore.putMovies(provider.url, scraper.value, cat.filter, unique)
                         }
                     }
                 }

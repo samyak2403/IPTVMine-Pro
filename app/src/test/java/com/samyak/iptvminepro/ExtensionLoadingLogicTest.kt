@@ -7,6 +7,7 @@ import com.samyak.iptvminepro.model.VegaProvider
 import com.samyak.iptvminepro.provider.VegaStreamFallbackEngine
 import com.samyak.iptvminepro.ui.viewmodel.HomeViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,5 +70,27 @@ class ExtensionLoadingLogicTest {
             luciferPost,
             VegaStreamFallbackEngine.findBestMatchingPost("Lucifer [Hindi]", listOf(darkPost, luciferPost))
         )
+    }
+
+    @Test
+    fun `appendUniquePosts appends fresh items, skips duplicates, and detects repeated pages`() {
+        val p1 = VegaPost(title = "Movie 1", link = "/m1", image = "")
+        val p2 = VegaPost(title = "Movie 2", link = "/m2", image = "")
+        val p3 = VegaPost(title = "Movie 3", link = "/m3", image = "")
+        val p4 = VegaPost(title = "Movie 4", link = "/m4", image = "")
+
+        val (merged, hasNew) = HomeViewModel.appendUniquePosts(
+            existing = listOf(p1, p2),
+            incoming = listOf(p2, p3, p3, p4)
+        )
+        assertTrue(hasNew)
+        assertEquals(listOf(p1, p2, p3, p4), merged)
+
+        val (repeated, repeatedHasNew) = HomeViewModel.appendUniquePosts(
+            existing = merged,
+            incoming = listOf(p1, p2, p3, p4)
+        )
+        assertFalse(repeatedHasNew)
+        assertEquals(merged, repeated)
     }
 }

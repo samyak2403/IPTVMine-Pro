@@ -158,7 +158,7 @@ fun SearchMoviesScreen(
                     }
 
                     if (!isNextPage && trimmedQuery.isBlank() && newMovies.isNotEmpty()) {
-                        cacheStore.putMovies(provider.url, scraper.value, "", newMovies)
+                        cacheStore.putMovies(provider.url, scraper.value, "", newMovies.distinctBy { it.link })
                     }
 
                     if (newMovies.isEmpty()) {
@@ -166,9 +166,18 @@ fun SearchMoviesScreen(
                         if (!isNextPage) {
                             movies = emptyList()
                         }
+                    } else if (isNextPage) {
+                        val existingLinks = movies.map { it.link }.toHashSet()
+                        val fresh = newMovies.distinctBy { it.link }.filter { it.link !in existingLinks }
+                        if (fresh.isEmpty()) {
+                            hasMore = false
+                        } else {
+                            movies = movies + fresh
+                            page = targetPage + 1
+                        }
                     } else {
-                        movies = if (isNextPage) movies + newMovies else newMovies
-                        page = targetPage + 1
+                        movies = newMovies.distinctBy { it.link }
+                        page = 2
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -366,7 +375,7 @@ fun SearchMoviesScreen(
                 }
             }
 
-            LaunchedEffect(shouldLoadMore.value) {
+            LaunchedEffect(shouldLoadMore.value, movies.size, isLoading, hasMore) {
                 if (shouldLoadMore.value && hasMore && !isLoading && movies.isNotEmpty()) {
                     performSearch(true, true)
                 }

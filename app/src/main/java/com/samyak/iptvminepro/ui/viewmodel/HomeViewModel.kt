@@ -50,6 +50,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedScraper = MutableStateFlow<VegaProvider?>(null)
     val selectedScraper: StateFlow<VegaProvider?> = _selectedScraper.asStateFlow()
 
+    private val _loadingCategories = MutableStateFlow<Set<String>>(emptySet())
+    val loadingCategories: StateFlow<Set<String>> = _loadingCategories.asStateFlow()
+
     // ── Load guard ──────────────────────────────────────────────────────────────
 
     /** The extension set and active provider signature used for the last successful load. */
@@ -58,6 +61,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var inFlightExtensions: Set<String>? = null
     private var inFlightProviderSignature: Pair<List<String>, String?>? = null
     private var loadJob: Job? = null
+    private val nextPageByFilter = mutableMapOf<String, Int>()
+    private val exhaustedFilters = mutableSetOf<String>()
+    private val categoryLoadJobs = mutableMapOf<String, Job>()
 
     companion object {
         internal fun orderProvidersByPreference(
@@ -79,6 +85,33 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { it.value in installedExtensions || it.value.trim().lowercase() in normalizedInstalled }
                 .sortedBy { it.disabled }
         }
+
+        internal fun appendUniquePosts(
+            existing: List<VegaPost>,
+            incoming: List<VegaPost>
+        ): Pair<List<VegaPost>, Boolean> {
+            if (incoming.isEmpty()) return Pair(existing, false)
+            val seen = existing.map { it.link }.toMutableSet()
+            val fresh = mutableListOf<VegaPost>()
+            for (post in incoming) {
+                if (seen.add(post.link)) {
+                    fresh.add(post)
+                }
+            }
+            return if (fresh.isEmpty()) {
+                Pair(existing, false)
+            } else {
+                Pair(existing + fresh, true)
+            }
+        }
+    }
+
+    private fun resetCategoryPagination() {
+        categoryLoadJobs.values.forEach { it.cancel() }
+        categoryLoadJobs.clear()
+        nextPageByFilter.clear()
+        exhaustedFilters.clear()
+        _loadingCategories.value = emptySet()
     }
 
     /**
@@ -96,6 +129,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         if (activeVegaProviders.isEmpty() || installedExtensions.isEmpty()) {
             loadJob?.cancel()
+            resetCategoryPagination()
             _isMoviesLoading.value = false
             _moviesByCategory.value = emptyMap()
             _selectedProvider.value = preferred
@@ -121,6 +155,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         loadJob?.cancel()
+        resetCategoryPagination()
         inFlightExtensions = installedExtensions
         inFlightProviderSignature = providerSignature
         val orderedProviders = orderProvidersByPreference(activeVegaProviders, preferred?.url)
@@ -148,25 +183,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     for (scraper in installed) {
                         try {
                             val (catalogs, _) = runner.getCatalog(provider.url, scraper.value)
-                            val catalogsToFetch = catalogs.take(6)
-                            if (catalogsToFetch.isEmpty()) {
+                            if (catalogs.isEmpty()) {
                                 val posts = runner.getPosts(provider.url, scraper.value, filter = "", page = 1)
                                 if (posts.isNotEmpty()) {
                                     _selectedProvider.value = provider
                                     _selectedScraper.value = scraper
-                                    postsMap[VegaCatalog("Featured", "")] = posts.take(15)
+                                    val unique = posts.distinctBy { it.link }
+                                    postsMap[VegaCatalog("Featured", "")] = unique
+                                    nextPageByFilter[""] = 2
                                     _moviesByCategory.value = postsMap.toMap()
                                     break
                                 }
                             } else {
                                 _selectedProvider.value = provider
                                 _selectedScraper.value = scraper
-                                for (cat in catalogsToFetch) {
+                                for (cat in catalogs) {
                                     try {
                                         val posts = runner.getPosts(provider.url, scraper.value, filter = cat.filter, page = 1)
                                         if (posts.isNotEmpty()) {
-                                            postsMap[cat] = posts.take(15)
-                                            Log.d("HomeViewModel", "Loaded category: ${cat.title} (${posts.size} items)")
+                                            val unique = posts.distinctBy { it.link }
+                                            postsMap[cat] = unique
+                                            nextPageByFilter[cat.filter] = 2
+                                            Log.d("HomeViewModel", "Loaded category: ${cat.title} (${unique.size} items)")
                                             _moviesByCategory.value = postsMap.toMap()
                                         }
                                     } catch (e: CancellationException) {
@@ -212,5 +250,41 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _isMoviesLoading.value = false
             }
         }
+    }
+
+    fun loadMoreForCategory(catalog: VegaCatalog) {
+        val provider = _selectedProvider.value ?: return
+        val scraper = _selectedScraper.value ?: return
+        val filter = catalog.filter
+        if (filter in exhaustedFilters) return
+        if (categoryLoadJobs[filter]?.isActive == true) return
+        val nextPage = nextPageByFilter[filter] ?: 2
+
+        val job = viewModelScope.launch {
+            _loadingCategories.value = _loadingCategories.value + filter
+            try {
+                val incoming = runner.getPosts(provider.url, scraper.value, filter = filter, page = nextPage)
+                val currentMap = LinkedHashMap(_moviesByCategory.value)
+                val key = currentMap.keys.firstOrNull { it.filter == filter } ?: return@launch
+                val existing = currentMap[key].orEmpty()
+                val (merged, hasNew) = appendUniquePosts(existing, incoming)
+                Log.d("HomeViewModel", "loadMore ${catalog.title} p=$nextPage: incoming=${incoming.size}, total=${merged.size}, hasNew=$hasNew")
+                if (hasNew) {
+                    currentMap[key] = merged
+                    _moviesByCategory.value = currentMap
+                    nextPageByFilter[filter] = nextPage + 1
+                } else {
+                    exhaustedFilters.add(filter)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HomeViewModel", "Failed loading page $nextPage for ${catalog.title}: ${e.message}")
+            } finally {
+                _loadingCategories.value = _loadingCategories.value - filter
+                categoryLoadJobs.remove(filter)
+            }
+        }
+        categoryLoadJobs[filter] = job
     }
 }

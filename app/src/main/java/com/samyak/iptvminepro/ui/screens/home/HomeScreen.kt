@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.PlayCircleFilled
@@ -73,6 +74,7 @@ fun HomeScreen(
     val moviesByCategory by homeViewModel.moviesByCategory.collectAsState()
     val selectedProvider by homeViewModel.selectedProvider.collectAsState()
     val selectedScraper by homeViewModel.selectedScraper.collectAsState()
+    val loadingCategories by homeViewModel.loadingCategories.collectAsState()
 
     val extensionRepo = remember { ExtensionRepository.getInstance(context) }
     val installedExtensionsState by extensionRepo.installedExtensionsFlow.collectAsState()
@@ -183,7 +185,23 @@ fun HomeScreen(
 
                     if (moviesByCategory.isNotEmpty()) {
                         moviesByCategory.forEach { (catalog, movies) ->
-                            item {
+                            item(key = "cat_${catalog.filter}_${catalog.title}") {
+                                val rowState = rememberLazyListState()
+                                val isCategoryLoading = catalog.filter in loadingCategories
+                                val shouldLoadMore = remember {
+                                    derivedStateOf {
+                                        val info = rowState.layoutInfo
+                                        val lastVisible = info.visibleItemsInfo.lastOrNull()
+                                            ?: return@derivedStateOf false
+                                        info.totalItemsCount > 0 && lastVisible.index >= info.totalItemsCount - 3
+                                    }
+                                }
+                                LaunchedEffect(shouldLoadMore.value, movies.size, isCategoryLoading) {
+                                    if (shouldLoadMore.value && !isCategoryLoading && movies.isNotEmpty()) {
+                                        homeViewModel.loadMoreForCategory(catalog)
+                                    }
+                                }
+
                                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                                     Row(
                                         modifier = Modifier
@@ -217,10 +235,11 @@ fun HomeScreen(
                                         )
                                     }
                                     LazyRow(
+                                        state = rowState,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        items(movies) { movie ->
+                                        items(movies, key = { "${catalog.filter}_${it.link}" }) { movie ->
                                             MovieCard(
                                                 movie = movie,
                                                 onClick = {
@@ -235,6 +254,21 @@ fun HomeScreen(
                                                 },
                                                 modifier = Modifier.width(130.dp)
                                             )
+                                        }
+                                        if (isCategoryLoading) {
+                                            item(key = "loading_${catalog.filter}") {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(72.dp)
+                                                        .height(195.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(28.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

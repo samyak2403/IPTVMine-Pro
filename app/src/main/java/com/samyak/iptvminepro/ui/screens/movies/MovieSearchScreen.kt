@@ -87,7 +87,7 @@ fun MovieSearchScreen(
         }
     }
 
-    LaunchedEffect(shouldLoadMore.value) {
+    LaunchedEffect(shouldLoadMore.value, movies.size, isLoading, hasMore) {
         if (shouldLoadMore.value && hasMore && !isLoading && movies.isNotEmpty()) {
             viewModel.loadMore()
         }

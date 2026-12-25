@@ -778,20 +778,80 @@ object VegaCompatJs {
                     entry.reject(err);
                 }
             };
+            window.__vegaPageTemplates = window.__vegaPageTemplates || {};
+            window.__vegaNormalizeBaseKey = function(u) {
+                return u.origin + u.pathname.replace(/\/+$/, '');
+            };
+            window.__vegaResolvePaginationUrl = function(rawUrl, method) {
+                if (String(method || 'GET').toUpperCase() !== 'GET') return rawUrl;
+                try {
+                    const u = new URL(rawUrl);
+                    const pageParam = u.searchParams.get('page');
+                    if (!pageParam) return rawUrl;
+                    const pageNum = parseInt(pageParam, 10);
+                    if (!(pageNum > 1) || String(pageNum) !== pageParam.trim()) return rawUrl;
+                    if (Array.from(u.searchParams.keys()).length !== 1) return rawUrl;
+                    const tpl = window.__vegaPageTemplates[window.__vegaNormalizeBaseKey(u)];
+                    if (!tpl) return rawUrl;
+                    return tpl.replace('{page}', String(pageNum));
+                } catch (_) {
+                    return rawUrl;
+                }
+            };
+            window.__vegaLearnPaginationFromHtml = function(requestedUrl, responseStr) {
+                try {
+                    const parsed = JSON.parse(responseStr);
+                    const body = parsed && parsed.body;
+                    if (typeof body !== 'string' || body.indexOf('rel=') === -1) return;
+                    const finalUrl = (parsed && parsed.url) || requestedUrl;
+                    const base = new URL(finalUrl);
+                    if (base.searchParams.has('page')) return;
+                    const tagRegex = /<(?:a|link)\b[^>]*\brel\s*=\s*["']next["'][^>]*>/gi;
+                    let match;
+                    while ((match = tagRegex.exec(body)) !== null) {
+                        const hrefMatch = match[0].match(/\bhref\s*=\s*["']([^"']+)["']/i);
+                        if (!hrefMatch || !hrefMatch[1]) continue;
+                        const nextU = new URL(hrefMatch[1], finalUrl);
+                        if (nextU.origin !== base.origin || nextU.searchParams.has('page')) continue;
+                        const basePath = base.pathname.replace(/\/+$/, '');
+                        const nextPath = nextU.pathname.replace(/\/+$/, '');
+                        if (nextPath.indexOf(basePath + '/') === 0 && /\/2$/.test(nextPath)) {
+                            const template = nextU.origin + nextPath.slice(0, -1) + '{page}' + nextU.search;
+                            window.__vegaPageTemplates[base.origin + basePath] = template;
+                            try {
+                                const reqU = new URL(requestedUrl);
+                                if (reqU.origin === base.origin && !reqU.searchParams.has('page')) {
+                                    window.__vegaPageTemplates[window.__vegaNormalizeBaseKey(reqU)] = template;
+                                }
+                            } catch (_) {}
+                            return;
+                        }
+                    }
+                } catch (_) {}
+            };
             window.__vegaHttpFetch = function(url, method, headersJson, bodyData) {
+                const effectiveUrl = window.__vegaResolvePaginationUrl(url, method);
+                const isGet = String(method || 'GET').toUpperCase() === 'GET';
+                let p;
                 if (window.AndroidBridge && typeof window.AndroidBridge.httpFetchAsync === 'function') {
-                    return new Promise(function(resolve, reject) {
+                    p = new Promise(function(resolve, reject) {
                         const reqId = 'hf_' + (++window.__vegaHttpReqCounter);
                         window.__vegaHttpPending[reqId] = { resolve: resolve, reject: reject };
                         try {
-                            window.AndroidBridge.httpFetchAsync(reqId, url, method, headersJson, bodyData);
+                            window.AndroidBridge.httpFetchAsync(reqId, effectiveUrl, method, headersJson, bodyData);
                         } catch (err) {
                             delete window.__vegaHttpPending[reqId];
                             reject(err);
                         }
                     });
+                } else {
+                    p = Promise.resolve(window.AndroidBridge.httpFetch(effectiveUrl, method, headersJson, bodyData));
                 }
-                return Promise.resolve(window.AndroidBridge.httpFetch(url, method, headersJson, bodyData));
+                if (!isGet) return p;
+                return p.then(function(resStr) {
+                    window.__vegaLearnPaginationFromHtml(effectiveUrl, resStr);
+                    return resStr;
+                });
             };
 
             window.__vegaOpenWebViewPending = window.__vegaOpenWebViewPending || {};
@@ -1154,9 +1214,203 @@ object VegaCompatJs {
                 Buffer: window.Buffer,
                 cheerio: {
                     load: function(html) {
+                        function extractBalancedJsonObject(text, startIdx) {
+                            let depth = 0;
+                            let inString = false;
+                            let escaped = false;
+                            for (let i = startIdx; i < text.length; i++) {
+                                const ch = text[i];
+                                if (inString) {
+                                    if (escaped) {
+                                        escaped = false;
+                                    } else if (ch === '\\') {
+                                        escaped = true;
+                                    } else if (ch === '"') {
+                                        inString = false;
+                                    }
+                                } else {
+                                    if (ch === '"') {
+                                        inString = true;
+                                    } else if (ch === '{') {
+                                        depth++;
+                                    } else if (ch === '}') {
+                                        depth--;
+                                        if (depth === 0) {
+                                            return text.slice(startIdx, i + 1);
+                                        }
+                                    }
+                                }
+                            }
+                            return null;
+                        }
+
+                        function normalizeLinkKey(rawHref) {
+                            if (!rawHref) return '';
+                            return String(rawHref).replace(/^https?:\/\/[^/]+/i, '').split('#')[0].split('?')[0];
+                        }
+
+                        function hydrateSkeletonLinksFromEmbeddedJson(doc) {
+                            const anchors = doc.querySelectorAll('a[href]');
+                            if (!anchors || anchors.length === 0) return;
+                            const skeletonMap = new Map();
+                            for (let i = 0; i < anchors.length; i++) {
+                                const a = anchors[i];
+                                if (a.querySelector('img')) continue;
+                                const rawHref = (a.getAttribute('href') || '').trim();
+                                if (!rawHref || rawHref.charAt(0) === '#' || /^(?:javascript|mailto):/i.test(rawHref)) continue;
+                                const keys = [rawHref];
+                                const pathKey = normalizeLinkKey(rawHref);
+                                if (pathKey && pathKey.length > 1 && pathKey !== rawHref) {
+                                    keys.push(pathKey);
+                                }
+                                for (let k = 0; k < keys.length; k++) {
+                                    const key = keys[k];
+                                    let list = skeletonMap.get(key);
+                                    if (!list) {
+                                        list = [];
+                                        skeletonMap.set(key, list);
+                                    }
+                                    list.push(a);
+                                }
+                            }
+                            if (skeletonMap.size < 3) return;
+
+                            const sampleKeys = Array.from(skeletonMap.keys())
+                                .sort(function(a, b) { return b.length - a.length; })
+                                .slice(0, 5);
+                            const scripts = doc.querySelectorAll('script');
+                            const videoExtRe = /\.(?:mp4|m3u8|webm|ts|mov|avi)(?:[?#]|$)/i;
+                            const imgExtRe = /\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)/i;
+                            const highImgKeyRe = /image|poster/i;
+                            const midImgKeyRe = /img|thumb|cover|pic/i;
+
+                            for (let sIdx = 0; sIdx < scripts.length && skeletonMap.size > 0; sIdx++) {
+                                const sc = scripts[sIdx];
+                                if (sc.hasAttribute('src')) continue;
+                                const text = sc.textContent || '';
+                                if (text.length <= 500 || text.indexOf('{') === -1) continue;
+
+                                let hitsSample = false;
+                                for (let j = 0; j < sampleKeys.length; j++) {
+                                    if (text.indexOf(sampleKeys[j]) !== -1) {
+                                        hitsSample = true;
+                                        break;
+                                    }
+                                }
+                                if (!hitsSample) continue;
+
+                                let root = null;
+                                const trimmed = text.trim();
+                                if (trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') {
+                                    try { root = JSON.parse(trimmed); } catch (_) {}
+                                }
+                                if (!root) {
+                                    const eqIdx = text.indexOf('=');
+                                    if (eqIdx !== -1) {
+                                        const braceIdx = text.indexOf('{', eqIdx);
+                                        if (braceIdx !== -1) {
+                                            const slice = extractBalancedJsonObject(text, braceIdx);
+                                            if (slice) {
+                                                try { root = JSON.parse(slice); } catch (_) {}
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!root || typeof root !== 'object') continue;
+
+                                const stack = [root];
+                                const seen = new Set();
+                                while (stack.length > 0 && skeletonMap.size > 0) {
+                                    const cur = stack.pop();
+                                    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+                                    seen.add(cur);
+                                    if (Array.isArray(cur)) {
+                                        for (let i = 0; i < cur.length; i++) {
+                                            const el = cur[i];
+                                            if (el && typeof el === 'object') stack.push(el);
+                                        }
+                                        continue;
+                                    }
+
+                                    const keys = Object.keys(cur);
+                                    let matchedKey = null;
+                                    for (let i = 0; i < keys.length; i++) {
+                                        const val = cur[keys[i]];
+                                        if (typeof val === 'string' && val.length > 1) {
+                                            if (skeletonMap.has(val)) {
+                                                matchedKey = val;
+                                                break;
+                                            }
+                                            if (val.charAt(0) === '/' || /^https?:\/\//i.test(val)) {
+                                                const pk = normalizeLinkKey(val);
+                                                if (pk && skeletonMap.has(pk)) {
+                                                    matchedKey = pk;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (matchedKey) {
+                                        let bestImg = '';
+                                        let bestScore = 0;
+                                        for (let i = 0; i < keys.length; i++) {
+                                            const prop = keys[i];
+                                            const val = cur[prop];
+                                            if (typeof val !== 'string' || !/^https?:\/\//i.test(val)) continue;
+                                            if (videoExtRe.test(val)) continue;
+                                            let score = 0;
+                                            if (highImgKeyRe.test(prop) && imgExtRe.test(val)) score = 4;
+                                            else if (highImgKeyRe.test(prop)) score = 3;
+                                            else if (midImgKeyRe.test(prop) && imgExtRe.test(val)) score = 2;
+                                            else if (imgExtRe.test(val) || midImgKeyRe.test(prop)) score = 1;
+                                            if (score > bestScore) {
+                                                bestScore = score;
+                                                bestImg = val;
+                                            }
+                                        }
+                                        let title = '';
+                                        const titleKeys = ['title', 'name', 'heading', 'label'];
+                                        for (let i = 0; i < titleKeys.length; i++) {
+                                            const tv = cur[titleKeys[i]];
+                                            if (typeof tv === 'string') {
+                                                const t = tv.trim();
+                                                if (t && !/^https?:\/\//i.test(t)) {
+                                                    title = t;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if (bestImg && title) {
+                                            const matchedAnchors = skeletonMap.get(matchedKey) || [];
+                                            for (let i = 0; i < matchedAnchors.length; i++) {
+                                                const anchor = matchedAnchors[i];
+                                                if (!anchor.querySelector('img')) {
+                                                    const imgEl = doc.createElement('img');
+                                                    imgEl.setAttribute('src', bestImg);
+                                                    imgEl.setAttribute('alt', title);
+                                                    anchor.appendChild(imgEl);
+                                                }
+                                                if (!anchor.getAttribute('title')) {
+                                                    anchor.setAttribute('title', title);
+                                                }
+                                            }
+                                            skeletonMap.delete(matchedKey);
+                                        }
+                                    }
+
+                                    for (let i = 0; i < keys.length; i++) {
+                                        const child = cur[keys[i]];
+                                        if (child && typeof child === 'object') stack.push(child);
+                                    }
+                                }
+                            }
+                        }
+
                         const safeHtml = normalizeHtmlForDomParser(html || '');
                         const parser = new DOMParser();
                         const doc = parser.parseFromString(safeHtml, 'text/html');
+                        try { hydrateSkeletonLinksFromEmbeddedJson(doc); } catch (_) {}
 
                         const selectorFn = function(selector, context) {
                             if (typeof selector === 'string') {
