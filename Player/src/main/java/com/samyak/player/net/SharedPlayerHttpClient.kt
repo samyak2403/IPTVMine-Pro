@@ -8,6 +8,8 @@ import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -92,7 +94,7 @@ object SharedPlayerHttpClient {
                     response.close()
                 } catch (e: Exception) {
                     lastException = e
-                    if (attempt == 0 && !chain.call().isCanceled()) {
+                    if (attempt == 0 && !chain.call().isCanceled() && isConnectFailure(e)) {
                         DnsPreferenceManager.markHostForSystemFallback(chain.request().url.host)
                     }
                 }
@@ -112,12 +114,27 @@ object SharedPlayerHttpClient {
             }
         }
 
+    private fun isConnectFailure(throwable: Throwable): Boolean {
+        val seen = mutableSetOf<Throwable>()
+        var current: Throwable? = throwable
+        while (current != null && seen.add(current)) {
+            if (current is ConnectException || current is NoRouteToHostException) {
+                return true
+            }
+            if (current.suppressed.any { isConnectFailure(it) }) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
+    }
+
     fun newDnsDohClient(dns: Dns): OkHttpClient =
         sharedBaseClient.newBuilder()
             .dns(dns)
-            .connectTimeout(1500, TimeUnit.MILLISECONDS)
-            .readTimeout(1500, TimeUnit.MILLISECONDS)
-            .callTimeout(2000, TimeUnit.MILLISECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
             .build()
 
     fun evictConnections() {

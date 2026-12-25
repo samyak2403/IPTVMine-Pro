@@ -56,6 +56,7 @@ data class PersonDetails(
  */
 object PersonDetailResolver {
     private val client = OkHttpClient.Builder()
+        .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)

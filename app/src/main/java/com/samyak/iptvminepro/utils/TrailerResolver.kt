@@ -49,6 +49,7 @@ internal sealed interface TrailerCandidate {
  */
 object TrailerResolver {
     private val client = OkHttpClient.Builder()
+        .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)

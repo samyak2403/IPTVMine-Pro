@@ -7,15 +7,18 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.samyak.iptvminepro.model.Channel
+import com.samyak.iptvminepro.network.DnsPreferenceManager
 import com.samyak.iptvminepro.utils.ContentFilter
 import com.samyak.player.epg.EpgProgramme
 import com.samyak.player.epg.EpgRepository
 import com.samyak.player.epg.XmltvParser
 import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.json.JSONArray
 import com.samyak.iptvminepro.notification.NotificationHelper
@@ -28,6 +31,16 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
     val providers: LiveData<List<Provider>> get() = _providers
 
     private val repository = ProviderRepository(application)
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(DnsPreferenceManager.getDns(application))
+            .connectTimeout(CONNECT_TIMEOUT.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT.toLong(), TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     private val _channels = MutableLiveData<List<Channel>>(emptyList())
     val channels: LiveData<List<Channel>> get() = _channels
@@ -266,7 +279,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
             val channelCounts = mutableMapOf<String, Int>()
 
             for ((index, sourceUrl) in sourceUrlsSnapshot.withIndex()) {
-                var connection: HttpURLConnection? = null
                 try {
                     Log.d(TAG, "Fetching source ${index + 1}/$totalSources: $sourceUrl")
 
@@ -314,72 +326,69 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                         continue
                     }
 
-                    val url = URL(resolvedSourceUrl)
-                    connection = url.openConnection() as HttpURLConnection
-                    connection.connectTimeout = CONNECT_TIMEOUT
-                    connection.readTimeout = READ_TIMEOUT
-                    connection.requestMethod = "GET"
-                    connection.setRequestProperty("User-Agent", "IPTVmine/1.0 (Android)")
-                    connection.setRequestProperty("Accept", "*/*")
-                    connection.instanceFollowRedirects = true
+                    val request = Request.Builder()
+                        .url(resolvedSourceUrl)
+                        .header("User-Agent", "IPTVmine/1.0 (Android)")
+                        .header("Accept", "*/*")
+                        .build()
 
-                    if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                        // Validate Content-Type: reject genuine video/audio/image media (but allow
-                        // M3U playlists served as audio/x-mpegurl, application/x-mpegurl, etc.)
-                        val contentType = connection.contentType ?: ""
-                        if (isBlockedContentType(contentType)) {
-                            errorMessages.append("Source ${index + 1}: Rejected — server returned '$contentType' (not a playlist).\n")
-                            channelCounts[sourceUrl] = 0
-                            recordSourceFailure(sourceUrl)
-                            Log.w(TAG, "Rejected content type '$contentType' for source ${index + 1}")
-                            continue
-                        }
-
-                        // Validate Content-Length: reject responses larger than 10MB
-                        val contentLength = connection.contentLengthLong
-                        if (contentLength > MAX_RESPONSE_SIZE) {
-                            errorMessages.append("Source ${index + 1}: Rejected — response too large (${contentLength / 1024 / 1024}MB). Max allowed: ${MAX_RESPONSE_SIZE / 1024 / 1024}MB.\n")
-                            channelCounts[sourceUrl] = 0
-                            recordSourceFailure(sourceUrl)
-                            Log.w(TAG, "Rejected oversized response (${contentLength} bytes) for source ${index + 1}")
-                            continue
-                        }
-
-                        val content = BufferedReader(InputStreamReader(connection.inputStream)).use { reader ->
-                            val stringBuilder = StringBuilder()
-                            var line: String?
-                            var totalRead = 0L
-                            while (reader.readLine().also { line = it } != null) {
-                                // BUG-015 fix: use actual byte length (not char count) for accurate UTF-8 cap
-                                totalRead += (line?.toByteArray(Charsets.UTF_8)?.size ?: 0) + 1
-                                if (totalRead > MAX_RESPONSE_SIZE) {
-                                    Log.w(TAG, "Aborting read — response exceeded $MAX_RESPONSE_SIZE bytes for source ${index + 1}")
-                                    break
-                                }
-                                stringBuilder.append(line).append("\n")
+                    httpClient.newCall(request).execute().use { response ->
+                        if (response.isSuccessful && response.code == 200) {
+                            // Validate Content-Type: reject genuine video/audio/image media (but allow
+                            // M3U playlists served as audio/x-mpegurl, application/x-mpegurl, etc.)
+                            val contentType = response.header("Content-Type") ?: ""
+                            if (isBlockedContentType(contentType)) {
+                                errorMessages.append("Source ${index + 1}: Rejected — server returned '$contentType' (not a playlist).\n")
+                                channelCounts[sourceUrl] = 0
+                                recordSourceFailure(sourceUrl)
+                                Log.w(TAG, "Rejected content type '$contentType' for source ${index + 1}")
+                                return@use
                             }
-                            stringBuilder.toString()
-                        }
 
-                        val provider = repository.getProviders().find { it.url == sourceUrl }
-                        val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "", allEpgUrls)
-                        allChannels.addAll(channels)
-                        channelCounts[sourceUrl] = channels.size
-                        successCount++
-                        recordSourceSuccess(sourceUrl)
-                        
-                        // Update persisted count in SharedPreferences
-                        if (provider != null) {
-                            repository.updateProvider(provider.copy(channelCount = channels.size))
+                            // Validate Content-Length: reject responses larger than 10MB
+                            val contentLength = response.body.contentLength()
+                            if (contentLength > MAX_RESPONSE_SIZE) {
+                                errorMessages.append("Source ${index + 1}: Rejected — response too large (${contentLength / 1024 / 1024}MB). Max allowed: ${MAX_RESPONSE_SIZE / 1024 / 1024}MB.\n")
+                                channelCounts[sourceUrl] = 0
+                                recordSourceFailure(sourceUrl)
+                                Log.w(TAG, "Rejected oversized response (${contentLength} bytes) for source ${index + 1}")
+                                return@use
+                            }
+
+                            val content = BufferedReader(InputStreamReader(response.body.byteStream())).use { reader ->
+                                val stringBuilder = StringBuilder()
+                                var line: String?
+                                var totalRead = 0L
+                                while (reader.readLine().also { line = it } != null) {
+                                    // BUG-015 fix: use actual byte length (not char count) for accurate UTF-8 cap
+                                    totalRead += (line?.toByteArray(Charsets.UTF_8)?.size ?: 0) + 1
+                                    if (totalRead > MAX_RESPONSE_SIZE) {
+                                        Log.w(TAG, "Aborting read — response exceeded $MAX_RESPONSE_SIZE bytes for source ${index + 1}")
+                                        break
+                                    }
+                                    stringBuilder.append(line).append("\n")
+                                }
+                                stringBuilder.toString()
+                            }
+
+                            val provider = repository.getProviders().find { it.url == sourceUrl }
+                            val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "", allEpgUrls)
+                            allChannels.addAll(channels)
+                            channelCounts[sourceUrl] = channels.size
+                            successCount++
+                            recordSourceSuccess(sourceUrl)
+
+                            // Update persisted count in SharedPreferences
+                            if (provider != null) {
+                                repository.updateProvider(provider.copy(channelCount = channels.size))
+                            }
+
+                            Log.d(TAG, "Loaded ${channels.size} channels from source ${index + 1}")
+                        } else {
+                            errorMessages.append("Source ${index + 1}: HTTP ${response.code}\n")
+                            channelCounts[sourceUrl] = 0
+                            recordSourceFailure(sourceUrl)
                         }
-                        
-                        Log.d(TAG, "Loaded ${channels.size} channels from source ${index + 1}")
-                    } else {
-                        // BUG-007 fix: drain the error stream to release the TCP socket back to the pool
-                        try { connection.errorStream?.close() } catch (_: Exception) {}
-                        errorMessages.append("Source ${index + 1}: HTTP ${connection.responseCode}\n")
-                        channelCounts[sourceUrl] = 0
-                        recordSourceFailure(sourceUrl)
                     }
                 } catch (e: java.net.UnknownHostException) {
                     errorMessages.append("Source ${index + 1}: No internet connection or DNS error\n")
@@ -401,8 +410,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     channelCounts[sourceUrl] = 0
                     recordSourceFailure(sourceUrl)
                     Log.e(TAG, "Error fetching source ${index + 1}", e)
-                } finally {
-                    connection?.disconnect()
                 }
             }
 
@@ -439,7 +446,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
         sourceFailureStates.remove(sourceUrl)
 
         fetchJob = viewModelScope.launch(Dispatchers.IO) {
-            var connection: HttpURLConnection? = null
             try {
                 if (isDirectVideoUrl(sourceUrl)) {
                     val provider = repository.getProviders().find { it.url == sourceUrl }
@@ -470,83 +476,82 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
 
-                val url = URL(ProviderDetectionEngine.normalizeSourceUrl(sourceUrl))
-                connection = url.openConnection() as HttpURLConnection
-                connection.connectTimeout = CONNECT_TIMEOUT
-                connection.readTimeout = READ_TIMEOUT
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", "IPTVmine/1.0 (Android)")
-                connection.setRequestProperty("Accept", "*/*")
-                connection.instanceFollowRedirects = true
+                val request = Request.Builder()
+                    .url(ProviderDetectionEngine.normalizeSourceUrl(sourceUrl))
+                    .header("User-Agent", "IPTVmine/1.0 (Android)")
+                    .header("Accept", "*/*")
+                    .build()
 
-                if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                    // Validate Content-Type: reject genuine video/audio/image media (but allow
-                    // M3U playlists served as audio/x-mpegurl, application/x-mpegurl, etc.)
-                    val contentType = connection.contentType ?: ""
-                    if (isBlockedContentType(contentType)) {
-                        withContext(Dispatchers.Main) {
-                            _error.value = "Error: Server returned '$contentType' — this is not a playlist file."
-                            _isLoading.value = false
-                        }
-                        return@launch
-                    }
-
-                    // Validate Content-Length: reject responses larger than 10MB
-                    val contentLength = connection.contentLengthLong
-                    if (contentLength > MAX_RESPONSE_SIZE) {
-                        withContext(Dispatchers.Main) {
-                            _error.value = "Error: Response too large (${contentLength / 1024 / 1024}MB). This doesn't appear to be a playlist."
-                            _isLoading.value = false
-                        }
-                        return@launch
-                    }
-
-                    val content = BufferedReader(InputStreamReader(connection.inputStream)).use { reader ->
-                        val stringBuilder = StringBuilder()
-                        var line: String?
-                        var totalRead = 0L
-                        while (reader.readLine().also { line = it } != null) {
-                            totalRead += (line?.length ?: 0) + 1
-                            if (totalRead > MAX_RESPONSE_SIZE) {
-                                Log.w(TAG, "Aborting read — response exceeded $MAX_RESPONSE_SIZE bytes")
-                                break
+                httpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful && response.code == 200) {
+                        // Validate Content-Type: reject genuine video/audio/image media (but allow
+                        // M3U playlists served as audio/x-mpegurl, application/x-mpegurl, etc.)
+                        val contentType = response.header("Content-Type") ?: ""
+                        if (isBlockedContentType(contentType)) {
+                            withContext(Dispatchers.Main) {
+                                _error.value = "Error: Server returned '$contentType' — this is not a playlist file."
+                                _isLoading.value = false
                             }
-                            stringBuilder.append(line).append("\n")
+                            return@use
                         }
-                        stringBuilder.toString()
-                    }
 
-                    val provider = repository.getProviders().find { it.url == sourceUrl }
-                    val epgUrls = LinkedHashSet<String>()
-                    val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "", epgUrls)
-                    recordSourceSuccess(sourceUrl)
+                        // Validate Content-Length: reject responses larger than 10MB
+                        val contentLength = response.body.contentLength()
+                        if (contentLength > MAX_RESPONSE_SIZE) {
+                            withContext(Dispatchers.Main) {
+                                _error.value = "Error: Response too large (${contentLength / 1024 / 1024}MB). This doesn't appear to be a playlist."
+                                _isLoading.value = false
+                            }
+                            return@use
+                        }
 
-                    // Update persisted count in SharedPreferences
-                    if (provider != null) {
-                        repository.updateProvider(provider.copy(channelCount = channels.size))
-                    }
+                        val content = BufferedReader(InputStreamReader(response.body.byteStream())).use { reader ->
+                            val stringBuilder = StringBuilder()
+                            var line: String?
+                            var totalRead = 0L
+                            while (reader.readLine().also { line = it } != null) {
+                                totalRead += (line?.toByteArray(Charsets.UTF_8)?.size ?: 0) + 1
+                                if (totalRead > MAX_RESPONSE_SIZE) {
+                                    Log.w(TAG, "Aborting read — response exceeded $MAX_RESPONSE_SIZE bytes")
+                                    break
+                                }
+                                stringBuilder.append(line).append("\n")
+                            }
+                            stringBuilder.toString()
+                        }
 
-                    withContext(Dispatchers.Main) {
-                        refreshProviders()
+                        val provider = repository.getProviders().find { it.url == sourceUrl }
+                        val epgUrls = LinkedHashSet<String>()
+                        val channels = parsePlaylistContent(content, sourceUrl, provider?.title ?: "", epgUrls)
+                        recordSourceSuccess(sourceUrl)
 
-                        val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
-                        currentMap[sourceUrl] = channels.size
-                        _providerChannelCounts.value = currentMap
+                        // Update persisted count in SharedPreferences
+                        if (provider != null) {
+                            repository.updateProvider(provider.copy(channelCount = channels.size))
+                        }
 
-                        _channels.value = channels
-                        _filteredChannels.value = channels
-                        updateCategories(channels)
-                        _error.value = null
-                    }
-                    refreshEpgAsync(epgUrls.toList(), channels, forceRefresh = true)
-                } else {
-                    recordSourceFailure(sourceUrl)
-                    withContext(Dispatchers.Main) {
-                        val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
-                        currentMap[sourceUrl] = 0
-                        _providerChannelCounts.value = currentMap
+                        withContext(Dispatchers.Main) {
+                            refreshProviders()
 
-                        _error.value = "Error: HTTP ${connection.responseCode}"
+                            val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
+                            currentMap[sourceUrl] = channels.size
+                            _providerChannelCounts.value = currentMap
+
+                            _channels.value = channels
+                            _filteredChannels.value = channels
+                            updateCategories(channels)
+                            _error.value = null
+                        }
+                        refreshEpgAsync(epgUrls.toList(), channels, forceRefresh = true)
+                    } else {
+                        recordSourceFailure(sourceUrl)
+                        withContext(Dispatchers.Main) {
+                            val currentMap = _providerChannelCounts.value.orEmpty().toMutableMap()
+                            currentMap[sourceUrl] = 0
+                            _providerChannelCounts.value = currentMap
+
+                            _error.value = "Error: HTTP ${response.code}"
+                        }
                     }
                 }
             } catch (e: java.net.UnknownHostException) {
@@ -582,7 +587,6 @@ class ChannelsProvider(application: Application) : AndroidViewModel(application)
                     _error.value = "Error: ${e.localizedMessage ?: e.message ?: "Unknown error occurred"}"
                 }
             } finally {
-                connection?.disconnect()
                 withContext(Dispatchers.Main) {
                     _isLoading.value = false
                 }

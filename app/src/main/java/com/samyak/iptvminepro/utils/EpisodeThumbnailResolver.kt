@@ -22,6 +22,7 @@ data class EpisodeMetadata(
 object EpisodeThumbnailResolver {
     private val client by lazy {
         OkHttpClient.Builder()
+            .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .build()

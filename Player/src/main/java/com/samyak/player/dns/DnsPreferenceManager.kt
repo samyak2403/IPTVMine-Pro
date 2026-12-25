@@ -3,15 +3,20 @@ package com.samyak.player.dns
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.samyak.player.net.SharedPlayerHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import com.samyak.player.net.SharedPlayerHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
@@ -35,14 +40,14 @@ enum class DnsMode(
         title = "Google (8.8.8.8)",
         subtitle = "Reliable, globally distributed public DNS by Google",
         badge = "Reliable",
-        defaultUrl = "https://8.8.8.8/resolve"
+        defaultUrl = "https://dns.google/dns-query"
     ),
     ADGUARD(
         key = "adguard",
         title = "AdGuard DNS",
         subtitle = "Privacy protection with built-in ad and tracker blocking",
         badge = "Ad-Blocking",
-        defaultUrl = "https://dns.adguard-dns.com/resolve"
+        defaultUrl = "https://dns.adguard-dns.com/dns-query"
     ),
     CUSTOM(
         key = "custom",
@@ -66,59 +71,82 @@ enum class DnsMode(
     }
 }
 
+internal sealed class DohLookupResult {
+    data class Resolved(val addresses: List<InetAddress>, val ttlMs: Long) : DohLookupResult()
+    data object NxDomain : DohLookupResult()
+    data class TransportError(val reason: String) : DohLookupResult()
+}
+
 object DnsPreferenceManager {
     private const val TAG = "DnsPreferenceManager"
     private const val PREFS_NAME = "dns_preferences"
     private const val KEY_DNS_MODE = "dns_mode"
     private const val KEY_CUSTOM_URL = "custom_doh_url"
 
-    private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
-    private val inFlightLookups = ConcurrentHashMap<String, FutureTask<List<InetAddress>>>()
-    private val systemFallbackHosts = ConcurrentHashMap<String, Long>()
+    private const val MIN_CACHE_TTL_MS = 60 * 1000L // 1 minute
     private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
+    private val DNS_MESSAGE_MEDIA_TYPE = "application/dns-message".toMediaType()
+    private const val USER_AGENT = "IPTVMinePro-DoH/1.0"
+
+    private data class CacheEntry(
+        val addresses: List<InetAddress>,
+        val expiresAtMs: Long
+    )
+
+    @Volatile
+    private var appContext: Context? = null
+
+    private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val inFlightLookups = ConcurrentHashMap<String, FutureTask<DohLookupResult>>()
+    private val systemFallbackHosts = ConcurrentHashMap<String, Long>()
 
     private val bootstrapHosts = setOf(
         "1.1.1.1", "1.0.0.1", "cloudflare-dns.com", "one.one.one.one",
         "8.8.8.8", "8.8.4.4", "dns.google",
-        "94.140.14.14", "94.140.15.15", "dns.adguard-dns.com"
+        "94.140.14.14", "94.140.15.15", "dns.adguard-dns.com",
+        "dns.quad9.net",
+        "dns.nextdns.io",
+        "doh.opendns.com",
+        "dns.mullvad.net"
     )
 
-    // Bootstrap DNS that provides hardcoded IP addresses for DoH domain names
-    // This prevents ISPs from blocking the resolution of DoH endpoints themselves
+    private val bootstrapIpMap: Map<String, List<String>> = mapOf(
+        "cloudflare-dns.com" to listOf("104.16.249.249", "104.16.248.249", "1.1.1.1", "1.0.0.1"),
+        "one.one.one.one" to listOf("104.16.249.249", "104.16.248.249", "1.1.1.1", "1.0.0.1"),
+        "dns.google" to listOf("8.8.8.8", "8.8.4.4"),
+        "dns.adguard-dns.com" to listOf("94.140.14.14", "94.140.15.15"),
+        "dns.quad9.net" to listOf("9.9.9.9", "149.112.112.112"),
+        "dns.nextdns.io" to listOf("45.90.28.0", "45.90.30.0"),
+        "doh.opendns.com" to listOf("208.67.222.222", "208.67.220.220"),
+        "dns.mullvad.net" to listOf("194.242.2.2")
+    )
+
+    // Bootstrap DNS that provides hardcoded IP addresses for DoH domain names.
+    // Prevents ISPs from blocking the resolution of DoH endpoints themselves.
     private val bootstrapDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            val lower = hostname.lowercase()
+            val lower = hostname.trim().lowercase()
+            DohWireCodec.parseLiteralIp(lower)?.let { return listOf(it) }
+            val pinned = bootstrapIpMap[lower]
+            if (pinned != null) {
+                val parsed = pinned.mapNotNull { DohWireCodec.parseLiteralIp(it) }
+                if (parsed.isNotEmpty()) return parsed
+            }
             return try {
-                when (lower) {
-                    "cloudflare-dns.com", "one.one.one.one" -> listOf(
-                        InetAddress.getByName("104.16.249.249"),
-                        InetAddress.getByName("104.16.248.249"),
-                        InetAddress.getByName("1.1.1.1"),
-                        InetAddress.getByName("1.0.0.1")
-                    )
-                    "dns.google" -> listOf(
-                        InetAddress.getByName("8.8.8.8"),
-                        InetAddress.getByName("8.8.4.4")
-                    )
-                    "dns.adguard-dns.com" -> listOf(
-                        InetAddress.getByName("94.140.14.14"),
-                        InetAddress.getByName("94.140.15.15")
-                    )
-                    else -> Dns.SYSTEM.lookup(hostname)
-                }
-            } catch (e: Exception) {
-                try {
-                    Dns.SYSTEM.lookup(hostname)
-                } catch (_: Exception) {
-                    emptyList()
-                }
+                Dns.SYSTEM.lookup(hostname)
+            } catch (_: Exception) {
+                emptyList()
             }
         }
     }
 
-    // Dedicated client with bootstrapDns + shared pool to avoid circular lookup deadlock and connect fast
+    // Dedicated client with bootstrapDns + shared pool to avoid circular lookup deadlock
     private val internalClient: OkHttpClient by lazy {
         SharedPlayerHttpClient.newDnsDohClient(bootstrapDns)
+    }
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
     }
 
     private fun getPrefs(context: Context): SharedPreferences {
@@ -126,34 +154,52 @@ object DnsPreferenceManager {
     }
 
     fun getMode(context: Context): DnsMode {
+        init(context)
         val key = getPrefs(context).getString(KEY_DNS_MODE, DnsMode.CLOUDFLARE.key)
         return DnsMode.fromKey(key)
     }
 
     fun setMode(context: Context, mode: DnsMode) {
+        init(context)
         getPrefs(context).edit().putString(KEY_DNS_MODE, mode.key).apply()
         clearCache()
-        Log.d(TAG, "DNS mode changed to: ${mode.name}")
+        logDebug("DNS mode changed to: ${mode.name}")
     }
 
     fun getCustomUrl(context: Context): String {
+        init(context)
         return getPrefs(context).getString(KEY_CUSTOM_URL, "") ?: ""
     }
 
     fun setCustomUrl(context: Context, url: String) {
+        init(context)
         getPrefs(context).edit().putString(KEY_CUSTOM_URL, url.trim()).apply()
         clearCache()
-        Log.d(TAG, "Custom DoH URL changed to: $url")
+        logDebug("Custom DoH URL changed to: $url")
+    }
+
+    /**
+     * Validates and normalizes a user-supplied custom DoH endpoint URL.
+     * Returns null when blank, malformed, containing whitespace, or not using https://.
+     */
+    fun validateCustomDohUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.any { it.isWhitespace() }) return null
+        val httpUrl = trimmed.toHttpUrlOrNull() ?: return null
+        if (!httpUrl.scheme.equals("https", ignoreCase = true)) return null
+        if (httpUrl.host.isBlank()) return null
+        return httpUrl.toString()
     }
 
     fun clearCache() {
         cache.clear()
         systemFallbackHosts.clear()
-        SharedPlayerHttpClient.evictConnections()
+        runCatching { SharedPlayerHttpClient.evictConnections() }
     }
 
     /**
-     * Temporarily routes [hostname] through system DNS after a DoH-resolved IP fails at connect/TLS time.
+     * Temporarily routes [hostname] through system DNS after a DoH-resolved IP fails at connect time.
      */
     fun markHostForSystemFallback(hostname: String) {
         val lower = hostname.trim().lowercase()
@@ -171,87 +217,130 @@ object DnsPreferenceManager {
     }
 
     /**
-     * Returns an OkHttp Dns implementation that dynamically routes lookups according to current user preferences.
+     * Singleton dynamic OkHttp Dns implementation that always honors the current user preference.
+     * Falls back to system DNS only if [init] has not been called yet.
      */
-    fun getDns(context: Context): Dns {
-        val appContext = context.applicationContext
-        return object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> {
-                val mode = getMode(appContext)
-                if (mode == DnsMode.OFF) {
-                    return preferIpv4(Dns.SYSTEM.lookup(hostname))
+    val appDns: Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val trimmed = hostname.trim()
+            DohWireCodec.parseLiteralIp(trimmed)?.let { return listOf(it) }
+
+            val ctx = appContext ?: return preferIpv4(Dns.SYSTEM.lookup(trimmed))
+            val mode = getMode(ctx)
+            if (mode == DnsMode.OFF) {
+                return preferIpv4(Dns.SYSTEM.lookup(trimmed))
+            }
+
+            val lower = trimmed.lowercase()
+            // Resolve bootstrap DoH hostnames via pinned IPs, never ISP system DNS
+            if (bootstrapHosts.contains(lower)) {
+                val pinned = preferIpv4(bootstrapDns.lookup(lower))
+                if (pinned.isNotEmpty()) return pinned
+                throw UnknownHostException("Unable to resolve bootstrap host $trimmed")
+            }
+
+            if (isSystemFallbackActive(lower)) {
+                val sys = runCatching {
+                    preferIpv4(Dns.SYSTEM.lookup(trimmed))
+                        .filter {
+                            !it.isLoopbackAddress &&
+                                !it.isAnyLocalAddress &&
+                                !it.isLinkLocalAddress &&
+                                !it.isSiteLocalAddress
+                        }
+                }.getOrDefault(emptyList())
+                if (sys.isNotEmpty()) {
+                    return sys
+                }
+            }
+
+            // Check in-memory cache first
+            val cacheKey = "${mode.key}:$lower"
+            val now = System.currentTimeMillis()
+            val cached = cache[cacheKey]
+            if (cached != null && now < cached.expiresAtMs) {
+                return cached.addresses
+            }
+
+            // Coalesce concurrent DoH lookups for the same host to avoid duplicate requests
+            val task = FutureTask(Callable<DohLookupResult> {
+                val existing = cache[cacheKey]
+                val currentNow = System.currentTimeMillis()
+                if (existing != null && currentNow < existing.expiresAtMs) {
+                    return@Callable DohLookupResult.Resolved(
+                        addresses = existing.addresses,
+                        ttlMs = (existing.expiresAtMs - currentNow).coerceAtLeast(MIN_CACHE_TTL_MS)
+                    )
                 }
 
-                // If hostname is an IP literal or a bootstrap host for DoH, resolve directly via system
-                if (isBootstrapOrIp(hostname)) {
-                    return preferIpv4(Dns.SYSTEM.lookup(hostname))
-                }
-
-                if (isSystemFallbackActive(hostname)) {
-                    val sys = runCatching {
-                        preferIpv4(Dns.SYSTEM.lookup(hostname))
-                            .filter { !it.isLoopbackAddress && !it.isAnyLocalAddress }
-                    }.getOrDefault(emptyList())
-                    if (sys.isNotEmpty()) {
-                        return sys
+                val customUrl = getCustomUrl(ctx)
+                val primary = performDohLookup(mode, trimmed, customUrl, maxUrls = 2)
+                when (primary) {
+                    is DohLookupResult.Resolved -> {
+                        val ordered = preferIpv4(primary.addresses)
+                        cache[cacheKey] = CacheEntry(ordered, System.currentTimeMillis() + primary.ttlMs)
+                        return@Callable DohLookupResult.Resolved(ordered, primary.ttlMs)
+                    }
+                    is DohLookupResult.NxDomain -> {
+                        // Honor authoritative NXDOMAIN / ad-block responses without leaking to fallbacks
+                        return@Callable DohLookupResult.NxDomain
+                    }
+                    is DohLookupResult.TransportError -> {
+                        logWarn("DoH lookup failed for $trimmed using ${mode.name}: ${primary.reason}")
                     }
                 }
 
-                // Check in-memory cache first
-                val cacheKey = "${mode.key}:${hostname.lowercase()}"
-                val now = System.currentTimeMillis()
-                val cached = cache[cacheKey]
-                if (cached != null && (now - cached.second) < CACHE_TTL_MS) {
-                    return cached.first
+                val backupModes = buildList {
+                    if (mode != DnsMode.GOOGLE) add(DnsMode.GOOGLE)
+                    if (mode != DnsMode.CLOUDFLARE) add(DnsMode.CLOUDFLARE)
                 }
-
-                // Coalesce concurrent DoH lookups for the same host to avoid duplicate requests
-                val task = FutureTask(Callable {
-                    val existing = cache[cacheKey]
-                    if (existing != null && (System.currentTimeMillis() - existing.second) < CACHE_TTL_MS) {
-                        return@Callable existing.first
-                    }
-                    val customUrl = getCustomUrl(appContext)
-                    val candidateModes = buildList {
-                        add(mode)
-                        if (mode != DnsMode.GOOGLE) add(DnsMode.GOOGLE)
-                        if (mode != DnsMode.CLOUDFLARE) add(DnsMode.CLOUDFLARE)
-                    }
-                    for (candidateMode in candidateModes) {
-                        try {
-                            val maxUrls = if (candidateMode == mode) 2 else 1
-                            val resolved = preferIpv4(performDohLookup(candidateMode, hostname, customUrl, maxUrls))
-                            if (resolved.isNotEmpty()) {
-                                cache[cacheKey] = Pair(resolved, System.currentTimeMillis())
-                                return@Callable resolved
-                            }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "DoH lookup failed for $hostname using ${candidateMode.name}: ${e.message}")
+                for (backupMode in backupModes) {
+                    when (val backup = performDohLookup(backupMode, trimmed, "", maxUrls = 1)) {
+                        is DohLookupResult.Resolved -> {
+                            val ordered = preferIpv4(backup.addresses)
+                            cache[cacheKey] = CacheEntry(ordered, System.currentTimeMillis() + backup.ttlMs)
+                            return@Callable DohLookupResult.Resolved(ordered, backup.ttlMs)
+                        }
+                        is DohLookupResult.NxDomain -> {
+                            return@Callable DohLookupResult.NxDomain
+                        }
+                        is DohLookupResult.TransportError -> {
+                            logWarn("Backup DoH lookup failed for $trimmed using ${backupMode.name}: ${backup.reason}")
                         }
                     }
-                    emptyList()
-                })
-                val inFlight = inFlightLookups.putIfAbsent(cacheKey, task) ?: task
-                if (inFlight === task) {
-                    try {
-                        task.run()
-                    } finally {
-                        inFlightLookups.remove(cacheKey, task)
-                    }
                 }
-                val resolved = try {
-                    inFlight.get()
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                if (resolved.isNotEmpty()) {
-                    return resolved
-                }
+                primary
+            })
 
-                // Fallback to system DNS with IPv4 preferred over IPv6 so unreachable IPv6 routes don't poison dual-stack connects
-                return preferIpv4(Dns.SYSTEM.lookup(hostname))
+            val inFlight = inFlightLookups.putIfAbsent(cacheKey, task) ?: task
+            if (inFlight === task) {
+                try {
+                    task.run()
+                } finally {
+                    inFlightLookups.remove(cacheKey, task)
+                }
+            }
+
+            val result = try {
+                inFlight.get()
+            } catch (e: Exception) {
+                DohLookupResult.TransportError(e.message ?: "Lookup interrupted")
+            }
+
+            return when (result) {
+                is DohLookupResult.Resolved -> preferIpv4(result.addresses)
+                is DohLookupResult.NxDomain -> throw UnknownHostException("Domain not resolved by ${mode.title}: $trimmed")
+                is DohLookupResult.TransportError -> preferIpv4(Dns.SYSTEM.lookup(trimmed))
             }
         }
+    }
+
+    /**
+     * Initializes [appContext] and returns the shared dynamic DoH [Dns] instance.
+     */
+    fun getDns(context: Context): Dns {
+        init(context)
+        return appDns
     }
 
     internal fun preferIpv4(addresses: List<InetAddress>): List<InetAddress> {
@@ -261,12 +350,9 @@ object DnsPreferenceManager {
     }
 
     private fun isBootstrapOrIp(hostname: String): Boolean {
-        if (bootstrapHosts.contains(hostname.lowercase())) return true
-        // IPv4 regex check
-        if (hostname.matches(Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$"))) return true
-        // IPv6 check
-        if (hostname.contains(":")) return true
-        return false
+        val lower = hostname.trim().lowercase()
+        if (bootstrapHosts.contains(lower)) return true
+        return DohWireCodec.parseLiteralIp(lower) != null
     }
 
     private fun performDohLookup(
@@ -274,78 +360,242 @@ object DnsPreferenceManager {
         hostname: String,
         customUrl: String,
         maxUrls: Int = 3
-    ): List<InetAddress> {
+    ): DohLookupResult {
         val candidateUrls: List<String> = when (mode) {
             DnsMode.CLOUDFLARE -> listOf(
-                "https://1.1.1.1/dns-query?name=${hostname}&type=A",
-                "https://cloudflare-dns.com/dns-query?name=${hostname}&type=A",
-                "https://1.0.0.1/dns-query?name=${hostname}&type=A"
+                "https://1.1.1.1/dns-query",
+                "https://cloudflare-dns.com/dns-query",
+                "https://1.0.0.1/dns-query"
             )
             DnsMode.GOOGLE -> listOf(
-                "https://8.8.8.8/resolve?name=${hostname}&type=A",
-                "https://dns.google/resolve?name=${hostname}&type=A",
-                "https://8.8.4.4/resolve?name=${hostname}&type=A"
+                "https://8.8.8.8/dns-query",
+                "https://dns.google/dns-query",
+                "https://8.8.4.4/dns-query"
             )
             DnsMode.ADGUARD -> listOf(
-                "https://dns.adguard-dns.com/resolve?name=${hostname}&type=A",
-                "https://94.140.14.14/resolve?name=${hostname}&type=A"
+                "https://dns.adguard-dns.com/dns-query",
+                "https://94.140.14.14/dns-query"
             )
             DnsMode.CUSTOM -> {
-                val base = customUrl.trim()
-                if (base.isEmpty()) return emptyList()
-                val delimiter = if (base.contains("?")) "&" else "?"
-                listOf("${base}${delimiter}name=${hostname}&type=A")
+                val validated = validateCustomDohUrl(customUrl)
+                    ?: return DohLookupResult.TransportError("Invalid custom DoH URL")
+                listOf(validated)
             }
-            DnsMode.OFF -> return emptyList()
+            DnsMode.OFF -> return DohLookupResult.TransportError("DoH is disabled")
         }
 
-        for (queryUrl in candidateUrls.take(maxUrls)) {
-            try {
-                // Strictly use "application/dns-json" as multiple types trigger HTTP 400 on Cloudflare
-                val request = Request.Builder()
-                    .url(queryUrl)
-                    .header("Accept", "application/dns-json")
-                    .header("User-Agent", "IPTVMinePro-DoH/1.0")
-                    .build()
+        var lastError = DohLookupResult.TransportError("No DoH candidates available")
 
-                internalClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "DoH query returned HTTP ${response.code} from $queryUrl")
-                        return@use
-                    }
-                    val body = response.body?.string() ?: return@use
-                    val json = JSONObject(body)
-                    if (json.has("Answer")) {
-                        val answer = json.getJSONArray("Answer")
-                        val list = mutableListOf<InetAddress>()
-                        for (i in 0 until answer.length()) {
-                            val obj = answer.getJSONObject(i)
-                            val type = obj.optInt("type", 1)
-                            if (type == 1 || type == 28) { // Type 1 (A / IPv4) or 28 (AAAA / IPv6)
-                                val data = obj.optString("data", "").trim()
-                                if (data.isNotEmpty()) {
-                                    try {
-                                        list.addAll(InetAddress.getAllByName(data))
-                                    } catch (_: Exception) {}
-                                }
-                            }
-                        }
-                        if (list.isNotEmpty()) {
-                            return list
+        for (endpointUrl in candidateUrls.take(maxUrls)) {
+            val isJsonPath = endpointUrl.substringBefore('?').lowercase().endsWith("/resolve")
+            val result = if (isJsonPath) {
+                when (val jsonRes = queryJsonDoh(endpointUrl, hostname)) {
+                    is DohLookupResult.Resolved, is DohLookupResult.NxDomain -> jsonRes
+                    is DohLookupResult.TransportError -> {
+                        when (val wireRes = queryWireDoh(endpointUrl, hostname).first) {
+                            is DohLookupResult.Resolved, is DohLookupResult.NxDomain -> wireRes
+                            is DohLookupResult.TransportError -> jsonRes
                         }
                     }
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "DoH candidate failed ($queryUrl): ${e.message}")
+            } else {
+                val (wireRes, shouldFallbackToJson) = queryWireDoh(endpointUrl, hostname)
+                when {
+                    wireRes is DohLookupResult.Resolved || wireRes is DohLookupResult.NxDomain -> wireRes
+                    shouldFallbackToJson -> {
+                        when (val jsonRes = queryJsonDoh(endpointUrl, hostname)) {
+                            is DohLookupResult.Resolved, is DohLookupResult.NxDomain -> jsonRes
+                            is DohLookupResult.TransportError -> wireRes
+                        }
+                    }
+                    else -> wireRes
+                }
+            }
+
+            when (result) {
+                is DohLookupResult.Resolved, is DohLookupResult.NxDomain -> return result
+                is DohLookupResult.TransportError -> lastError = result
             }
         }
-        return emptyList()
+
+        return lastError
+    }
+
+    /**
+     * Executes an RFC 8484 binary POST query (`application/dns-message`).
+     * Returns Pair(result, shouldTryJsonFallback).
+     */
+    private fun queryWireDoh(endpointUrl: String, hostname: String): Pair<DohLookupResult, Boolean> {
+        val (aResult, fallbackToJson) = executeSingleWireQuery(endpointUrl, hostname, DohWireCodec.TYPE_A)
+        when (aResult) {
+            is DohLookupResult.Resolved -> return aResult to false
+            is DohLookupResult.NxDomain -> return aResult to false
+            is DohLookupResult.TransportError -> {
+                if (fallbackToJson) return aResult to true
+                // Only proceed to AAAA when A returned NOERROR with empty answers
+                if (aResult.reason != "NOERROR_EMPTY") return aResult to false
+            }
+        }
+
+        val (aaaaResult, _) = executeSingleWireQuery(endpointUrl, hostname, DohWireCodec.TYPE_AAAA)
+        return when (aaaaResult) {
+            is DohLookupResult.Resolved -> aaaaResult to false
+            is DohLookupResult.NxDomain -> aaaaResult to false
+            is DohLookupResult.TransportError -> {
+                if (aaaaResult.reason == "NOERROR_EMPTY") {
+                    DohLookupResult.NxDomain to false
+                } else {
+                    aaaaResult to false
+                }
+            }
+        }
+    }
+
+    private fun executeSingleWireQuery(
+        endpointUrl: String,
+        hostname: String,
+        qtype: Int
+    ): Pair<DohLookupResult, Boolean> {
+        val wireQuery = DohWireCodec.encodeQuery(hostname, qtype)
+            ?: return DohLookupResult.NxDomain to false
+        val request = Request.Builder()
+            .url(endpointUrl)
+            .post(wireQuery.toRequestBody(DNS_MESSAGE_MEDIA_TYPE))
+            .header("Accept", "application/dns-message")
+            .header("User-Agent", USER_AGENT)
+            .build()
+
+        return try {
+            internalClient.newCall(request).execute().use { response ->
+                val code = response.code
+                if (!response.isSuccessful) {
+                    val tryJson = code == 400 || code == 405 || code == 415 || code == 501
+                    logWarn("Wire DoH HTTP $code from $endpointUrl")
+                    return@use DohLookupResult.TransportError("HTTP $code") to tryJson
+                }
+                val bytes = response.body.bytes()
+                val decoded = DohWireCodec.decodeResponse(bytes)
+                if (decoded == null) {
+                    logWarn("Wire DoH invalid DNS message from $endpointUrl")
+                    return@use DohLookupResult.TransportError("Invalid DNS wire response") to true
+                }
+                if (decoded.rcode == DohWireCodec.RCODE_NXDOMAIN) {
+                    return@use DohLookupResult.NxDomain to false
+                }
+                if (decoded.rcode != DohWireCodec.RCODE_NOERROR) {
+                    return@use DohLookupResult.TransportError("DNS rcode ${decoded.rcode}") to false
+                }
+                if (decoded.addresses.isEmpty()) {
+                    return@use DohLookupResult.TransportError("NOERROR_EMPTY") to false
+                }
+                val nonZero = decoded.addresses.filter { !it.isAnyLocalAddress }
+                if (nonZero.isEmpty()) {
+                    // Explicit 0.0.0.0 / :: sinkhole response (e.g., AdGuard/NextDNS blocking)
+                    return@use DohLookupResult.NxDomain to false
+                }
+                val ttlMs = (decoded.minTtlSeconds * 1000L).coerceIn(MIN_CACHE_TTL_MS, CACHE_TTL_MS)
+                DohLookupResult.Resolved(nonZero, ttlMs) to false
+            }
+        } catch (e: Exception) {
+            logWarn("Wire DoH request failed ($endpointUrl): ${e.message}")
+            DohLookupResult.TransportError(e.message ?: "Wire DoH error") to false
+        }
+    }
+
+    private fun queryJsonDoh(endpointUrl: String, hostname: String): DohLookupResult {
+        val aResult = executeSingleJsonQuery(endpointUrl, hostname, "A")
+        when (aResult) {
+            is DohLookupResult.Resolved -> return aResult
+            is DohLookupResult.NxDomain -> return aResult
+            is DohLookupResult.TransportError -> {
+                if (aResult.reason != "NOERROR_EMPTY") return aResult
+            }
+        }
+        val aaaaResult = executeSingleJsonQuery(endpointUrl, hostname, "AAAA")
+        return when (aaaaResult) {
+            is DohLookupResult.Resolved -> aaaaResult
+            is DohLookupResult.NxDomain -> aaaaResult
+            is DohLookupResult.TransportError -> {
+                if (aaaaResult.reason == "NOERROR_EMPTY") DohLookupResult.NxDomain else aaaaResult
+            }
+        }
+    }
+
+    private fun executeSingleJsonQuery(
+        endpointUrl: String,
+        hostname: String,
+        recordType: String
+    ): DohLookupResult {
+        val encodedHost = URLEncoder.encode(hostname, "UTF-8")
+        val delimiter = if (endpointUrl.contains('?')) "&" else "?"
+        val queryUrl = "${endpointUrl}${delimiter}name=${encodedHost}&type=${recordType}"
+
+        val request = Request.Builder()
+            .url(queryUrl)
+            .header("Accept", "application/dns-json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+
+        return try {
+            internalClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    logWarn("JSON DoH HTTP ${response.code} from $queryUrl")
+                    return@use DohLookupResult.TransportError("HTTP ${response.code}")
+                }
+                val body = response.body.string()
+                val json = JSONObject(body)
+                val status = json.optInt("Status", 0)
+                if (status == DohWireCodec.RCODE_NXDOMAIN) {
+                    return@use DohLookupResult.NxDomain
+                }
+                if (status != DohWireCodec.RCODE_NOERROR) {
+                    return@use DohLookupResult.TransportError("DNS JSON status $status")
+                }
+
+                val addresses = mutableListOf<InetAddress>()
+                var minTtlSeconds = Long.MAX_VALUE
+                val answer = json.optJSONArray("Answer")
+                if (answer != null) {
+                    for (i in 0 until answer.length()) {
+                        val obj = answer.optJSONObject(i) ?: continue
+                        val type = obj.optInt("type", 0)
+                        if (type == DohWireCodec.TYPE_A || type == DohWireCodec.TYPE_AAAA) {
+                            val data = obj.optString("data", "").trim()
+                            val parsed = DohWireCodec.parseLiteralIp(data)
+                            if (parsed != null) {
+                                addresses.add(parsed)
+                                val ttl = obj.optLong("TTL", 0L)
+                                if (ttl > 0L && ttl < minTtlSeconds) {
+                                    minTtlSeconds = ttl
+                                }
+                            }
+                        }
+                    }
+                }
+                if (addresses.isEmpty()) {
+                    return@use DohLookupResult.TransportError("NOERROR_EMPTY")
+                }
+                val nonZero = addresses.filter { !it.isAnyLocalAddress }
+                if (nonZero.isEmpty()) {
+                    return@use DohLookupResult.NxDomain
+                }
+                val ttlMs = if (minTtlSeconds != Long.MAX_VALUE) {
+                    (minTtlSeconds * 1000L).coerceIn(MIN_CACHE_TTL_MS, CACHE_TTL_MS)
+                } else {
+                    CACHE_TTL_MS
+                }
+                DohLookupResult.Resolved(nonZero, ttlMs)
+            }
+        } catch (e: Exception) {
+            logWarn("JSON DoH request failed ($queryUrl): ${e.message}")
+            DohLookupResult.TransportError(e.message ?: "JSON DoH error")
+        }
     }
 
     /**
      * Tests connectivity and measures latency of a specific DoH resolver mode.
      * Returns Pair(success: Boolean, latencyMs: Long).
-     * If customUrl is required but empty, returns Pair(false, -1L).
+     * If customUrl is required but invalid, returns Pair(false, -1L).
      */
     suspend fun testDns(mode: DnsMode, customUrl: String? = null): Pair<Boolean, Long> = withContext(Dispatchers.IO) {
         if (mode == DnsMode.OFF) {
@@ -353,34 +603,40 @@ object DnsPreferenceManager {
             return@withContext try {
                 val addresses = Dns.SYSTEM.lookup("google.com")
                 Pair(addresses.isNotEmpty(), System.currentTimeMillis() - start)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 Pair(false, 0L)
             }
         }
 
-        if (mode == DnsMode.CUSTOM && customUrl.isNullOrBlank()) {
-            return@withContext Pair(false, -1L)
+        val validatedCustomUrl = if (mode == DnsMode.CUSTOM) {
+            validateCustomDohUrl(customUrl.orEmpty()) ?: return@withContext Pair(false, -1L)
+        } else {
+            ""
         }
 
-        val targetUrl = customUrl ?: ""
         val start = System.currentTimeMillis()
         try {
-            var resolved = performDohLookup(mode, "google.com", targetUrl)
-            if (resolved.isEmpty()) {
-                resolved = performDohLookup(mode, "cloudflare.com", targetUrl)
-            }
-            if (resolved.isEmpty()) {
-                resolved = performDohLookup(mode, "wikipedia.org", targetUrl)
+            var result = performDohLookup(mode, "google.com", validatedCustomUrl)
+            if (result !is DohLookupResult.Resolved) {
+                result = performDohLookup(mode, "cloudflare.com", validatedCustomUrl)
             }
             val elapsed = System.currentTimeMillis() - start
-            if (resolved.isNotEmpty()) {
+            if (result is DohLookupResult.Resolved && result.addresses.isNotEmpty()) {
                 Pair(true, elapsed)
             } else {
                 Pair(false, 0L)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "DNS test failed for ${mode.name}: ${e.message}")
+            logWarn("DNS test failed for ${mode.name}: ${e.message}")
             Pair(false, 0L)
         }
+    }
+
+    private fun logDebug(msg: String) {
+        runCatching { Log.d(TAG, msg) }
+    }
+
+    private fun logWarn(msg: String) {
+        runCatching { Log.w(TAG, msg) }
     }
 }

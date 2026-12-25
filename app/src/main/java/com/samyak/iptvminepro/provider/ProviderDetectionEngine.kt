@@ -111,6 +111,7 @@ object ProviderDetectionEngine {
 
     private val httpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)

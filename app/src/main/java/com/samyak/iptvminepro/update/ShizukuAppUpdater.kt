@@ -48,6 +48,7 @@ object ShizukuAppUpdater {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()

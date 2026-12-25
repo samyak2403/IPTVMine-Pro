@@ -43,6 +43,7 @@ data class MovieExtras(
  */
 object CinemetaExtrasResolver {
     private val client = OkHttpClient.Builder()
+        .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)

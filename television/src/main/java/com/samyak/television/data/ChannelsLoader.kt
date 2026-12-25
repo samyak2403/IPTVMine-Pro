@@ -23,6 +23,7 @@ object ChannelsLoader {
     )
 
     private val client = OkHttpClient.Builder()
+        .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

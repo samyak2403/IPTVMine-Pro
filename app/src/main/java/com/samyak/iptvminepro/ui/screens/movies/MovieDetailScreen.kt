@@ -3551,6 +3551,7 @@ private fun HeroBackdropWithTrailer(
 
     val trailerHttpClient = remember {
         OkHttpClient.Builder()
+            .dns(com.samyak.iptvminepro.network.DnsPreferenceManager.getDns(context))
             .followRedirects(true)
             .build()
     }

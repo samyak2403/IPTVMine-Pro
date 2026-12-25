@@ -30,6 +30,7 @@ object DownloadManager {
     private const val FILE_NAME = "downloads.json"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val client = OkHttpClient.Builder()
+        .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)

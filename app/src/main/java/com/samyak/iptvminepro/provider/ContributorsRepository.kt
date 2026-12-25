@@ -29,6 +29,7 @@ object ContributorsRepository {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .build()

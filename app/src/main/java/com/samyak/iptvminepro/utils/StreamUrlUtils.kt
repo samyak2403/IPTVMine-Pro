@@ -1,18 +1,30 @@
 package com.samyak.iptvminepro.utils
 
 import android.util.Log
+import com.samyak.iptvminepro.network.DnsPreferenceManager
 import com.samyak.player.net.HttpSecurityUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /**
  * Utility class for stream URL operations and validation
  */
 object StreamUrlUtils {
     private const val TAG = "StreamUrlUtils"
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(DnsPreferenceManager.appDns)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     interface StreamUrlCallback {
         fun onResult(isValid: Boolean, message: String)
@@ -30,21 +42,18 @@ object StreamUrlUtils {
         }
 
         try {
-            val streamUrl = URL(url.trim())
-            val connection = streamUrl.openConnection() as? HttpURLConnection
-                ?: return@withContext Pair(false, "Unsupported connection")
-            connection.requestMethod = "HEAD"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            connection.setRequestProperty("User-Agent", "IPTV Mine/1.0")
+            val request = Request.Builder()
+                .url(url.trim())
+                .head()
+                .header("User-Agent", "IPTV Mine/1.0")
+                .build()
 
-            val responseCode = connection.responseCode
-            connection.disconnect()
-
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-                Pair(true, "Stream URL is valid")
-            } else {
-                Pair(false, "HTTP $responseCode")
+            httpClient.newCall(request).execute().use { response ->
+                if (response.code == 200) {
+                    Pair(true, "Stream URL is valid")
+                } else {
+                    Pair(false, "HTTP ${response.code}")
+                }
             }
         } catch (e: IOException) {
             Log.e(TAG, "Error validating stream URL: $url", e)
@@ -70,24 +79,18 @@ object StreamUrlUtils {
 
         Thread {
             try {
-                val streamUrl = URL(url.trim())
-                val connection = streamUrl.openConnection() as? HttpURLConnection
-                    ?: run {
-                        callback.onResult(false, "Unsupported connection")
-                        return@Thread
+                val request = Request.Builder()
+                    .url(url.trim())
+                    .head()
+                    .header("User-Agent", "IPTV Mine/1.0")
+                    .build()
+
+                httpClient.newCall(request).execute().use { response ->
+                    if (response.code == 200) {
+                        callback.onResult(true, "Stream URL is valid")
+                    } else {
+                        callback.onResult(false, "HTTP ${response.code}")
                     }
-                connection.requestMethod = "HEAD"
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
-                connection.setRequestProperty("User-Agent", "IPTV Mine/1.0")
-
-                val responseCode = connection.responseCode
-                connection.disconnect()
-
-                if (responseCode == HttpURLConnection.HTTP_OK) {
-                    callback.onResult(true, "Stream URL is valid")
-                } else {
-                    callback.onResult(false, "HTTP $responseCode")
                 }
             } catch (e: IOException) {
                 Log.e(TAG, "Error validating stream URL: $url", e)

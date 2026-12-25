@@ -37,7 +37,9 @@ sealed class WeatherState {
 class WeatherViewModel(application: Application) : AndroidViewModel(application) {
     private val TAG = "WeatherViewModel"
     private val repository = WeatherRepository(application)
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .dns(com.samyak.player.dns.DnsPreferenceManager.getDns(application))
+        .build()
     private val gson = Gson()
 
     private val _weatherState = MutableStateFlow<WeatherState>(WeatherState.Idle)

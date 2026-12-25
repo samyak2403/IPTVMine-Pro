@@ -29,6 +29,7 @@ object EpgRepository {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.samyak.player.dns.DnsPreferenceManager.appDns)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)

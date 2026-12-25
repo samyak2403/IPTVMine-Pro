@@ -90,6 +90,7 @@ fun DnsSettingsScreen(
 
     var currentMode by remember { mutableStateOf(DnsPreferenceManager.getMode(context)) }
     var customUrl by remember { mutableStateOf(DnsPreferenceManager.getCustomUrl(context)) }
+    var customUrlError by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testSuccess by remember { mutableStateOf<Boolean?>(null) }
@@ -169,13 +170,26 @@ fun DnsSettingsScreen(
                         isSelected = isSelected,
                         isDark = isDark,
                         customUrl = customUrl,
-                        onCustomUrlChange = { customUrl = it },
+                        customUrlError = customUrlError,
+                        onCustomUrlChange = {
+                            customUrl = it
+                            customUrlError = null
+                        },
                         onSaveCustomUrl = {
                             keyboardController?.hide()
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            DnsPreferenceManager.setCustomUrl(context, customUrl)
-                            Toast.makeText(context, "Custom DoH URL saved", Toast.LENGTH_SHORT).show()
-                            runTest(DnsMode.CUSTOM, customUrl)
+                            val validated = DnsPreferenceManager.validateCustomDohUrl(customUrl)
+                            if (validated == null) {
+                                customUrlError = "Enter a valid https:// DoH URL (e.g. https://dns.quad9.net/dns-query)"
+                                testSuccess = false
+                                testResult = "Enter a valid HTTPS DoH URL"
+                            } else {
+                                customUrlError = null
+                                customUrl = validated
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                DnsPreferenceManager.setCustomUrl(context, validated)
+                                Toast.makeText(context, "Custom DoH URL saved", Toast.LENGTH_SHORT).show()
+                                runTest(DnsMode.CUSTOM, validated)
+                            }
                         },
                         onSelect = {
                             if (currentMode != mode) {
@@ -416,6 +430,7 @@ private fun DnsResolverRow(
     isSelected: Boolean,
     isDark: Boolean,
     customUrl: String,
+    customUrlError: String?,
     onCustomUrlChange: (String) -> Unit,
     onSaveCustomUrl: () -> Unit,
     onSelect: () -> Unit
@@ -558,7 +573,13 @@ private fun DnsResolverRow(
                         value = customUrl,
                         onValueChange = onCustomUrlChange,
                         label = { Text("DoH Endpoint URL") },
-                        placeholder = { Text("https://example.com/dns-query") },
+                        placeholder = { Text("https://dns.quad9.net/dns-query") },
+                        isError = customUrlError != null,
+                        supportingText = if (customUrlError != null) {
+                            { Text(customUrlError) }
+                        } else {
+                            null
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
