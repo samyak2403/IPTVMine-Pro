@@ -114,6 +114,15 @@
     <string name="setting_watch_history">Watch History</string>
     <string name="setting_playlist">Playlist</string>
     <string name="setting_favourites">Favourites</string>
+    <string name="playlist_section_my_playlists">My Playlists</string>
+    <string name="playlist_create_button">Create Playlist</string>
+    <string name="playlist_create_dialog_title">Create Playlist</string>
+    <string name="playlist_name_label">Playlist name</string>
+    <string name="playlist_name_placeholder">e.g. Weekend Movies</string>
+    <string name="playlist_choose_icon">Choose icon</string>
+    <string name="playlist_create_action">Create</string>
+    <string name="playlist_delete_dialog_title">Delete Playlist?</string>
+    <string name="playlist_delete_action">Delete</string>
     <string name="section_private_space">Private Space</string>
     <string name="setting_private_space">Private Space</string>
     <string name="setting_recover_private_pin">Recover Private Space PIN</string>
