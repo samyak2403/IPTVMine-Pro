@@ -750,7 +750,7 @@ internal fun roleBadgeStyle(
         backgroundColor = roleColor.copy(alpha = if (isDarkSurface) 0.18f else 0.12f),
         textColor = roleColor,
         borderColor = roleColor.copy(alpha = if (isDarkSurface) 0.38f else 0.32f),
-        isShiny = false
+        isShiny = true
     )
 }
 

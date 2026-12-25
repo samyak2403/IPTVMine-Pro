@@ -6,7 +6,6 @@ import com.samyak.iptvminepro.model.DevSocialKind
 import com.samyak.iptvminepro.ui.screens.settings.roleBadgeStyle
 import com.samyak.iptvminepro.utils.ContributorUtils
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -165,6 +164,12 @@ class ContributorsRepositoryTest {
         assertTrue(bugHunter.isShiny)
 
         val regular = roleBadgeStyle("Starter", ContributorTier.STARTER, isDarkSurface = false)
-        assertFalse(regular.isShiny)
+        assertTrue(regular.isShiny)
+
+        val core = roleBadgeStyle("Core Contributor", ContributorTier.CORE, isDarkSurface = false)
+        assertTrue(core.isShiny)
+
+        val elite = roleBadgeStyle("Creator & Lead Developer", ContributorTier.ELITE, isDarkSurface = true)
+        assertTrue(elite.isShiny)
     }
 }
