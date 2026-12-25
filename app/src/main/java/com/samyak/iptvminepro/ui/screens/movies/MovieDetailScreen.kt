@@ -81,6 +81,7 @@ import com.samyak.iptvminepro.model.*
 import com.samyak.iptvminepro.provider.VegaProviderRunner
 import com.samyak.iptvminepro.provider.VegaStreamFallbackEngine
 import com.samyak.player.PlayerActivity
+import com.samyak.iptvminepro.ui.components.MovieDetailShimmerPlaceholder
 import com.samyak.player.EpisodeItem
 import com.samyak.player.QualityChoice
 import com.samyak.player.StreamOption
@@ -687,10 +688,7 @@ fun MovieDetailScreen(
             .background(if (isBlackTheme) Color(0xFF000000) else Color(0xFF0F0E13))
     ) {
         if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
-                color = Color(0xFF26A69A)
-            )
+            // Skeleton is drawn by the AnimatedVisibility overlay below so it can crossfade out.
         } else if (error != null) {
             Column(
                 modifier = Modifier
@@ -2037,6 +2035,19 @@ fun MovieDetailScreen(
                 },
                 containerColor = Color(0xFF16151D),
                 shape = RoundedCornerShape(16.dp)
+            )
+        }
+
+        // Skeleton while details load: appears almost instantly, then crossfades out so the
+        // real content resolves in place underneath (opacity only — no slide, no layout jump).
+        AnimatedVisibility(
+            visible = isLoading,
+            enter = fadeIn(animationSpec = tween(durationMillis = 120)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 280))
+        ) {
+            MovieDetailShimmerPlaceholder(
+                onBack = { navController.popBackStack() },
+                modifier = Modifier.background(if (isBlackTheme) Color(0xFF000000) else Color(0xFF0F0E13))
             )
         }
 
