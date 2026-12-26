@@ -9,6 +9,8 @@ import com.samyak.iptvminepro.provider.ExtensionRepository
 import com.samyak.iptvminepro.provider.MovieCacheStore
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.provider.VegaProviderRunner
+import com.samyak.iptvminepro.ui.components.CardAspectRatioCache
+import com.samyak.iptvminepro.utils.CategoryBannerUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +55,10 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     private val _selectedCategory = MutableStateFlow<VegaCatalog?>(null)
     val selectedCategory: StateFlow<VegaCatalog?> = _selectedCategory.asStateFlow()
 
+    // ── Category Banners ───────────────────────────────────────────────────────
+    private val _categoryBanners = MutableStateFlow<Map<String, CategoryBanner>>(emptyMap())
+    val categoryBanners: StateFlow<Map<String, CategoryBanner>> = _categoryBanners.asStateFlow()
+
     // ── Movies ─────────────────────────────────────────────────────────────────
     private val _movies = MutableStateFlow<List<VegaPost>>(emptyList())
     val movies: StateFlow<List<VegaPost>> = _movies.asStateFlow()
@@ -81,6 +87,9 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     private var scrapersLoadJob: Job? = null
     private var catalogLoadJob: Job? = null
     private var moviesLoadJob: Job? = null
+    private var bannerLoadJob: Job? = null
+    private val attemptedBannerKeys = mutableSetOf<String>()
+    private var lastBannerScopeKey: String? = null
 
     init {
         // Observe installed extensions for real-time updates.
@@ -188,6 +197,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         scrapersLoadJob?.cancel()
         catalogLoadJob?.cancel()
         moviesLoadJob?.cancel()
+        resetCategoryBanners()
         clearExtensionContent()
         _hasMore.value = true
         dataLoaded = false       // Allow re-init for new provider
@@ -204,6 +214,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         _selectedScraper.value = scraper
         _searchQuery.value = ""
         moviesLoadJob?.cancel()
+        resetCategoryBanners()
 
         // Instant Cache Memory lookup: populate categories and movies immediately,
         // or clear stale data from the previous scraper while the new one loads.
@@ -344,7 +355,108 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         _error.value = null
     }
 
+    /**
+     * Resolves the best unique banner image for each loaded movie category.
+     * Uses MovieCacheStore first for 0ms display, then sequentially fetches page 1
+     * for any uncached category so CategoryScreen fills in progressively.
+     */
+    fun loadCategoryBanners() {
+        val provider = _selectedProvider.value ?: return
+        val scraper = _selectedScraper.value ?: return
+        val catalogs = _categories.value
+        if (catalogs.isEmpty()) return
+
+        val scopeKey = "${provider.url}\u0000${scraper.value}"
+        if (scopeKey != lastBannerScopeKey) {
+            resetCategoryBanners()
+            lastBannerScopeKey = scopeKey
+        }
+
+        val cachedPostsByKey = linkedMapOf<String, List<VegaPost>>()
+        for (catalog in catalogs) {
+            val cached = cacheStore.getMovies(provider.url, scraper.value, catalog.filter)
+            if (!cached.isNullOrEmpty()) {
+                cachedPostsByKey[CategoryBannerUtils.categoryKey(catalog)] = cached
+            }
+        }
+
+        if (cachedPostsByKey.isNotEmpty()) {
+            val cachedBanners = CategoryBannerUtils.selectBannersForCatalogs(
+                catalogs = catalogs,
+                postsByCategoryKey = cachedPostsByKey,
+                knownAspectRatios = CardAspectRatioCache::get
+            )
+            if (cachedBanners.isNotEmpty()) {
+                val merged = LinkedHashMap(_categoryBanners.value)
+                var changed = false
+                for ((key, banner) in cachedBanners) {
+                    if (merged[key]?.imageUrl != banner.imageUrl || merged[key] == null) {
+                        merged[key] = banner
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    _categoryBanners.value = merged
+                }
+            }
+        }
+
+        val missingCatalogs = catalogs.filter { catalog ->
+            val key = CategoryBannerUtils.categoryKey(catalog)
+            !_categoryBanners.value.containsKey(key) && key !in attemptedBannerKeys
+        }
+        if (missingCatalogs.isEmpty() || bannerLoadJob?.isActive == true) return
+
+        bannerLoadJob = viewModelScope.launch {
+            for (catalog in missingCatalogs) {
+                if (_selectedProvider.value?.url != provider.url ||
+                    _selectedScraper.value?.value != scraper.value
+                ) {
+                    return@launch
+                }
+                val key = CategoryBannerUtils.categoryKey(catalog)
+                attemptedBannerKeys.add(key)
+                try {
+                    val posts = runner.getPosts(provider.url, scraper.value, catalog.filter, 1)
+                    if (posts.isEmpty()) continue
+                    val unique = posts.distinctBy { it.link }
+                    cacheStore.putMovies(provider.url, scraper.value, catalog.filter, unique)
+
+                    if (_selectedProvider.value?.url != provider.url ||
+                        _selectedScraper.value?.value != scraper.value
+                    ) {
+                        return@launch
+                    }
+                    val usedUrls = _categoryBanners.value.values.map { it.imageUrl }.toSet()
+                    val banner = CategoryBannerUtils.selectBestBannerForPosts(
+                        categoryKey = key,
+                        posts = unique,
+                        usedImageUrls = usedUrls,
+                        knownAspectRatios = CardAspectRatioCache::get
+                    )
+                    if (banner != null) {
+                        val updated = LinkedHashMap(_categoryBanners.value)
+                        updated[key] = banner
+                        _categoryBanners.value = updated
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("MoviesViewModel", "Error loading banner for ${catalog.title}: ${e.message}")
+                }
+            }
+        }
+    }
+
     // ── Private helpers ────────────────────────────────────────────────────────
+
+    private fun resetCategoryBanners() {
+        bannerLoadJob?.cancel()
+        bannerLoadJob = null
+        attemptedBannerKeys.clear()
+        lastBannerScopeKey = null
+        _categoryBanners.value = emptyMap()
+    }
 
     private fun syncSelectedProvider(activeProviders: List<Provider>): Provider? {
         if (activeProviders.isEmpty()) {
@@ -369,6 +481,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun clearExtensionContent() {
+        resetCategoryBanners()
         _scrapers.value = emptyList()
         _selectedScraper.value = null
         _categories.value = emptyList()
@@ -384,6 +497,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         scrapersLoadJob?.cancel()
         catalogLoadJob?.cancel()
         moviesLoadJob?.cancel()
+        resetCategoryBanners()
         scrapersLoadJob = viewModelScope.launch {
             loadScrapers(installed = installed, initialCategoryTitle = initialCategoryTitle)
         }

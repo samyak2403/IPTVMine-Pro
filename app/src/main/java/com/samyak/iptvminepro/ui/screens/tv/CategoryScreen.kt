@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,13 +40,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.samyak.iptvminepro.R
+import com.samyak.iptvminepro.model.CategoryBanner
 import com.samyak.iptvminepro.model.Channel
 import com.samyak.iptvminepro.model.Provider
 import com.samyak.iptvminepro.model.VegaCatalog
 import com.samyak.iptvminepro.model.VegaProvider
 import com.samyak.iptvminepro.provider.ChannelsProvider
+import com.samyak.iptvminepro.ui.components.CardAspectRatioCache
+import com.samyak.iptvminepro.ui.components.resolveCardAspectRatio
+import com.samyak.iptvminepro.ui.screens.settings.CategoryCardStyle
+import com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager
 import com.samyak.iptvminepro.ui.viewmodel.MoviesViewModel
+import com.samyak.iptvminepro.utils.CategoryBannerUtils
 import kotlin.math.absoluteValue
 
 enum class CategoryTabType {
@@ -82,8 +92,19 @@ fun CategoryScreen(
     val scrapers by moviesViewModel.scrapers.collectAsState()
     val selectedScraper by moviesViewModel.selectedScraper.collectAsState()
     val isScrapersLoading by moviesViewModel.isScrapersLoading.collectAsState()
+    val context = LocalContext.current
+    val categoryCardStyle by GridLayoutPreferenceManager.observeCategoryCardStyle(context)
+    val showCategoryBanners = categoryCardStyle == CategoryCardStyle.BANNER
+
     val movieCategories by moviesViewModel.categories.collectAsState()
+    val categoryBanners by moviesViewModel.categoryBanners.collectAsState()
     val isMoviesLoading by moviesViewModel.isLoading.collectAsState()
+
+    LaunchedEffect(showCategoryBanners, selectedProvider?.url, selectedScraper?.value, movieCategories) {
+        if (showCategoryBanners && movieCategories.isNotEmpty()) {
+            moviesViewModel.loadCategoryBanners()
+        }
+    }
 
     val hasTv = channels.isNotEmpty()
 
@@ -220,6 +241,7 @@ fun CategoryScreen(
                         selectedScraper = selectedScraper,
                         isScrapersLoading = isScrapersLoading,
                         movieCategories = movieCategories,
+                        categoryBanners = if (showCategoryBanners) categoryBanners else emptyMap(),
                         isMoviesLoading = isMoviesLoading,
                         onSelectScraper = { moviesViewModel.selectScraper(it) },
                         onMovieCategoryClick = { catalog, provider, scraper ->
@@ -250,6 +272,7 @@ private fun MovieCategoriesContent(
     selectedScraper: VegaProvider?,
     isScrapersLoading: Boolean,
     movieCategories: List<VegaCatalog>,
+    categoryBanners: Map<String, CategoryBanner>,
     isMoviesLoading: Boolean,
     onSelectScraper: (VegaProvider) -> Unit,
     onMovieCategoryClick: (VegaCatalog, Provider, VegaProvider) -> Unit
@@ -379,6 +402,7 @@ private fun MovieCategoriesContent(
                         items(movieCategories, key = { it.filter.ifEmpty { it.title } }) { catalog ->
                             MovieCategoryCard(
                                 name = catalog.title,
+                                banner = categoryBanners[CategoryBannerUtils.categoryKey(catalog)],
                                 onClick = {
                                     val provider = selectedProvider ?: vegaProviders.firstOrNull()
                                     val scraper = selectedScraper ?: scrapers.firstOrNull()
@@ -490,10 +514,19 @@ private fun LiveTvCategoriesContent(
 @Composable
 fun MovieCategoryCard(
     name: String,
+    banner: CategoryBanner? = null,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (isFocused) 1.05f else 1.0f, label = "MovieCategoryScale")
+
+    var candidateIndex by remember(banner) { mutableIntStateOf(0) }
+    var bannerLoaded by remember(banner, candidateIndex) { mutableStateOf(false) }
+    val activeBannerUrl = banner?.urlAt(candidateIndex)
+    val activeReferer = remember(activeBannerUrl) {
+        activeBannerUrl?.let { CategoryBannerUtils.extractReferer(it) }
+    }
 
     val gradients = remember {
         listOf(
@@ -532,6 +565,14 @@ fun MovieCategoryCard(
         }
     }
 
+    val bannerScrim = remember {
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.28f),
+            0.45f to Color.Black.copy(alpha = 0.08f),
+            1f to Color.Black.copy(alpha = 0.82f)
+        )
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -553,10 +594,57 @@ fun MovieCategoryCard(
             modifier = Modifier
                 .fillMaxSize()
                 .background(cardGradient)
-                .padding(16.dp)
         ) {
+            if (activeBannerUrl != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(activeBannerUrl)
+                        .apply {
+                            addHeader(
+                                "User-Agent",
+                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                            )
+                            if (activeReferer != null) {
+                                addHeader("Referer", activeReferer)
+                            }
+                        }
+                        .crossfade(300)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    onSuccess = { state ->
+                        bannerLoaded = true
+                        val size = state.painter.intrinsicSize
+                        if (size.width > 0f && size.height > 0f &&
+                            size.width.isFinite() && size.height.isFinite()
+                        ) {
+                            CardAspectRatioCache.put(
+                                activeBannerUrl,
+                                resolveCardAspectRatio(size.width, size.height)
+                            )
+                        }
+                    },
+                    onError = {
+                        bannerLoaded = false
+                        candidateIndex++
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            if (bannerLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bannerScrim)
+                )
+            }
+
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -568,13 +656,16 @@ fun MovieCategoryCard(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(primaryColor.copy(alpha = 0.15f)),
+                            .background(
+                                if (bannerLoaded) Color.Black.copy(alpha = 0.48f)
+                                else primaryColor.copy(alpha = 0.15f)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Movie,
                             contentDescription = null,
-                            tint = primaryColor,
+                            tint = if (bannerLoaded) Color.White else primaryColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -582,12 +673,15 @@ fun MovieCategoryCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(primaryColor.copy(alpha = 0.2f))
+                            .background(
+                                if (bannerLoaded) Color.Black.copy(alpha = 0.48f)
+                                else primaryColor.copy(alpha = 0.2f)
+                            )
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "Movies",
-                            color = primaryColor,
+                            color = if (bannerLoaded) Color.White else primaryColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -598,7 +692,11 @@ fun MovieCategoryCard(
                     text = name,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isBlackTheme) Color.White else Color(0xFF212121),
+                    color = when {
+                        bannerLoaded -> Color.White
+                        isBlackTheme -> Color.White
+                        else -> Color(0xFF212121)
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()

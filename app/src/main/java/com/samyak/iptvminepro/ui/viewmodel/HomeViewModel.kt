@@ -10,6 +10,7 @@ import com.samyak.iptvminepro.model.VegaCatalog
 import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.model.VegaProvider
 import com.samyak.iptvminepro.provider.ExtensionRepository
+import com.samyak.iptvminepro.provider.MovieCacheStore
 import com.samyak.iptvminepro.provider.ProviderRepository
 import com.samyak.iptvminepro.provider.VegaProviderRunner
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
     private val runner = VegaProviderRunner(context)
     private val providerRepo = ProviderRepository(context)
+    private val cacheStore = MovieCacheStore.getInstance(context)
 
     override fun onCleared() {
         super.onCleared()
@@ -197,12 +199,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                             } else {
                                 _selectedProvider.value = provider
                                 _selectedScraper.value = scraper
+                                cacheStore.putCategories(provider.url, scraper.value, catalogs)
                                 for (cat in catalogs) {
                                     try {
                                         val posts = runner.getPosts(provider.url, scraper.value, filter = cat.filter, page = 1)
                                         if (posts.isNotEmpty()) {
                                             val unique = posts.distinctBy { it.link }
                                             postsMap[cat] = unique
+                                            cacheStore.putMovies(provider.url, scraper.value, cat.filter, unique)
                                             nextPageByFilter[cat.filter] = 2
                                             Log.d("HomeViewModel", "Loaded category: ${cat.title} (${unique.size} items)")
                                             _moviesByCategory.value = postsMap.toMap()
