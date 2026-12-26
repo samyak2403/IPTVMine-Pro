@@ -45,4 +45,9 @@ object PlaylistRepository {
             getPrefs(context).edit().putString(KEY_PLAYLISTS, gson.toJson(current)).apply()
         }
     }
+
+    @Synchronized
+    fun replacePlaylists(context: Context, list: List<UserPlaylist>) {
+        getPrefs(context).edit().putString(KEY_PLAYLISTS, gson.toJson(list)).apply()
+    }
 }

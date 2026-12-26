@@ -90,6 +90,7 @@ class MovieSearchViewModel(application: Application) : AndroidViewModel(applicat
 
     private var page = 1
     private var searchJob: Job? = null
+    private var scrapersLoadJob: Job? = null
     private var dataLoaded = false
     private var lastInstalledExtensions: Set<String>? = null
 
@@ -98,19 +99,57 @@ class MovieSearchViewModel(application: Application) : AndroidViewModel(applicat
             extensionRepo.installedExtensionsFlow.collect { installed ->
                 val prev = lastInstalledExtensions
                 if (prev != null && prev != installed) {
+                    syncSelectedProvider()
                     lastInstalledExtensions = installed
-                    loadScrapers(installed)
+                    launchScrapersLoad(installed)
                 }
             }
         }
     }
 
-    fun initIfNeeded() {
-        val providers = activeProviders
-        val preferred = providerRepo.getPreferredActiveVegaProvider(providers)
-        if (preferred != null && _selectedProvider.value?.url != preferred.url) {
+    private fun syncSelectedProvider(): Provider? {
+        val preferred = providerRepo.getPreferredActiveVegaProvider(activeProviders)
+        if (_selectedProvider.value?.url != preferred?.url) {
             _selectedProvider.value = preferred
+            clearExtensionContent()
             dataLoaded = false
+        }
+        return preferred
+    }
+
+    private fun clearExtensionContent() {
+        searchJob?.cancel()
+        _scrapers.value = emptyList()
+        _selectedScraper.value = null
+        _movies.value = emptyList()
+        _moviesByScraper.value = emptyMap()
+        _isLoading.value = false
+    }
+
+    private fun launchScrapersLoad(installed: Set<String>) {
+        scrapersLoadJob?.cancel()
+        scrapersLoadJob = viewModelScope.launch {
+            loadScrapers(installed)
+        }
+    }
+
+    fun initIfNeeded() {
+        val provider = syncSelectedProvider()
+        val installed = extensionRepo.installedExtensionsFlow.value
+
+        if (provider == null || installed.isEmpty()) {
+            scrapersLoadJob?.cancel()
+            clearExtensionContent()
+            lastInstalledExtensions = installed
+            dataLoaded = true
+            return
+        }
+
+        if (lastInstalledExtensions != null && lastInstalledExtensions != installed) {
+            lastInstalledExtensions = installed
+            dataLoaded = true
+            launchScrapersLoad(installed)
+            return
         }
 
         // If movies or sections are already cached and loaded in memory, do NOT re-fetch unless missing scrapers!
@@ -127,19 +166,20 @@ class MovieSearchViewModel(application: Application) : AndroidViewModel(applicat
         if (dataLoaded) return
         dataLoaded = true
 
-        val installed = extensionRepo.installedExtensionsFlow.value
         lastInstalledExtensions = installed
-        viewModelScope.launch {
-            loadScrapers(installed)
-        }
+        launchScrapersLoad(installed)
     }
 
     private suspend fun loadScrapers(installed: Set<String>) {
-        val provider = _selectedProvider.value ?: return
+        val provider = _selectedProvider.value
+        if (provider == null || installed.isEmpty()) {
+            clearExtensionContent()
+            return
+        }
         _isScrapersLoading.value = true
         try {
             val manifest = runner.fetchManifest(provider.url)
-            val filtered = manifest.filter { it.value in installed }
+            val filtered = HomeViewModel.filterAndSortInstalledScrapers(manifest, installed)
             _scrapers.value = filtered
             if (filtered.isNotEmpty()) {
                 val current = _selectedScraper.value
@@ -151,12 +191,22 @@ class MovieSearchViewModel(application: Application) : AndroidViewModel(applicat
                     null // "All" mode when multiple extensions installed
                 }
                 _selectedScraper.value = targetScraper
-                performSearch(query = _searchQuery.value, isImmediate = true, isNextPage = false)
+                if (targetScraper != null) {
+                    _moviesByScraper.value = emptyMap()
+                    if (current?.value != targetScraper.value) {
+                        _movies.value = emptyList()
+                    }
+                } else {
+                    _movies.value = emptyList()
+                    val filteredValues = filtered.map { it.value }.toSet()
+                    _moviesByScraper.value = _moviesByScraper.value.filterKeys { it.value in filteredValues }
+                }
+                performSearch(query = _searchQuery.value.trim(), isImmediate = true, isNextPage = false)
             } else {
-                _selectedScraper.value = null
-                _movies.value = emptyList()
-                _moviesByScraper.value = emptyMap()
+                clearExtensionContent()
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("MovieSearchViewModel", "Error loading scrapers", e)
         } finally {

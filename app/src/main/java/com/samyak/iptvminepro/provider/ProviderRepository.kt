@@ -74,6 +74,10 @@ class ProviderRepository(context: Context) {
         }
     }
 
+    fun replaceProviders(list: List<Provider>) {
+        saveProviders(list)
+    }
+
     private fun saveProviders(list: List<Provider>) {
         prefs.edit().putString(KEY_PROVIDERS, gson.toJson(list)).apply()
     }

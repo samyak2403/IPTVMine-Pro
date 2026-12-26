@@ -33,7 +33,8 @@ data class MovieExtras(
     val cast: List<CreditPerson> = emptyList(),
     val crew: List<CreditPerson> = emptyList(),
     val photos: List<String> = emptyList(),
-    val similar: List<SimilarTitle> = emptyList()
+    val similar: List<SimilarTitle> = emptyList(),
+    val rating: String = ""
 )
 
 /**
@@ -75,7 +76,7 @@ object CinemetaExtrasResolver {
                 imdbId = resolvedImdb,
                 preferTv = isSeries
             )
-            if (tmdbExtras != null && (tmdbExtras.cast.isNotEmpty() || tmdbExtras.photos.isNotEmpty())) {
+            if (tmdbExtras != null && (tmdbExtras.cast.isNotEmpty() || tmdbExtras.photos.isNotEmpty() || tmdbExtras.rating.isNotEmpty())) {
                 return@withContext tmdbExtras
             }
         }
@@ -84,7 +85,7 @@ object CinemetaExtrasResolver {
             return@withContext MovieExtras()
         }
 
-        val (cinemetaResult, wikidataResult, tvMazeCast) = coroutineScope {
+        val (cinemetaResult, wikidataResult, tvMazeData) = coroutineScope {
             val cinemetaDeferred = async {
                 val primaryMeta = fetchCinemetaMeta(resolvedImdb, primaryType)
                 val fallbackMeta = if (
@@ -98,29 +99,32 @@ object CinemetaExtrasResolver {
                 val meta = primaryMeta ?: fallbackMeta
                 val resolvedType = if (primaryMeta != null) primaryType else altType
                 if (meta == null) {
-                    Quadruple(
-                        emptyList<CreditPerson>(),
-                        emptyList<CreditPerson>(),
-                        emptyList<String>(),
-                        emptyList<String>() to resolvedType
-                    )
+                    CinemetaMetaResult(resolvedType = resolvedType)
                 } else {
-                    val c = parseCast(meta).ifEmpty { fallbackMeta?.let(::parseCast).orEmpty() }
-                    val cr = parseCrew(meta).ifEmpty { fallbackMeta?.let(::parseCrew).orEmpty() }
-                    val ph = parsePhotos(meta).ifEmpty { fallbackMeta?.let(::parsePhotos).orEmpty() }
-                    val genres = parseGenres(meta).ifEmpty { fallbackMeta?.let(::parseGenres).orEmpty() }
-                    Quadruple(c, cr, ph, genres to resolvedType)
+                    CinemetaMetaResult(
+                        cast = parseCast(meta).ifEmpty { fallbackMeta?.let(::parseCast).orEmpty() },
+                        crew = parseCrew(meta).ifEmpty { fallbackMeta?.let(::parseCrew).orEmpty() },
+                        photos = parsePhotos(meta).ifEmpty { fallbackMeta?.let(::parsePhotos).orEmpty() },
+                        genres = parseGenres(meta).ifEmpty { fallbackMeta?.let(::parseGenres).orEmpty() },
+                        resolvedType = resolvedType,
+                        rating = parseRating(meta).ifEmpty { fallbackMeta?.let(::parseRating).orEmpty() }
+                    )
                 }
             }
             val wikidataDeferred = async { fetchWikidataCredits(resolvedImdb) }
             val tvMazeDeferred = async {
-                if (isSeries) fetchTvMazeCast(resolvedImdb) else emptyList()
+                if (isSeries) fetchTvMazeShowData(resolvedImdb) else emptyList<CreditPerson>() to ""
             }
             Triple(cinemetaDeferred.await(), wikidataDeferred.await(), tvMazeDeferred.await())
         }
 
-        val (cinemetaCast, cinemetaCrew, photos, genreInfo) = cinemetaResult
-        val (genres, resolvedType) = genreInfo
+        val cinemetaCast = cinemetaResult.cast
+        val cinemetaCrew = cinemetaResult.crew
+        val photos = cinemetaResult.photos
+        val genres = cinemetaResult.genres
+        val resolvedType = cinemetaResult.resolvedType
+        val cinemetaRating = cinemetaResult.rating
+        val (tvMazeCast, tvMazeRating) = tvMazeData
         val (wikidataCast, wikidataCrew) = wikidataResult
 
         // Merge in priority order: TVMaze (series roles+images) / Cinemeta (top-billed) + Wikidata (full cast)
@@ -152,7 +156,8 @@ object CinemetaExtrasResolver {
             cast = enrichedCast,
             crew = enrichedCrew,
             photos = photos,
-            similar = similarTitles
+            similar = similarTitles,
+            rating = cinemetaRating.ifEmpty { tvMazeRating }
         )
     }
 
@@ -319,13 +324,14 @@ object CinemetaExtrasResolver {
         }
     }
 
-    private fun fetchTvMazeCast(imdbId: String): List<CreditPerson> {
+    private fun fetchTvMazeShowData(imdbId: String): Pair<List<CreditPerson>, String> {
         return try {
             val root = getJson("https://api.tvmaze.com/lookup/shows?imdb=$imdbId&embed=cast")
-                ?: return emptyList()
-            val embedded = root.optObj("_embedded") ?: return emptyList()
-            val castArr = embedded.optArray("cast") ?: return emptyList()
-            castArr.mapNotNull { el ->
+                ?: return emptyList<CreditPerson>() to ""
+            val rating = formatRating(root.optObj("rating")?.optDouble("average")?.takeIf { it > 0.0 }?.toString())
+            val embedded = root.optObj("_embedded") ?: return emptyList<CreditPerson>() to rating
+            val castArr = embedded.optArray("cast") ?: return emptyList<CreditPerson>() to rating
+            val cast = castArr.mapNotNull { el ->
                 if (!el.isJsonObject) return@mapNotNull null
                 val item = el.asJsonObject
                 val person = item.optObj("person") ?: return@mapNotNull null
@@ -337,9 +343,38 @@ object CinemetaExtrasResolver {
                 }.orEmpty()
                 CreditPerson(name = name, role = character, imageUrl = image)
             }
+            cast to rating
         } catch (_: Exception) {
-            emptyList()
+            emptyList<CreditPerson>() to ""
         }
+    }
+
+    internal fun formatRating(raw: String?): String {
+        val cleaned = raw?.trim()?.removeSuffix("/10")?.trim().orEmpty()
+        if (cleaned.isEmpty()) return ""
+        val value = cleaned.toDoubleOrNull() ?: return ""
+        if (!value.isFinite() || value <= 0.0 || value > 10.0) return ""
+        return String.format(Locale.US, "%.1f/10", value)
+    }
+
+    internal fun parseRating(meta: JsonObject): String {
+        val imdbEl = meta.get("imdbRating")
+        val imdbRaw = when {
+            imdbEl == null || !imdbEl.isJsonPrimitive -> ""
+            imdbEl.asJsonPrimitive.isString -> imdbEl.asString
+            imdbEl.asJsonPrimitive.isNumber -> imdbEl.asDouble.toString()
+            else -> ""
+        }
+        formatRating(imdbRaw).takeIf { it.isNotEmpty() }?.let { return it }
+
+        val voteEl = meta.get("vote_average")
+        val voteRaw = when {
+            voteEl == null || !voteEl.isJsonPrimitive -> ""
+            voteEl.asJsonPrimitive.isString -> voteEl.asString
+            voteEl.asJsonPrimitive.isNumber -> voteEl.asDouble.toString()
+            else -> ""
+        }
+        return formatRating(voteRaw)
     }
 
     private suspend fun enrichPersonImages(
@@ -554,22 +589,26 @@ object CinemetaExtrasResolver {
                 )
             }.orEmpty().take(16)
 
+            val rating = formatRating(details.optDouble("vote_average").takeIf { it > 0.0 }?.toString())
             MovieExtras(
                 cast = cast,
                 crew = crew,
                 photos = photos.toList(),
-                similar = similar
+                similar = similar,
+                rating = rating
             )
         } catch (_: Exception) {
             null
         }
     }
 
-    private data class Quadruple<A, B, C, D>(
-        val first: A,
-        val second: B,
-        val third: C,
-        val fourth: D
+    private data class CinemetaMetaResult(
+        val cast: List<CreditPerson> = emptyList(),
+        val crew: List<CreditPerson> = emptyList(),
+        val photos: List<String> = emptyList(),
+        val genres: List<String> = emptyList(),
+        val resolvedType: String = "movie",
+        val rating: String = ""
     )
 
     private fun parseGenres(meta: JsonObject): List<String> {

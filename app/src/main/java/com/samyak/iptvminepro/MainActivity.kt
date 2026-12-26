@@ -104,6 +104,7 @@ import com.samyak.iptvminepro.ui.screens.settings.DnsSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.SpeedTestScreen
 import com.samyak.iptvminepro.ui.screens.settings.DetailBackgroundSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeySettingsScreen
+import com.samyak.iptvminepro.ui.screens.settings.BackupRestoreScreen
 import com.samyak.iptvminepro.ui.screens.settings.GridLayoutSettingsScreen
 import com.samyak.iptvminepro.ui.screens.settings.HelpScreen
 import com.samyak.iptvminepro.ui.screens.settings.MoreSettingsScreen
@@ -115,6 +116,8 @@ import com.samyak.iptvminepro.ui.screens.movies.PhotoPreviewScreen
 import com.samyak.iptvminepro.ui.screens.movies.ActorDetailScreen
 import com.samyak.iptvminepro.ui.screens.movies.CategoryMoviesScreen
 import com.samyak.iptvminepro.ui.screens.movies.MovieSearchScreen
+import com.samyak.iptvminepro.ui.screens.movies.WatchGuideFlowScreen
+import com.samyak.iptvminepro.ui.screens.movies.WatchGuideSearchScreen
 import com.samyak.iptvminepro.ui.screens.movies.MoviesScreen
 import com.samyak.iptvminepro.ui.screens.settings.DownloadsScreen
 import com.samyak.iptvminepro.ui.screens.settings.FavouritesScreen
@@ -231,6 +234,12 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object ActorDetail : Screen("actor_detail?name={name}&role={role}&imageUrl={imageUrl}", "Actor Detail", { })
     object CategoryMovies : Screen("category_movies?categoryName={categoryName}&categoryFilter={categoryFilter}&providerUrl={providerUrl}&scraperValue={scraperValue}", "Category Movies", { })
     object MovieSearch : Screen("movie_search", "Movie Search", { })
+    object WatchGuide : Screen("watch_guide", "Watch Guide", { })
+    object WatchGuideFlow : Screen(
+        "watch_guide_flow?title={title}&imdbId={imdbId}&isSeries={isSeries}&link={link}&imageUrl={imageUrl}&providerUrl={providerUrl}&scraperValue={scraperValue}&guideId={guideId}",
+        "Viewing Guide",
+        { }
+    )
     object Downloads : Screen("downloads", "Downloads", { })
     object PrivateSpace : Screen("private_space?unlocked={unlocked}", "Private Space", { })
     object PrivateSpaceRecovery : Screen("private_space_recovery", "Recover PIN", { })
@@ -247,6 +256,7 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object DetailBackgroundSettings : Screen("detail_background_settings", "Detail Background", { })
     object TmdbApiKeySettings : Screen("tmdb_api_key_settings", "TMDB API Key", { })
     object GridLayoutSettings : Screen("grid_layout_settings", "Cards Per Row", { })
+    object BackupRestore : Screen("backup_restore", "Backup & Restore", { })
     object MoreSettings : Screen("more_settings", "More Settings", { })
     object Help : Screen("help", "Help", { })
     object ThemeSettings : Screen("theme_settings", "Theme Settings", { })
@@ -288,6 +298,8 @@ fun MainApp() {
         currentRoute != Screen.Extensions.route &&
         currentRoute != Screen.SetupExtensions.route &&
         currentRoute != Screen.MovieSearch.route &&
+        currentRoute != Screen.WatchGuide.route &&
+        currentRoute != Screen.WatchGuideFlow.route &&
         currentRoute != Screen.Downloads.route &&
         currentRoute != Screen.PrivateSpace.route &&
         currentRoute != Screen.PrivateSpaceRecovery.route &&
@@ -303,6 +315,7 @@ fun MainApp() {
         currentRoute != Screen.DetailBackgroundSettings.route &&
         currentRoute != Screen.TmdbApiKeySettings.route &&
         currentRoute != Screen.GridLayoutSettings.route &&
+        currentRoute != Screen.BackupRestore.route &&
         currentRoute != Screen.MoreSettings.route &&
         currentRoute != Screen.Help.route &&
         currentRoute != Screen.ThemeSettings.route
@@ -620,6 +633,7 @@ fun MainApp() {
                 currentRoute != Screen.Extensions.route &&
                 currentRoute != Screen.SetupExtensions.route &&
                 currentRoute != Screen.MovieSearch.route &&
+                currentRoute != Screen.WatchGuideFlow.route &&
                 currentRoute != Screen.VideoList.route
             ) {
                 TopAppBar(
@@ -671,6 +685,8 @@ fun MainApp() {
                                 Screen.DetailBackgroundSettings.route -> "Detail Background"
                                 Screen.TmdbApiKeySettings.route -> "TMDB API Key"
                                 Screen.GridLayoutSettings.route -> "Cards Per Row"
+                                Screen.BackupRestore.route -> "Backup & Restore"
+                                Screen.WatchGuide.route -> "Watch Guide"
                                 Screen.MoreSettings.route -> "More Settings"
                                 Screen.Help.route -> "Help"
                                 Screen.ThemeSettings.route -> "Theme Settings"
@@ -743,6 +759,8 @@ fun MainApp() {
                             currentRoute == Screen.DetailBackgroundSettings.route ||
                             currentRoute == Screen.TmdbApiKeySettings.route ||
                             currentRoute == Screen.GridLayoutSettings.route ||
+                            currentRoute == Screen.BackupRestore.route ||
+                            currentRoute == Screen.WatchGuide.route ||
                             currentRoute == Screen.MoreSettings.route ||
                             currentRoute == Screen.Help.route ||
                             currentRoute == Screen.ThemeSettings.route
@@ -866,6 +884,8 @@ fun MainApp() {
                             currentRoute != Screen.DetailBackgroundSettings.route &&
                             currentRoute != Screen.TmdbApiKeySettings.route &&
                             currentRoute != Screen.GridLayoutSettings.route &&
+                            currentRoute != Screen.BackupRestore.route &&
+                            currentRoute != Screen.WatchGuide.route &&
                             currentRoute != Screen.MoreSettings.route &&
                             currentRoute != Screen.Help.route &&
                             currentRoute != Screen.ThemeSettings.route
@@ -901,6 +921,7 @@ fun MainApp() {
             currentRoute == Screen.Extensions.route ||
             currentRoute == Screen.SetupExtensions.route ||
             currentRoute == Screen.MovieSearch.route ||
+            currentRoute == Screen.WatchGuideFlow.route ||
             currentRoute == Screen.VideoList.route
 
         NavHost(
@@ -1004,6 +1025,7 @@ fun MainApp() {
                     onNavigateToWatchHistory = { navController.navigate(Screen.WatchHistory.route) },
                     onNavigateToPlaylist = { navController.navigate(Screen.Playlist.route) },
                     onNavigateToPrivateSpace = { navController.navigate("private_space?unlocked=false") },
+                    onNavigateToWatchGuide = { navController.navigate(Screen.WatchGuide.route) },
                     onNavigateToLegal = { navController.navigate(Screen.LegalMenu.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
                     onNavigateToHelp = { navController.navigate(Screen.Help.route) },
@@ -1017,6 +1039,7 @@ fun MainApp() {
                     onNavigateToTmdbApiKeySettings = { navController.navigate(Screen.TmdbApiKeySettings.route) },
                     onNavigateToGridLayoutSettings = { navController.navigate(Screen.GridLayoutSettings.route) },
                     onNavigateToDnsSettings = { navController.navigate(Screen.DnsSettings.route) },
+                    onNavigateToBackupRestore = { navController.navigate(Screen.BackupRestore.route) },
                     onNavigateToPrivateSpaceRecovery = { navController.navigate(Screen.PrivateSpaceRecovery.route) }
                 )
             }
@@ -1048,6 +1071,65 @@ fun MainApp() {
             }
             composable(Screen.GridLayoutSettings.route) {
                 GridLayoutSettingsScreen()
+            }
+            composable(Screen.BackupRestore.route) {
+                BackupRestoreScreen(
+                    onBackupRestored = {
+                        channelsViewModel.refreshProviders()
+                        moviesViewModel.refreshProvidersAndInit()
+                    }
+                )
+            }
+            composable(Screen.WatchGuide.route) {
+                WatchGuideSearchScreen(
+                    viewModel = movieSearchViewModel,
+                    onOpenWatchGuide = { movie ->
+                        val encodedTitle = android.net.Uri.encode(movie.title)
+                        val encodedImdbId = android.net.Uri.encode(movie.imdbId)
+                        val encodedLink = android.net.Uri.encode(movie.postLink)
+                        val encodedImage = android.net.Uri.encode(movie.posterUrl)
+                        val encodedProvider = android.net.Uri.encode(movie.providerUrl)
+                        val encodedScraper = android.net.Uri.encode(movie.scraperValue)
+                        val encodedGuideId = android.net.Uri.encode(movie.guideId)
+                        navController.navigate(
+                            "watch_guide_flow?title=$encodedTitle&imdbId=$encodedImdbId&isSeries=${movie.isSeries}&link=$encodedLink&imageUrl=$encodedImage&providerUrl=$encodedProvider&scraperValue=$encodedScraper&guideId=$encodedGuideId"
+                        )
+                    }
+                )
+            }
+            composable(
+                route = Screen.WatchGuideFlow.route,
+                arguments = listOf(
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("imdbId") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("isSeries") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("link") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("imageUrl") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("providerUrl") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("scraperValue") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("guideId") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { backStackEntry ->
+                val args = backStackEntry.arguments
+                WatchGuideFlowScreen(
+                    seedTitle = args?.getString("title").orEmpty(),
+                    seedImdbId = args?.getString("imdbId").orEmpty(),
+                    seedIsSeries = args?.getBoolean("isSeries") ?: false,
+                    seedLink = args?.getString("link").orEmpty(),
+                    seedImageUrl = args?.getString("imageUrl").orEmpty(),
+                    seedProviderUrl = args?.getString("providerUrl").orEmpty(),
+                    seedScraperValue = args?.getString("scraperValue").orEmpty(),
+                    guideId = args?.getString("guideId").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                    onOpenMovieDetail = { link, providerUrl, scraperValue ->
+                        val encodedLink = android.net.Uri.encode(link)
+                        val encodedProviderUrl = android.net.Uri.encode(providerUrl)
+                        val encodedScraper = android.net.Uri.encode(scraperValue)
+                        navController.navigate(
+                            "movie_detail?link=$encodedLink&providerUrl=$encodedProviderUrl&scraperValue=$encodedScraper"
+                        )
+                    }
+                )
             }
             composable(Screen.ThemeSettings.route) {
                 ThemeSettingsScreen()

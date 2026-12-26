@@ -42,6 +42,12 @@ object RecentChannelsRepository {
         save(context, updated)
     }
 
+    @Synchronized
+    fun replaceRecentChannels(context: Context, channels: List<Channel>) {
+        val sanitized = channels.filter { it.streamUrl.isNotBlank() }.take(MAX_RECENT)
+        save(context, sanitized)
+    }
+
     fun launchChannelPlayer(
         context: Context,
         channel: Channel,

@@ -125,4 +125,14 @@ object WatchHistoryRepository {
         val prefs = getPrefs(context)
         prefs.edit().putString(KEY_HISTORY, gson.toJson(currentHistory)).apply()
     }
+
+    @Synchronized
+    fun replaceHistory(context: Context, entries: List<WatchHistoryEntry>) {
+        val sanitized = entries
+            .filter { it.link.isNotBlank() }
+            .map { it.copy(title = cleanTitle(it.title)) }
+            .take(100)
+        val prefs = getPrefs(context)
+        prefs.edit().putString(KEY_HISTORY, gson.toJson(sanitized)).apply()
+    }
 }

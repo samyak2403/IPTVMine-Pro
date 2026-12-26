@@ -142,6 +142,26 @@ class CinemetaExtrasResolverTest {
     }
 
     @Test
+    fun `formatRating and parseRating format valid scores as X dot Y slash 10`() {
+        assertEquals("8.7/10", CinemetaExtrasResolver.formatRating("8.7"))
+        assertEquals("8.7/10", CinemetaExtrasResolver.formatRating("8.74"))
+        assertEquals("8.0/10", CinemetaExtrasResolver.formatRating("8"))
+        assertEquals("8.7/10", CinemetaExtrasResolver.formatRating("8.7/10"))
+        assertEquals("", CinemetaExtrasResolver.formatRating(null))
+        assertEquals("", CinemetaExtrasResolver.formatRating(""))
+        assertEquals("", CinemetaExtrasResolver.formatRating("N/A"))
+        assertEquals("", CinemetaExtrasResolver.formatRating("0"))
+        assertEquals("", CinemetaExtrasResolver.formatRating("-1"))
+        assertEquals("", CinemetaExtrasResolver.formatRating("11.5"))
+
+        val imdbNumeric = JsonParser.parseString("""{"imdbRating": 8.7}""").asJsonObject
+        assertEquals("8.7/10", CinemetaExtrasResolver.parseRating(imdbNumeric))
+
+        val voteFallback = JsonParser.parseString("""{"imdbRating": "", "vote_average": 8.65}""").asJsonObject
+        assertEquals("8.7/10", CinemetaExtrasResolver.parseRating(voteFallback))
+    }
+
+    @Test
     fun `live fetchExtras for Suriya 47 and Inception returns more than 3 cast members`() = runBlocking {
         val suriyaExtras = CinemetaExtrasResolver.fetchExtras(
             imdbId = "tt38192494",

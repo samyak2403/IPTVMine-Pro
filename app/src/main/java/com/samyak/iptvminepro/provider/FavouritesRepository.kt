@@ -67,4 +67,9 @@ object FavouritesRepository {
             getPrefs(context).edit().putString(KEY_FAVOURITES, gson.toJson(current)).apply()
         }
     }
+
+    @Synchronized
+    fun replaceFavourites(context: Context, list: List<FavouriteItem>) {
+        getPrefs(context).edit().putString(KEY_FAVOURITES, gson.toJson(list)).apply()
+    }
 }

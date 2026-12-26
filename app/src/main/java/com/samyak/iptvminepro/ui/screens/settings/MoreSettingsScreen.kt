@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ fun MoreSettingsScreen(
     onNavigateToTmdbApiKeySettings: () -> Unit,
     onNavigateToGridLayoutSettings: () -> Unit,
     onNavigateToDnsSettings: () -> Unit,
+    onNavigateToBackupRestore: () -> Unit,
     onNavigateToPrivateSpaceRecovery: () -> Unit
 ) {
     val context = LocalContext.current
@@ -227,7 +229,23 @@ fun MoreSettingsScreen(
             )
         }
 
-        // 6. Private Space
+        // 6. Backup & Restore
+        SettingsSection(title = "Backup & Restore") {
+            SettingsNavigationCard(
+                title = "Backup & Restore",
+                subtitle = "Export or import providers, playlists, history, and settings",
+                icon = Icons.Filled.SettingsBackupRestore,
+                iconTint = Color(0xFF007AFF),
+                trailingText = "JSON",
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToBackupRestore
+            )
+        }
+
+        // 7. Private Space
         SettingsSection(title = stringResource(id = R.string.section_private_space)) {
             val pinTint = if (isPrivatePinSet) Color(0xFF34C759) else Color(0xFF8E8E93)
             SettingsNavigationCard(

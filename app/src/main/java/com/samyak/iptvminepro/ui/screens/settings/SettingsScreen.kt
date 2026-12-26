@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
@@ -101,6 +102,7 @@ fun SettingsScreen(
     onNavigateToWatchHistory: () -> Unit,
     onNavigateToPlaylist: () -> Unit,
     onNavigateToPrivateSpace: () -> Unit,
+    onNavigateToWatchGuide: () -> Unit = {},
     onNavigateToLegal: () -> Unit,
     onNavigateToDonate: () -> Unit,
     onNavigateToHelp: () -> Unit,
@@ -234,7 +236,20 @@ fun SettingsScreen(
                     .fillMaxHeight(),
                 onClick = onNavigateToPrivateSpace
             )
-            Spacer(modifier = Modifier.weight(1f))
+            SettingsQuickActionCard(
+                title = "Watch Guide",
+                icon = Icons.Filled.AccountTree,
+                iconTint = BadgeTeal,
+                badge = "BETA",
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                onClick = onNavigateToWatchGuide
+            )
             Spacer(modifier = Modifier.weight(1f))
         }
 
@@ -672,6 +687,7 @@ private fun SettingsQuickActionCard(
     isBlackTheme: Boolean,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
+    badge: String? = null,
     onClick: (() -> Unit)?
 ) {
     val haptic = LocalHapticFeedback.current
@@ -717,7 +733,7 @@ private fun SettingsQuickActionCard(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = highlightAlpha))
@@ -735,35 +751,67 @@ private fun SettingsQuickActionCard(
                         Modifier.alpha(0.7f)
                     }
                 )
-                .padding(horizontal = 8.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
         ) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(iconTint.copy(alpha = if (isBlackTheme) 0.22f else 0.14f)),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(iconTint.copy(alpha = if (isBlackTheme) 0.22f else 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = title,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = title,
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            if (!badge.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 7.dp, end = 7.dp)
+                        .clip(CircleShape)
+                        .background(iconTint.copy(alpha = if (isBlackTheme) 0.22f else 0.13f))
+                        .border(
+                            width = 0.5.dp,
+                            color = iconTint.copy(alpha = if (isBlackTheme) 0.42f else 0.28f),
+                            shape = CircleShape
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badge.uppercase(),
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = iconTint,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }

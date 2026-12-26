@@ -844,6 +844,27 @@ fun MovieDetailScreen(
                 derivedStateOf { scrollState.value < heroVisibleThresholdPx }
             }
 
+            var movieExtras by remember(cleanLink) { mutableStateOf<MovieExtras?>(null) }
+            var isLoadingExtras by remember(cleanLink) { mutableStateOf(false) }
+
+            val tmdbApiKey = remember(context) {
+                com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeyPreferenceManager.getApiKey(context)
+            }
+
+            LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries, tmdbApiKey) {
+                isLoadingExtras = true
+                try {
+                    movieExtras = CinemetaExtrasResolver.fetchExtras(
+                        imdbId = movieMeta.imdbId,
+                        title = movieMeta.title,
+                        isSeries = isSeries,
+                        tmdbApiKey = tmdbApiKey
+                    )
+                } finally {
+                    isLoadingExtras = false
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -927,6 +948,34 @@ fun MovieDetailScreen(
                                 border = null,
                                 modifier = Modifier.height(28.dp)
                             )
+                            val ratingText = movieExtras?.rating.orEmpty()
+                            if (ratingText.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFF5C518).copy(alpha = 0.16f),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Star,
+                                            contentDescription = "Rating",
+                                            tint = Color(0xFFF5C518),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = ratingText,
+                                            color = Color(0xFFF5C518),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                             Surface(
                                 onClick = {
                                     val added = FavouritesRepository.toggleFavourite(
@@ -992,26 +1041,6 @@ fun MovieDetailScreen(
                 }
 
                 var selectedDetailTab by remember(cleanLink) { mutableIntStateOf(0) }
-                var movieExtras by remember(cleanLink) { mutableStateOf<MovieExtras?>(null) }
-                var isLoadingExtras by remember(cleanLink) { mutableStateOf(false) }
-
-                val tmdbApiKey = remember(context) {
-                    com.samyak.iptvminepro.ui.screens.settings.TmdbApiKeyPreferenceManager.getApiKey(context)
-                }
-
-                LaunchedEffect(movieMeta.title, movieMeta.imdbId, isSeries, tmdbApiKey) {
-                    isLoadingExtras = true
-                    try {
-                        movieExtras = CinemetaExtrasResolver.fetchExtras(
-                            imdbId = movieMeta.imdbId,
-                            title = movieMeta.title,
-                            isSeries = isSeries,
-                            tmdbApiKey = tmdbApiKey
-                        )
-                    } finally {
-                        isLoadingExtras = false
-                    }
-                }
 
                 Column(
                     modifier = Modifier

@@ -62,4 +62,10 @@ class ExtensionRepository private constructor(context: Context) {
     fun isInstalled(value: String): Boolean {
         return getInstalledExtensions().contains(value)
     }
+
+    fun replaceInstalledExtensions(values: Set<String>) {
+        val copy = values.toSet()
+        prefs.edit().putStringSet(KEY_INSTALLED_EXTENSIONS, copy).apply()
+        _installedExtensionsFlow.value = copy
+    }
 }
