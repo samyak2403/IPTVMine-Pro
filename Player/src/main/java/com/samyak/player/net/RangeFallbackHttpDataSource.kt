@@ -26,9 +26,12 @@ class RangeFallbackHttpDataSource private constructor(
 
     companion object {
         const val CHUNK_SIZE: Long = 1024L * 1024L
+        const val LARGE_CHUNK_SIZE: Long = 4L * 1024L * 1024L
         private const val MAX_CACHED_URLS = 128
         private val RANGE_PATTERN: Pattern = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)")
-        private val BOUNDED_URLS = ConcurrentHashMap<String, Long>()
+        private val BOUNDED_URLS = ConcurrentHashMap<String, LearnedRangeConfig>()
+
+        private data class LearnedRangeConfig(val totalLength: Long, val chunkSize: Long)
 
         fun requiresBoundedRanges(uri: Uri): Boolean =
             BOUNDED_URLS.containsKey(uri.toString())
@@ -40,11 +43,22 @@ class RangeFallbackHttpDataSource private constructor(
         internal fun shouldAttemptRangeFallback(
             responseCode: Int,
             httpMethod: Int,
-            dataSpecLength: Long
-        ): Boolean =
-            responseCode == 403 &&
-                httpMethod == DataSpec.HTTP_METHOD_GET &&
-                (dataSpecLength == C.LENGTH_UNSET.toLong() || dataSpecLength > CHUNK_SIZE)
+            dataSpecLength: Long,
+            headerFields: Map<String, List<String>> = emptyMap()
+        ): Boolean {
+            if (responseCode != 403 || httpMethod != DataSpec.HTTP_METHOD_GET) return false
+            if (dataSpecLength != C.LENGTH_UNSET.toLong() && dataSpecLength <= CHUNK_SIZE) return false
+            val contentType = headerFields.entries
+                .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                ?.value
+                ?.firstOrNull()
+                ?.lowercase()
+                ?: ""
+            if (contentType.contains("html") || contentType.startsWith("text/") || contentType.contains("json")) {
+                return false
+            }
+            return true
+        }
 
         internal fun parseContentRange(headerValue: String?): LongArray? {
             if (headerValue.isNullOrBlank()) return null
@@ -89,17 +103,19 @@ class RangeFallbackHttpDataSource private constructor(
             }
         }
 
-        internal fun probeChunkLength(specLength: Long): Long =
-            if (specLength == C.LENGTH_UNSET.toLong()) CHUNK_SIZE else minOf(CHUNK_SIZE, specLength)
+        internal fun probeChunkLength(specLength: Long, targetChunkSize: Long = CHUNK_SIZE): Long =
+            if (specLength == C.LENGTH_UNSET.toLong()) targetChunkSize else minOf(targetChunkSize, specLength)
 
-        internal fun rememberBoundedUrl(urlKey: String, totalLength: Long) {
+        internal fun rememberBoundedUrl(urlKey: String, totalLength: Long, chunkSize: Long = CHUNK_SIZE) {
             if (BOUNDED_URLS.size >= MAX_CACHED_URLS) {
                 BOUNDED_URLS.clear()
             }
-            BOUNDED_URLS[urlKey] = totalLength
+            BOUNDED_URLS[urlKey] = LearnedRangeConfig(totalLength, chunkSize)
         }
 
-        internal fun learnedTotalLength(urlKey: String): Long? = BOUNDED_URLS[urlKey]
+        internal fun learnedTotalLength(urlKey: String): Long? = BOUNDED_URLS[urlKey]?.totalLength
+
+        internal fun learnedChunkSize(urlKey: String): Long? = BOUNDED_URLS[urlKey]?.chunkSize
     }
 
     private var spec: DataSpec? = null
@@ -107,6 +123,7 @@ class RangeFallbackHttpDataSource private constructor(
     private var remaining: Long = 0L
     private var chunkRemaining: Long = 0L
     private var totalLength: Long = 0L
+    private var activeChunkSize: Long = CHUNK_SIZE
     private var bounded: Boolean = false
     private var upstreamOpen: Boolean = false
 
@@ -116,18 +133,20 @@ class RangeFallbackHttpDataSource private constructor(
         bounded = false
         remaining = 0L
         chunkRemaining = 0L
+        activeChunkSize = CHUNK_SIZE
 
         val urlKey = dataSpec.uri.toString()
-        val knownLength = learnedTotalLength(urlKey)
+        val learned = BOUNDED_URLS[urlKey]
         if (dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET &&
-            knownLength != null &&
-            position < knownLength
+            learned != null &&
+            position < learned.totalLength
         ) {
-            totalLength = knownLength
+            totalLength = learned.totalLength
+            activeChunkSize = learned.chunkSize
             bounded = true
             remaining = computeRequestedRemaining(totalLength, position, dataSpec.length)
             try {
-                openChunk(dataSpec, minOf(CHUNK_SIZE, remaining), learn = false)
+                openChunk(dataSpec, minOf(activeChunkSize, remaining), learn = false)
                 return remaining
             } catch (e: HttpDataSourceException) {
                 BOUNDED_URLS.remove(urlKey)
@@ -140,24 +159,37 @@ class RangeFallbackHttpDataSource private constructor(
         return try {
             upstream.open(dataSpec)
         } catch (original: InvalidResponseCodeException) {
-            // Only probe bounded ranges after HTTP 403 on a GET with unset or >1MB length.
-            if (!shouldAttemptRangeFallback(original.responseCode, dataSpec.httpMethod, dataSpec.length)) {
+            // Only probe bounded ranges after HTTP 403 on a GET with unset or >1MB length (skip HTML/text errors).
+            if (!shouldAttemptRangeFallback(original.responseCode, dataSpec.httpMethod, dataSpec.length, original.headerFields)) {
                 throw original
             }
 
-            try {
-                closeUpstream()
-                val probeLength = probeChunkLength(dataSpec.length)
-                openChunk(dataSpec, probeLength, learn = true)
-                remaining = computeRequestedRemaining(totalLength, position, dataSpec.length)
-                bounded = true
-                rememberBoundedUrl(urlKey, totalLength)
-                remaining
-            } catch (probeFailure: HttpDataSourceException) {
-                closeUpstreamQuietly()
-                original.addSuppressed(probeFailure)
-                throw original
+            // Try 4 MB chunks first to minimize RTT stalls on 4K streams; fall back to 1 MB for strict hosts.
+            val candidateSizes = if (dataSpec.length == C.LENGTH_UNSET.toLong() || dataSpec.length > CHUNK_SIZE) {
+                listOf(LARGE_CHUNK_SIZE, CHUNK_SIZE)
+            } else {
+                listOf(CHUNK_SIZE)
             }
+            var lastProbeFailure: HttpDataSourceException? = null
+            for (targetChunk in candidateSizes) {
+                try {
+                    closeUpstream()
+                    val probeLength = probeChunkLength(dataSpec.length, targetChunk)
+                    openChunk(dataSpec, probeLength, learn = true)
+                    activeChunkSize = targetChunk
+                    remaining = computeRequestedRemaining(totalLength, position, dataSpec.length)
+                    bounded = true
+                    rememberBoundedUrl(urlKey, totalLength, activeChunkSize)
+                    return remaining
+                } catch (probeFailure: HttpDataSourceException) {
+                    closeUpstreamQuietly()
+                    lastProbeFailure = probeFailure
+                }
+            }
+            if (lastProbeFailure != null) {
+                original.addSuppressed(lastProbeFailure)
+            }
+            throw original
         }
     }
 
@@ -210,7 +242,7 @@ class RangeFallbackHttpDataSource private constructor(
         val activeSpec = spec ?: throw IOException("Source is not open")
         if (chunkRemaining == 0L) {
             closeUpstream()
-            openChunk(activeSpec, minOf(CHUNK_SIZE, remaining), learn = false)
+            openChunk(activeSpec, minOf(activeChunkSize, remaining), learn = false)
         }
 
         val toRead = minOf(length.toLong(), chunkRemaining).toInt()

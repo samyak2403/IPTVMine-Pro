@@ -18,7 +18,11 @@ internal class StreamRecoveryPosition {
         }
     }
 
-    private data class AttemptKey(val stream: String, val positionMs: Long?)
+    private data class AttemptKey(
+        val stream: String,
+        val positionMs: Long?,
+        val variant: String? = null
+    )
 
     private val attemptsByTarget = mutableMapOf<AttemptKey, Int>()
     var attemptCount = 0
@@ -59,10 +63,10 @@ internal class StreamRecoveryPosition {
 
     fun takePending(): Request? = pending.also { pending = null }
 
-    fun reserveReplacement(stream: String): String? {
+    fun reserveReplacement(stream: String, variant: String? = null): String? {
         if (pending == null && !isRecovering) return null
         if (isExhausted) return "episode_limit"
-        val key = AttemptKey(stream, pending?.positionMs)
+        val key = AttemptKey(stream, pending?.positionMs, variant)
         val count = attemptsByTarget[key] ?: 0
         if (count >= MAX_ATTEMPTS_PER_TARGET) return "stream_target_limit"
         attemptsByTarget[key] = count + 1

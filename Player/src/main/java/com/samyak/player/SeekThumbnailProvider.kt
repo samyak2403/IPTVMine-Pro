@@ -45,6 +45,9 @@ class SeekThumbnailProvider {
     @Volatile
     private var prefetchStarted = false
 
+    @Volatile
+    private var prefetchCancelled = false
+
     /**
      * Points the provider at a new media source. Clears cached frames and resets prefetch state.
      */
@@ -58,6 +61,7 @@ class SeekThumbnailProvider {
         onDemandReady = false
         onDemandFailed = false
         prefetchStarted = false
+        prefetchCancelled = false
 
         val old = onDemandRetriever
         onDemandRetriever = null
@@ -70,11 +74,21 @@ class SeekThumbnailProvider {
     }
 
     /**
+     * Signals any active background prefetch loop to stop before its next seek so
+     * high-bitrate 4K streams keep full network bandwidth and hardware decoders free.
+     */
+    fun cancelPrefetch() {
+        if (!released) {
+            prefetchCancelled = true
+        }
+    }
+
+    /**
      * Kicks off a one-time background pass that extracts and caches a thumbnail grid across the
      * whole [durationMs]. Safe to call repeatedly; it only runs once per source.
      */
     fun startPrefetch(durationMs: Long, intervalMs: Long) {
-        if (released || prefetchStarted) return
+        if (released || prefetchStarted || prefetchCancelled) return
         if (durationMs <= 0 || intervalMs <= 0) return
         val url = currentUrl
         if (url.isNullOrBlank()) return
@@ -90,7 +104,7 @@ class SeekThumbnailProvider {
 
                 var pos = 0L
                 var consecutiveFailures = 0
-                while (pos <= durationMs && !released) {
+                while (pos <= durationMs && !released && !prefetchCancelled) {
                     val bucket = pos / intervalMs
                     if (cache.get(bucket) == null) {
                         try {

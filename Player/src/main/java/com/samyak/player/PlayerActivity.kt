@@ -51,6 +51,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -86,6 +87,8 @@ import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -246,6 +249,9 @@ class PlayerActivity : AppCompatActivity() {
 
     // Player listener reference for proper cleanup
     private var playerListener: Player.Listener? = null
+    private var exoProgressView: View? = null
+    private var exoPositionView: View? = null
+    private var exoDurationView: View? = null
 
     // Track selector for quality control
     private var trackSelector: DefaultTrackSelector? = null
@@ -299,7 +305,6 @@ class PlayerActivity : AppCompatActivity() {
         private const val TAG = "PlayerActivity"
         private const val CONNECTIVITY_RETRY_TIMEOUT_MS = 10_000L
         private const val INCREMENT_MILLIS = 5000L
-        private const val PROGRESS_BAR_UPDATE_INTERVAL_MS = 16
         private const val NEXT_EPISODE_OVERLAY_THRESHOLD_MS = 10_000L
         private const val NEXT_EPISODE_PREFETCH_THRESHOLD_MS = 120_000L
         private const val THUMBNAIL_INTERVAL_MS = 10_000L
@@ -312,6 +317,202 @@ class PlayerActivity : AppCompatActivity() {
         private const val SCALE_MODE_FILL = 1
         private const val SCALE_MODE_ZOOM = 2
         private const val DOLBY_ATMOS_BADGE_DURATION_MS = 3500L
+        private val HIGH_RES_HINT_REGEX = Regex("(?i)(?:^|[^a-z0-9])(4k|2160p|uhd)(?:[^a-z0-9]|$)")
+
+        internal fun shouldDisableRemoteThumbnailExtractor(
+            videoWidth: Int,
+            videoHeight: Int,
+            streamLabel: String?,
+            streamUrl: String?
+        ): Boolean {
+            // Defer remote HTTP thumbnail extraction until real video dimensions are known
+            // so 4K streams without a URL/title tag never race on startup.
+            if (videoWidth <= 0 || videoHeight <= 0) return true
+            if (videoWidth >= 2560 || videoHeight >= 1440) return true
+            if (!streamLabel.isNullOrBlank() && HIGH_RES_HINT_REGEX.containsMatchIn(streamLabel)) return true
+            if (!streamUrl.isNullOrBlank() && HIGH_RES_HINT_REGEX.containsMatchIn(streamUrl)) return true
+            return false
+        }
+
+        internal fun computeTargetBufferBytes(maxHeapBytes: Long, isDataSaving: Boolean): Int {
+            if (isDataSaving) return 16 * 1024 * 1024
+            val thirdHeap = maxHeapBytes / 3L
+            val minBytes = 64L * 1024L * 1024L
+            val maxBytes = 192L * 1024L * 1024L
+            return thirdHeap.coerceIn(minBytes, maxBytes).toInt()
+        }
+
+        internal fun computeProgressPollDelayMs(
+            isPlaying: Boolean,
+            controllerVisible: Boolean,
+            nextEpisodeOverlayVisible: Boolean
+        ): Long = when {
+            !isPlaying -> 250L
+            controllerVisible || nextEpisodeOverlayVisible -> 100L
+            else -> 500L
+        }
+
+        internal fun isPlaylistLikeUrl(url: String): Boolean {
+            val pathLower = url.substringBefore('?').substringBefore('#').lowercase()
+            return pathLower.endsWith(".m3u8") || pathLower.endsWith(".m3u") || pathLower.endsWith(".mpd")
+        }
+
+        internal fun isExplicitWafChallenge(
+            headers: Map<String, String>,
+            body: String
+        ): Boolean {
+            val cfMitigated = headers.entries.firstOrNull {
+                it.key.equals("cf-mitigated", ignoreCase = true)
+            }?.value
+            if (!cfMitigated.isNullOrBlank() && cfMitigated.contains("challenge", ignoreCase = true)) {
+                return true
+            }
+            val lower = body.take(8_192).lowercase()
+            return lower.contains("<title>just a moment") ||
+                lower.contains("just a moment...</title>") ||
+                lower.contains("attention required! | cloudflare") ||
+                lower.contains("/cdn-cgi/challenge-platform/") ||
+                lower.contains("window._cf_chl_opt") ||
+                lower.contains("enable javascript and cookies to continue") ||
+                lower.contains("cf-browser-verification") ||
+                lower.contains("ddos-guard")
+        }
+
+        internal fun shouldDeferProbeForbiddenToRangeFallback(
+            statusCode: Int,
+            isPlaylistUrl: Boolean,
+            isExplicitWafChallenge: Boolean,
+            contentTypeLower: String = ""
+        ): Boolean {
+            if (statusCode != 403 || isPlaylistUrl || isExplicitWafChallenge) return false
+            val isTextOrErrorBody = contentTypeLower.contains("html") ||
+                contentTypeLower.startsWith("text/") ||
+                contentTypeLower.contains("json") ||
+                contentTypeLower.contains("xml")
+            return !isTextOrErrorBody
+        }
+
+        internal fun shouldRetryMedia3LoadError(statusCode: Int): Boolean =
+            statusCode !in setOf(401, 403, 404, 410, 429, 509)
+
+        internal fun extractDiagnosticSnippet(body: String, maxLen: Int = 120): String {
+            if (body.isBlank()) return ""
+            val titleMatch = Regex("(?is)<title[^>]*>(.*?)</title>").find(body)
+            val raw = titleMatch?.groupValues?.getOrNull(1) ?: body
+            return raw
+                .replace(Regex("https?://\\S+"), "<url>")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .take(maxLen)
+        }
+
+        internal fun shouldRetryProbeWithoutRange(
+            statusCode: Int,
+            isPlaylistUrl: Boolean,
+            includeRange: Boolean
+        ): Boolean = includeRange && !isPlaylistUrl &&
+            (statusCode == 400 || statusCode == 401 || statusCode == 403 || statusCode == 405 || statusCode == 416)
+
+        internal fun classifyProbeResponse(
+            statusCode: Int,
+            contentType: String,
+            headers: Map<String, String>,
+            bytes: ByteArray,
+            bytesRead: Int,
+            isPlaylistUrl: Boolean,
+            includeRange: Boolean
+        ): ProbeResult {
+            val contentTypeLower = contentType.lowercase()
+            val head = if (bytesRead > 0) String(bytes, 0, bytesRead, Charsets.ISO_8859_1) else ""
+            val headTrim = head.trimStart()
+            val headLower = headTrim.lowercase()
+            val isBinaryMediaType = contentTypeLower.startsWith("video/") ||
+                contentTypeLower.startsWith("audio/") ||
+                contentTypeLower.contains("octet-stream")
+            val isWafChallenge = isExplicitWafChallenge(headers = headers, body = head)
+
+            if (statusCode == 401 || statusCode == 403) {
+                if (!includeRange && shouldDeferProbeForbiddenToRangeFallback(
+                        statusCode = statusCode,
+                        isPlaylistUrl = isPlaylistUrl,
+                        isExplicitWafChallenge = isWafChallenge,
+                        contentTypeLower = contentTypeLower
+                    )
+                ) {
+                    return ProbeResult.UNKNOWN
+                }
+                return ProbeResult.FORBIDDEN
+            }
+
+            if ((statusCode == 200 || statusCode == 503) && isWafChallenge) {
+                return ProbeResult.FORBIDDEN
+            }
+
+            when {
+                contentTypeLower.contains("mpegurl") || contentTypeLower.contains("vnd.apple.mpegurl") -> return ProbeResult.HLS
+                contentTypeLower.contains("dash+xml") -> return ProbeResult.DASH
+                contentTypeLower.contains("mp2t") -> return ProbeResult.TS
+                contentTypeLower.startsWith("video/mp4") || contentTypeLower.startsWith("audio/mp4") -> return ProbeResult.MP4
+                (contentTypeLower.startsWith("text/html") || contentTypeLower.contains("xhtml")) &&
+                    (headLower.startsWith("<!doctype html") || headLower.startsWith("<html") ||
+                        headLower.contains("<head") || headLower.contains("<body")) -> return ProbeResult.HTML
+            }
+
+            if (bytesRead > 0) {
+                if (headTrim.startsWith("#EXTM3U")) return ProbeResult.HLS
+                if (headLower.startsWith("<mpd") || headLower.contains("urn:mpeg:dash:schema")) return ProbeResult.DASH
+                if (headLower.startsWith("<!doctype html") || headLower.startsWith("<html")) return ProbeResult.HTML
+                if (bytes[0] == 0x47.toByte() && bytesRead > 188 && bytes[188] == 0x47.toByte()) return ProbeResult.TS
+                if (bytesRead > 8 && bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
+                    bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
+                ) return ProbeResult.MP4
+            }
+
+            val isLimitOrErrorPayload = !isBinaryMediaType && (
+                headLower.contains("daily_limit_exceeded") ||
+                    headLower.contains("daily limit") ||
+                    headLower.contains("limit exceeded") ||
+                    headLower.contains("download limit") ||
+                    headLower.contains("too many requests") ||
+                    headLower.contains("rate limit") ||
+                    headLower.contains("quota exceeded") ||
+                    headLower.contains("bandwidth limit") ||
+                    (contentTypeLower.contains("json") && headLower.contains("\"message\"") &&
+                        (headLower.contains("limit") || headLower.contains("error")))
+                )
+
+            if (isLimitOrErrorPayload || statusCode == 429 || statusCode == 509) {
+                return ProbeResult.HTML
+            }
+
+            if (statusCode >= 400 &&
+                (headLower.startsWith("<!doctype html") || headLower.startsWith("<html") ||
+                    contentTypeLower.startsWith("text/") || contentTypeLower.contains("json") || isLimitOrErrorPayload)
+            ) {
+                return ProbeResult.HTML
+            }
+
+            return ProbeResult.UNKNOWN
+        }
+
+        internal fun selectRefreshedStreamCandidates(
+            candidates: List<StreamOption>,
+            failedUrl: String?,
+            failedSignature: String
+        ): List<StreamOption> {
+            val usable = candidates.filterNot {
+                it.url.isBlank() ||
+                    it.url.contains("pixeldrain", ignoreCase = true) ||
+                    it.url.contains("pdrain", ignoreCase = true)
+            }
+            if (usable.isEmpty()) return emptyList()
+            val differentUrl = usable.filter { it.url != failedUrl }
+            val sameUrlNewHeaders = usable.filter {
+                it.url == failedUrl &&
+                    Http403RetryPlanner.signatureOf(it.headers ?: emptyMap(), null) != failedSignature
+            }
+            return differentUrl + sameUrlNewHeaders
+        }
 
         // PiP Actions
         private const val ACTION_PIP_PLAY = "com.samyak2403.iptvmine.PIP_PLAY"
@@ -809,6 +1010,10 @@ class PlayerActivity : AppCompatActivity() {
         preview.durationPerFrame(thumbnailIntervalMs)
         preview.previewListener(object : com.samyak.iptvminetimebar.YouTubeTimeBarPreview.Listener {
             override fun loadThumbnail(imageView: android.widget.ImageView, position: Long) {
+                if (isHighResCurrentStream()) {
+                    captureCurrentVideoFrame(imageView)
+                    return
+                }
                 seekThumbnailProvider.loadThumbnail(
                     imageView,
                     position,
@@ -816,6 +1021,19 @@ class PlayerActivity : AppCompatActivity() {
                 ) { iv -> captureCurrentVideoFrame(iv) }
             }
         })
+    }
+
+    private fun isHighResCurrentStream(): Boolean {
+        val size = player?.videoSize
+        val activeQualityLabel = qualityChoices.getOrNull(currentQualityIndex)?.label
+            ?: streamCandidates.getOrNull(currentStreamIndex)?.label
+            ?: channelName
+        return shouldDisableRemoteThumbnailExtractor(
+            videoWidth = size?.width ?: 0,
+            videoHeight = size?.height ?: 0,
+            streamLabel = activeQualityLabel,
+            streamUrl = channelStreamUrl
+        )
     }
 
     /**
@@ -830,9 +1048,11 @@ class PlayerActivity : AppCompatActivity() {
         thumbnailIntervalMs = (dur / MAX_PREFETCH_FRAMES).coerceAtLeast(THUMBNAIL_INTERVAL_MS)
         youtubeTimeBarPreview?.durationPerFrame(thumbnailIntervalMs)
 
-        // Prefetching opens a second connection and walks the file, so skip it when the user has
-        // asked to save data; on-demand extraction + the current-frame fallback still work.
-        if (!isDataSavingEnabled) {
+        // Prefetching opens a second connection and a second hardware decoder. Skip it for
+        // Data Saver or 4K/QHD streams so playback keeps full bandwidth and smooth frame pacing.
+        if (isHighResCurrentStream()) {
+            seekThumbnailProvider.cancelPrefetch()
+        } else if (!isDataSavingEnabled) {
             seekThumbnailProvider.startPrefetch(dur, thumbnailIntervalMs)
         }
     }
@@ -1495,15 +1715,21 @@ class PlayerActivity : AppCompatActivity() {
             requestUserAgent = effectiveUserAgent
             attemptedHeaderSignatures.add(Http403RetryPlanner.signatureOf(headersMap, effectiveUserAgent))
 
-            // Setup track selector with data saving constraints and avoid selecting unsupported tracks
+            // Setup track selector: allow 4K/UHD tracks to exceed phone viewport and renderer
+            // capability hints when Data Saver is off so hardware decoders play native 4K smoothly.
             trackSelector = DefaultTrackSelector(this).apply {
                 val paramsBuilder = buildUponParameters()
-                    .setExceedRendererCapabilitiesIfNecessary(false)
                 if (isDataSavingEnabled) {
                     paramsBuilder
+                        .setExceedRendererCapabilitiesIfNecessary(false)
                         .setMaxVideoSizeSd()
                         .setMaxVideoBitrate(800_000)
                         .setForceLowestBitrate(true)
+                } else {
+                    paramsBuilder
+                        .clearViewportSizeConstraints()
+                        .setExceedVideoConstraintsIfNecessary(true)
+                        .setExceedRendererCapabilitiesIfNecessary(true)
                 }
                 setParameters(paramsBuilder)
             }
@@ -1531,26 +1757,51 @@ class PlayerActivity : AppCompatActivity() {
             val subtitleExtractorsFactory = FfmpegSubtitleExtractorsFactory(baseExtractorsFactory)
             val extractorsFactory = com.samyak.player.net.SeekableMatroskaExtractor.wrapFactory(subtitleExtractorsFactory)
 
-            // Buffer tuning matching Vega's snappy playback start & quick seek resume.
+            // Buffer tuning for smooth 4K/HDR playback with a heap-safe byte cap so high-bitrate
+            // streams never stall between GOPs or trigger GC pauses / OutOfMemoryError.
+            val targetBufferBytes = computeTargetBufferBytes(
+                maxHeapBytes = Runtime.getRuntime().maxMemory(),
+                isDataSaving = isDataSavingEnabled
+            )
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    15_000,   // min buffer
-                    45_000,   // max buffer
-                    1_200,    // fast playback start
-                    2_500     // quick rebuffer resume
+                    if (isDataSavingEnabled) 15_000 else 20_000,   // min buffer
+                    if (isDataSavingEnabled) 30_000 else 50_000,   // max buffer
+                    1_500,                                         // fast playback start
+                    if (isDataSavingEnabled) 3_000 else 2_500      // snappy rebuffer resume
                 )
+                .setBackBuffer(5_000, /* retainBackBufferFromKeyframe = */ false)
+                .setTargetBufferBytes(targetBufferBytes)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 
-            val manager = DecoderManager(DecoderMode.AUTO, DecoderMode.AUTO)
+            // Prefer platform/hardware MediaCodec for video so FFmpeg never hijacks 4K HEVC/DV
+            // into slow CPU decoding (tryFallbackToSoftwareDecoder still switches to FFMPEG on error).
+            // Keep audio on AUTO so TrueHD/DTS/E-AC-3 decode seamlessly via FFmpeg when needed.
+            val manager = DecoderManager(DecoderMode.SYSTEM, DecoderMode.AUTO)
             decoderManager = manager
             val renderersFactory = NextRenderersFactory(this)
                 .setDecoderManager(manager)
+                .setMediaCodecSelector(buildHardwarePreferredMediaCodecSelector())
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
+                .forceEnableMediaCodecAsynchronousQueueing()
+
+            val failFastErrorPolicy = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+                override fun getRetryDelayMsFor(
+                    loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
+                ): Long {
+                    val httpEx = loadErrorInfo.exception as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                    if (httpEx != null && !shouldRetryMedia3LoadError(httpEx.responseCode)) {
+                        return C.TIME_UNSET
+                    }
+                    return super.getRetryDelayMsFor(loadErrorInfo)
+                }
+            }
 
             player = ExoPlayer.Builder(this, renderersFactory)
                 .setTrackSelector(trackSelector!!)
+                .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
                 .setSeekBackIncrementMs(10000)
                 .setSeekForwardIncrementMs(10000)
                 .setHandleAudioBecomingNoisy(true)
@@ -1564,6 +1815,7 @@ class PlayerActivity : AppCompatActivity() {
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(rtmpAwareFactory, extractorsFactory)
+                        .setLoadErrorHandlingPolicy(failFastErrorPolicy)
                         .setDrmSessionManagerProvider(buildDrmSessionManagerProvider(httpDataSourceFactory))
                         .withFfmpegSubtitles(rtmpAwareFactory)
                 )
@@ -1705,6 +1957,17 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (shouldDisableRemoteThumbnailExtractor(
+                            videoWidth = videoSize.width,
+                            videoHeight = videoSize.height,
+                            streamLabel = channelName,
+                            streamUrl = channelStreamUrl
+                        )
+                    ) {
+                        seekThumbnailProvider.cancelPrefetch()
+                    } else {
+                        prepareThumbnailGrid()
+                    }
                     updateTopSubtitle()
                 }
 
@@ -1793,6 +2056,35 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildHardwarePreferredMediaCodecSelector(): MediaCodecSelector =
+        MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val primary = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+                .sortedWith(
+                    compareBy<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> {
+                        when {
+                            it.hardwareAccelerated -> 0
+                            !it.softwareOnly -> 1
+                            else -> 2
+                        }
+                    }
+                )
+            if (mimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true) &&
+                primary.none { it.hardwareAccelerated }
+            ) {
+                val hevcHw = runCatching {
+                    MediaCodecUtil.getDecoderInfos(
+                        MimeTypes.VIDEO_H265,
+                        requiresSecureDecoder,
+                        requiresTunnelingDecoder
+                    ).filter { it.hardwareAccelerated }
+                }.getOrDefault(emptyList())
+                if (hevcHw.isNotEmpty()) {
+                    return@MediaCodecSelector primary + hevcHw.filter { hw -> primary.none { it.name == hw.name } }
+                }
+            }
+            primary
+        }
+
     private fun setupProgressBarHandler() {
         try {
             progressBarHandler = Handler(Looper.getMainLooper())
@@ -1801,13 +2093,12 @@ class PlayerActivity : AppCompatActivity() {
                     if (!isFinishing && !isDestroyed) {
                         updateProgressBar()
                         if (!isFinishing && !isDestroyed && progressBarHandler != null) {
-                            // Keep driving the seek bar even while paused/buffering so it always has
-                            // a valid duration and stays seekable (just slower when not playing).
-                            val delay = if (activePlaybackPlayer()?.isPlaying == true) {
-                                PROGRESS_BAR_UPDATE_INTERVAL_MS.toLong()
-                            } else {
-                                250L
-                            }
+                            val delay = computeProgressPollDelayMs(
+                                isPlaying = activePlaybackPlayer()?.isPlaying == true,
+                                controllerVisible = playerView.isControllerFullyVisible,
+                                nextEpisodeOverlayVisible = ::nextEpisodeOverlay.isInitialized &&
+                                    nextEpisodeOverlay.visibility == View.VISIBLE
+                            )
                             progressBarHandler?.postDelayed(this, delay)
                         }
                     }
@@ -1830,16 +2121,22 @@ class PlayerActivity : AppCompatActivity() {
                 ) {
                     streamRecovery.playbackProgressed()
                 }
+                val progressView = exoProgressView
+                    ?: playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.also { exoProgressView = it }
+                val positionView = exoPositionView
+                    ?: playerView.findViewById<View>(androidx.media3.ui.R.id.exo_position)?.also { exoPositionView = it }
+                val durationView = exoDurationView
+                    ?: playerView.findViewById<View>(androidx.media3.ui.R.id.exo_duration)?.also { exoDurationView = it }
                 if (isLiveStream) {
-                    playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.visibility = View.GONE
-                    playerView.findViewById<View>(androidx.media3.ui.R.id.exo_position)?.visibility = View.GONE
-                    playerView.findViewById<View>(androidx.media3.ui.R.id.exo_duration)?.visibility = View.GONE
+                    if (progressView != null && progressView.visibility != View.GONE) progressView.visibility = View.GONE
+                    if (positionView != null && positionView.visibility != View.GONE) positionView.visibility = View.GONE
+                    if (durationView != null && durationView.visibility != View.GONE) durationView.visibility = View.GONE
                     updateLiveIndicator()
                 } else {
-                    playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.visibility = View.VISIBLE
-                    playerView.findViewById<View>(androidx.media3.ui.R.id.exo_position)?.visibility = View.VISIBLE
-                    playerView.findViewById<View>(androidx.media3.ui.R.id.exo_duration)?.visibility = View.VISIBLE
-                    exoLiveText.visibility = View.GONE
+                    if (progressView != null && progressView.visibility != View.VISIBLE) progressView.visibility = View.VISIBLE
+                    if (positionView != null && positionView.visibility != View.VISIBLE) positionView.visibility = View.VISIBLE
+                    if (durationView != null && durationView.visibility != View.VISIBLE) durationView.visibility = View.VISIBLE
+                    if (exoLiveText.visibility != View.GONE) exoLiveText.visibility = View.GONE
 
                     // Drive the YouTube time bar directly so it always shows progress and stays
                     // seekable, even if Media3 didn't auto-bind the custom view. Skip while the
@@ -2424,7 +2721,7 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private enum class ProbeResult { HLS, DASH, TS, MP4, HTML, FORBIDDEN, UNKNOWN }
+    internal enum class ProbeResult { HLS, DASH, TS, MP4, HTML, FORBIDDEN, UNKNOWN }
 
     /**
      * Probes the stream URL on a background thread to determine its real content type,
@@ -2476,6 +2773,11 @@ class PlayerActivity : AppCompatActivity() {
                 if (result == ProbeResult.HTML) {
                     Log.w(TAG, "Content probe detected non-media / limit page. Trying next stream candidate...")
                     if (tryNextStreamCandidate()) return@runOnUiThread
+                    if (tryRefreshCurrentStream(
+                            "Source unavailable, trying another server...",
+                            "This link is not a playable video. The server returned an error, daily limit reached, or stream expired. Try another source."
+                        )
+                    ) return@runOnUiThread
                     showError("This link is not a playable video. The server returned an error, daily limit reached, or stream expired. Try another source.")
                     return@runOnUiThread
                 }
@@ -2551,80 +2853,88 @@ class PlayerActivity : AppCompatActivity() {
         if (!com.samyak.player.net.HttpSecurityUtils.isAllowedHttpUrl(url)) {
             return ProbeResult.UNKNOWN
         }
+        val cleanUrl = url.trim()
+        val isPlaylist = isPlaylistLikeUrl(cleanUrl)
+        val (firstResult, retryWithoutRange) = executeProbeRequest(
+            cleanUrl = cleanUrl,
+            includeRange = !isPlaylist,
+            isPlaylist = isPlaylist
+        )
+        if (retryWithoutRange) {
+            // Some CDNs reject tiny `Range: bytes=0-8191` probes (400/401/403/405/416) while
+            // allowing normal GET or bounded 4 MB/1 MB ranges via RangeFallbackHttpDataSource.
+            Log.d(TAG, "Ranged probe rejected; retrying probe without Range header.")
+            return executeProbeRequest(cleanUrl, includeRange = false, isPlaylist = false).first
+        }
+        return firstResult
+    }
+
+    private fun executeProbeRequest(
+        cleanUrl: String,
+        includeRange: Boolean,
+        isPlaylist: Boolean
+    ): Pair<ProbeResult, Boolean> {
         val reqBuilder = Request.Builder()
-            .url(url.trim())
+            .url(cleanUrl)
             .header("Accept", "*/*")
-            .header("Range", "bytes=0-8191")
             .header("User-Agent", com.samyak.player.net.HttpSecurityUtils.sanitizeUserAgent(requestUserAgent) ?: CHROME_USER_AGENT)
+        if (includeRange) {
+            reqBuilder.header("Range", "bytes=0-8191")
+        }
 
         for ((k, v) in com.samyak.player.net.HttpSecurityUtils.sanitizeHeaders(requestHeaders)) {
+            if (!includeRange && k.equals("Range", ignoreCase = true)) continue
             try { reqBuilder.header(k, v) } catch (_: Exception) {}
         }
 
         probeHttpClient.newCall(reqBuilder.build()).execute().use { response ->
             val status = response.code
-            val contentType = (response.header("Content-Type") ?: "").lowercase()
+            val contentType = response.header("Content-Type") ?: ""
             val body = response.body
-            val contentLength = body?.contentLength() ?: -1L
+            val contentLength = body.contentLength()
             val buf = ByteArray(1024)
             val read = try {
-                body?.byteStream()?.use { stream ->
+                body.byteStream().use { stream ->
                     val count = readUpTo(stream, buf)
                     // Drain tiny bounded responses so OkHttp returns the warm socket to the pool.
                     if (status == 206 || contentLength in 0..16_384L) {
                         drainUpTo(stream, 8192)
                     }
                     count
-                } ?: 0
-            } catch (e: Exception) { 0 }
-            val head = if (read > 0) String(buf, 0, read, Charsets.ISO_8859_1) else ""
-            val headTrim = head.trimStart()
-            val headLower = headTrim.lowercase()
+                }
+            } catch (_: Exception) { 0 }
 
-            if (status == 401 || status == 403) {
-                Log.w(TAG, "Probe received HTTP $status (contentType=$contentType). Deferring to 403 recovery.")
-                return ProbeResult.FORBIDDEN
+            val respHeaderMap = LinkedHashMap<String, String>()
+            for (name in response.headers.names()) {
+                response.header(name)?.let { respHeaderMap[name] = it }
             }
 
-            when {
-                contentType.contains("mpegurl") || contentType.contains("vnd.apple.mpegurl") -> return ProbeResult.HLS
-                contentType.contains("dash+xml") -> return ProbeResult.DASH
-                contentType.contains("mp2t") -> return ProbeResult.TS
-                contentType.startsWith("video/mp4") || contentType.startsWith("audio/mp4") -> return ProbeResult.MP4
-                (contentType.startsWith("text/html") || contentType.contains("xhtml")) &&
-                    (headLower.startsWith("<!doctype html") || headLower.startsWith("<html") ||
-                     headLower.contains("<head") || headLower.contains("<body")) -> return ProbeResult.HTML
+            if (shouldRetryProbeWithoutRange(status, isPlaylist, includeRange)) {
+                return ProbeResult.UNKNOWN to true
             }
 
-            if (read > 0) {
-                if (headTrim.startsWith("#EXTM3U")) return ProbeResult.HLS
-                if (headLower.startsWith("<mpd") || headLower.contains("urn:mpeg:dash:schema")) return ProbeResult.DASH
-                if (headLower.startsWith("<!doctype html") || headLower.startsWith("<html")) return ProbeResult.HTML
-                if (buf[0] == 0x47.toByte() && read > 188 && buf[188] == 0x47.toByte()) return ProbeResult.TS
-                if (read > 8 && buf[4] == 'f'.code.toByte() && buf[5] == 't'.code.toByte() &&
-                    buf[6] == 'y'.code.toByte() && buf[7] == 'p'.code.toByte()) return ProbeResult.MP4
+            val result = classifyProbeResponse(
+                statusCode = status,
+                contentType = contentType,
+                headers = respHeaderMap,
+                bytes = buf,
+                bytesRead = read,
+                isPlaylistUrl = isPlaylist,
+                includeRange = includeRange
+            )
+            if (result == ProbeResult.FORBIDDEN || result == ProbeResult.HTML) {
+                val snippet = if (read > 0 && (contentType.contains("html", true) || contentType.contains("text/", true) || contentType.contains("json", true))) {
+                    extractDiagnosticSnippet(String(buf, 0, read, Charsets.ISO_8859_1))
+                } else ""
+                val host = runCatching { Uri.parse(cleanUrl).host.orEmpty() }.getOrDefault("")
+                val server = response.header("Server") ?: ""
+                val cfMitigated = response.header("cf-mitigated") ?: ""
+                val hasCfRay = !response.header("cf-ray").isNullOrBlank()
+                Log.w(TAG, "Probe classified HTTP $status host=$host contentType=$contentType server=$server cfRay=$hasCfRay cfMitigated=$cfMitigated as $result snippet='$snippet'")
+            } else if (status == 403) {
+                Log.w(TAG, "Probe received HTTP 403 (contentType=$contentType). Deferring to RangeFallbackHttpDataSource.")
             }
-
-            val isLimitOrErrorPayload = headLower.contains("daily_limit_exceeded") ||
-                headLower.contains("daily limit") ||
-                headLower.contains("limit exceeded") ||
-                headLower.contains("download limit") ||
-                headLower.contains("too many requests") ||
-                headLower.contains("rate limit") ||
-                headLower.contains("quota exceeded") ||
-                headLower.contains("bandwidth limit") ||
-                (contentType.contains("json") && headLower.contains("\"message\"") && (headLower.contains("limit") || headLower.contains("error")))
-
-            if (isLimitOrErrorPayload || status == 429 || status == 509) {
-                Log.w(TAG, "Probe detected rate limit or non-media error response (status: $status). Marking as unplayable.")
-                return ProbeResult.HTML
-            }
-
-            if (status >= 400 &&
-                (headLower.startsWith("<!doctype html") || headLower.startsWith("<html") || contentType.startsWith("text/") || contentType.contains("json") || isLimitOrErrorPayload)) {
-                return ProbeResult.HTML
-            }
-            return ProbeResult.UNKNOWN
+            return result to false
         }
     }
 
@@ -3307,8 +3617,13 @@ class PlayerActivity : AppCompatActivity() {
         val enhanced = HashMap<String, String>(attempt.headers.size + 1)
         enhanced.putAll(attempt.headers)
         enhanced["User-Agent"] = attempt.userAgent
-        applyStreamAndReload(url, enhanced, preserveRetryHistory = true)
-        return true
+        return applyStreamAndReload(
+            url = url,
+            headers = enhanced,
+            preserveRetryHistory = true,
+            recoveryVariant = attempt.signature,
+            showExhaustedOnLimit = false
+        )
     }
 
     private fun tryRefreshCurrentStream(
@@ -3338,14 +3653,13 @@ class PlayerActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (!episodeResolution.consume(EpisodeResolutionSession.Operation.REFRESH, resolutionToken)) return@runOnUiThread
                 isRefreshingCurrentStream = false
+                val failedSignature = Http403RetryPlanner.signatureOf(requestHeaders, requestUserAgent)
                 val refreshed = ArrayList(
-                    (streams ?: emptyList())
-                        .map(::normalizeStreamOption)
-                        .filterNot {
-                            it.url.contains("pixeldrain", ignoreCase = true) ||
-                                it.url.contains("pdrain", ignoreCase = true) ||
-                                it.url == channelStreamUrl
-                        }
+                    selectRefreshedStreamCandidates(
+                        candidates = (streams ?: emptyList()).map(::normalizeStreamOption),
+                        failedUrl = channelStreamUrl,
+                        failedSignature = failedSignature
+                    )
                 )
                 val first = refreshed.firstOrNull()
                 if (first == null || first.url.isBlank()) {
@@ -3368,18 +3682,20 @@ class PlayerActivity : AppCompatActivity() {
         url: String,
         headers: Map<String, String>?,
         preserveRetryHistory: Boolean = false,
-        preserveNetworkReset: Boolean = false
-    ) {
+        preserveNetworkReset: Boolean = false,
+        recoveryVariant: String? = null,
+        showExhaustedOnLimit: Boolean = true
+    ): Boolean {
         player?.let { activePlayer ->
             streamRecovery.capture(
                 activePlayer.currentPosition, activePlayer.duration, activePlayer.isCurrentMediaItemDynamic
             )
         }
         val (cleanUrl, mergedHeaders) = mergeStreamUrlAndHeaders(url, headers)
-        val recoveryLimit = streamRecovery.reserveReplacement(cleanUrl)
+        val recoveryLimit = streamRecovery.reserveReplacement(cleanUrl, recoveryVariant)
         if (recoveryLimit != null) {
-            showRecoveryExhausted()
-            return
+            if (showExhaustedOnLimit) showRecoveryExhausted()
+            return false
         }
         releasePlayer()
         isUserScrubbing = false
@@ -3404,6 +3720,7 @@ class PlayerActivity : AppCompatActivity() {
         lastAnnouncedAtmosTrackKey = null
         hideDolbyAtmosBadgeImmediate()
         setupPlayer()
+        return true
     }
 
     private fun tryAlternativeFormat(streamUrl: String) {
@@ -4266,6 +4583,9 @@ class PlayerActivity : AppCompatActivity() {
             decoderManager = null
             stopProgressBarUpdates()
             releasePlayer()
+            exoProgressView = null
+            exoPositionView = null
+            exoDurationView = null
             playerCookieJar.clearSession()
             seekThumbnailProvider.release()
             hidePanelsHandler.removeCallbacksAndMessages(null)

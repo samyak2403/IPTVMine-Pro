@@ -4,8 +4,9 @@ import android.webkit.CookieManager
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
-import okhttp3.Response
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -27,15 +28,45 @@ class PlayerCookieJar(
         runCatching {
             val cm = CookieManager.getInstance()
             val cleanUrl = url.trim()
-            cm.setCookie(cleanUrl, "cf_clearance=; Max-Age=0; path=/")
-            cm.setCookie(cleanUrl, "__cf_bm=; Max-Age=0; path=/")
+            for (name in WAF_COOKIE_NAMES) {
+                cm.setCookie(cleanUrl, "$name=; Max-Age=0; path=/")
+            }
+            val parsed = cleanUrl.toHttpUrlOrNull()
+            if (parsed != null) {
+                val root = "${parsed.scheme}://${parsed.host}/"
+                for (name in WAF_COOKIE_NAMES) {
+                    cm.setCookie(root, "$name=; Max-Age=0; path=/")
+                }
+                for (domain in candidateWafCookieDomains(parsed.host)) {
+                    for (name in WAF_COOKIE_NAMES) {
+                        cm.setCookie(root, "$name=; Domain=$domain; Max-Age=0; path=/")
+                    }
+                }
+            }
             cm.flush()
         }
     }
 ) : CookieJar {
 
+    companion object {
+        private val WAF_COOKIE_NAMES = setOf("cf_clearance", "__cf_bm")
+
+        internal fun candidateWafCookieDomains(rawHost: String): List<String> {
+            val host = rawHost.trim().lowercase(Locale.ROOT).trim('.')
+            if (host.isEmpty() || host.all { it.isDigit() || it == '.' }) return emptyList()
+            val parts = host.split('.').filter { it.isNotEmpty() }
+            if (parts.size < 2) return emptyList()
+            val domains = ArrayList<String>(parts.size - 1)
+            for (i in 0..(parts.size - 2)) {
+                domains.add(".${parts.subList(i, parts.size).joinToString(".")}")
+            }
+            return domains
+        }
+    }
+
     private val sessionCookies = ConcurrentHashMap<String, ConcurrentHashMap<String, Cookie>>()
     private val explicitCookies = ConcurrentHashMap<String, ConcurrentHashMap<String, Cookie>>()
+    private val evictedWafHosts = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Application interceptor that seeds explicit `Cookie` header entries from the outgoing
@@ -83,6 +114,10 @@ class PlayerCookieJar(
                 targetMap.remove(cookie.name)
             } else {
                 targetMap[cookie.name] = cookie
+                if (cookie.name.lowercase(Locale.ROOT) in WAF_COOKIE_NAMES) {
+                    evictedWafHosts.remove(url.host.lowercase(Locale.ROOT))
+                    evictedWafHosts.remove(domainKey.trimStart('.'))
+                }
             }
         }
     }
@@ -90,11 +125,15 @@ class PlayerCookieJar(
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val now = System.currentTimeMillis()
         val merged = LinkedHashMap<String, Cookie>()
+        val suppressSystemWaf = isWafEvictedForHost(url.host)
 
         // 1. System / WebView CookieManager (lowest priority; includes WAF cookies from scrapers)
         val systemHeader = systemCookieProvider(url.toString())
         if (!systemHeader.isNullOrBlank()) {
             for ((name, value) in VegaCookieUtils.parseCookieHeaderToMap(systemHeader)) {
+                if (suppressSystemWaf && name.lowercase(Locale.ROOT) in WAF_COOKIE_NAMES) {
+                    continue
+                }
                 runCatching {
                     Cookie.Builder()
                         .name(name)
@@ -130,13 +169,23 @@ class PlayerCookieJar(
         return merged.values.toList()
     }
 
+    private fun isWafEvictedForHost(rawHost: String): Boolean {
+        val host = rawHost.lowercase(Locale.ROOT).trim('.')
+        return evictedWafHosts.any { evicted ->
+            host == evicted || host.endsWith(".$evicted")
+        }
+    }
+
     fun evictWafCookies(url: String) {
-        val wafNames = setOf("cf_clearance", "__cf_bm")
+        val parsed = url.trim().toHttpUrlOrNull()
+        if (parsed != null) {
+            evictedWafHosts.add(parsed.host.lowercase(Locale.ROOT))
+        }
         for ((_, map) in sessionCookies) {
-            wafNames.forEach { map.remove(it) }
+            WAF_COOKIE_NAMES.forEach { map.remove(it) }
         }
         for ((_, map) in explicitCookies) {
-            wafNames.forEach { map.remove(it) }
+            WAF_COOKIE_NAMES.forEach { map.remove(it) }
         }
         wafCookieEvictor(url)
     }
@@ -144,5 +193,6 @@ class PlayerCookieJar(
     fun clearSession() {
         sessionCookies.clear()
         explicitCookies.clear()
+        evictedWafHosts.clear()
     }
 }

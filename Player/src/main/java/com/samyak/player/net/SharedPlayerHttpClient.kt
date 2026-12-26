@@ -44,8 +44,8 @@ object SharedPlayerHttpClient {
             .dns(dns)
             .cookieJar(cookieJar)
             .addInterceptor(cookieJar.explicitCookieInterceptor())
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .build()
 
     fun newProviderClient(

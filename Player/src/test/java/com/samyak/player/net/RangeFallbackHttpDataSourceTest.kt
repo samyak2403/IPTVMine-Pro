@@ -127,11 +127,23 @@ class RangeFallbackHttpDataSourceTest {
         assertEquals(0L, RangeFallbackHttpDataSource.computeRequestedRemaining(2000L, 2500L, unset))
 
         assertEquals(RangeFallbackHttpDataSource.CHUNK_SIZE, RangeFallbackHttpDataSource.probeChunkLength(unset))
+        assertEquals(
+            RangeFallbackHttpDataSource.LARGE_CHUNK_SIZE,
+            RangeFallbackHttpDataSource.probeChunkLength(unset, RangeFallbackHttpDataSource.LARGE_CHUNK_SIZE)
+        )
         assertEquals(4096L, RangeFallbackHttpDataSource.probeChunkLength(4096L))
 
         for (i in 0..135) {
-            RangeFallbackHttpDataSource.rememberBoundedUrl("https://cdn.example.com/$i.mp4", 1000L + i)
+            RangeFallbackHttpDataSource.rememberBoundedUrl(
+                "https://cdn.example.com/$i.mp4",
+                1000L + i,
+                RangeFallbackHttpDataSource.LARGE_CHUNK_SIZE
+            )
         }
         assertEquals(1135L, RangeFallbackHttpDataSource.learnedTotalLength("https://cdn.example.com/135.mp4"))
+        assertEquals(
+            RangeFallbackHttpDataSource.LARGE_CHUNK_SIZE,
+            RangeFallbackHttpDataSource.learnedChunkSize("https://cdn.example.com/135.mp4")
+        )
     }
 }
