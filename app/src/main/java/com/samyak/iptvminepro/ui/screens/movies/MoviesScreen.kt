@@ -228,8 +228,10 @@ fun MoviesScreen(
                         }
                     }
                 } else {
+                    val isLandscapeGrid = com.samyak.iptvminepro.ui.components.CardAspectRatioCache.isLandscapeList(movies)
+                    val effectiveColumns = if (isLandscapeGrid) minOf(movieColumns, 2) else movieColumns
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(movieColumns),
+                        columns = GridCells.Fixed(effectiveColumns),
                         state = gridState,
                         contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -251,7 +253,7 @@ fun MoviesScreen(
 
                         // Loading footer
                         if (isLoading && movies.isNotEmpty()) {
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(movieColumns) }) {
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(effectiveColumns) }) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

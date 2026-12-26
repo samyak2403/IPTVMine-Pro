@@ -2048,7 +2048,10 @@ class VegaProviderRunner(private val context: Context) {
             posts.add(VegaPost(
                 title = cleanTitle(item.optString("title", "")),
                 link = item.optString("link", ""),
-                image = item.optString("image", "")
+                image = item.optString("image", ""),
+                aspectRatio = item.optDouble("aspectRatio", Double.NaN)
+                    .takeIf { it.isFinite() && it > 0.0 }
+                    ?.toFloat()
             ))
         }
         posts
@@ -2095,7 +2098,10 @@ class VegaProviderRunner(private val context: Context) {
             posts.add(VegaPost(
                 title = cleanTitle(item.optString("title", "")),
                 link = item.optString("link", ""),
-                image = item.optString("image", "")
+                image = item.optString("image", ""),
+                aspectRatio = item.optDouble("aspectRatio", Double.NaN)
+                    .takeIf { it.isFinite() && it > 0.0 }
+                    ?.toFloat()
             ))
         }
         posts

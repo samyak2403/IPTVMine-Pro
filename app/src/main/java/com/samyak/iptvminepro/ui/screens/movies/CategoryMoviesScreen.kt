@@ -2,17 +2,20 @@ package com.samyak.iptvminepro.ui.screens.movies
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import com.samyak.iptvminepro.R
 import androidx.compose.material3.*
@@ -30,6 +33,9 @@ import androidx.navigation.NavController
 import com.samyak.iptvminepro.model.VegaPost
 import com.samyak.iptvminepro.ui.components.GridShimmerPlaceholder
 import com.samyak.iptvminepro.ui.components.MovieCard
+import com.samyak.iptvminepro.ui.components.MovieListItem
+import com.samyak.iptvminepro.ui.screens.settings.CategoryViewMode
+import com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 import com.samyak.iptvminepro.ui.viewmodel.CategoryMoviesViewModel
 
@@ -45,7 +51,10 @@ fun CategoryMoviesScreen(
 ) {
     val isBlackTheme = LocalIsBlackTheme.current
     val context = LocalContext.current
-    val movieColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeMovieColumns(context)
+    val movieColumns by GridLayoutPreferenceManager.observeMovieColumns(context)
+    val viewMode by GridLayoutPreferenceManager.observeCategoryViewMode(context)
+    val isListMode = viewMode == CategoryViewMode.LIST
+    var showViewModeDialog by remember { mutableStateOf(false) }
 
     // ViewModel scoped to this NavBackStackEntry — survives back-nav from MovieDetail
     val viewModel: CategoryMoviesViewModel = viewModel()
@@ -146,6 +155,14 @@ fun CategoryMoviesScreen(
                                 contentDescription = "Search"
                             )
                         }
+                        IconButton(onClick = { showViewModeDialog = true }) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (isListMode) R.drawable.ic_list else R.drawable.ic_category
+                                ),
+                                contentDescription = "View Mode"
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -175,27 +192,37 @@ fun CategoryMoviesScreen(
                     // Initial load: show shimmer skeleton grid instead of a plain spinner
                     GridShimmerPlaceholder(
                         modifier = Modifier.fillMaxSize(),
-                        columns = movieColumns,
+                        columns = if (isListMode) 1 else movieColumns,
                         rows = 5
                     )
                 } else {
+                    val isLandscapeGrid = com.samyak.iptvminepro.ui.components.CardAspectRatioCache.isLandscapeList(movies)
+                    val effectiveColumns = if (isLandscapeGrid) minOf(movieColumns, 2) else movieColumns
+                    val displayColumns = if (isListMode) 1 else effectiveColumns
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(movieColumns),
+                        columns = GridCells.Fixed(displayColumns),
                         state = gridState,
                         contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isListMode) 12.dp else 16.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(movies) { _, movie ->
-                            MovieCard(
-                                movie = movie,
-                                onClick = { onMovieClick(movie) }
-                            )
+                            if (isListMode) {
+                                MovieListItem(
+                                    movie = movie,
+                                    onClick = { onMovieClick(movie) }
+                                )
+                            } else {
+                                MovieCard(
+                                    movie = movie,
+                                    onClick = { onMovieClick(movie) }
+                                )
+                            }
                         }
 
                         if (isLoading && movies.isNotEmpty()) {
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(movieColumns) }) {
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(displayColumns) }) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -214,4 +241,98 @@ fun CategoryMoviesScreen(
             }
         }
     )
+
+    if (showViewModeDialog) {
+        AlertDialog(
+            onDismissRequest = { showViewModeDialog = false },
+            title = {
+                Text(
+                    text = "View Mode",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ViewModeOptionRow(
+                        label = "List",
+                        painter = painterResource(id = R.drawable.ic_list),
+                        selected = isListMode,
+                        onClick = {
+                            GridLayoutPreferenceManager.setCategoryViewMode(context, CategoryViewMode.LIST)
+                            showViewModeDialog = false
+                        }
+                    )
+                    ViewModeOptionRow(
+                        label = "Grid",
+                        painter = painterResource(id = R.drawable.ic_category),
+                        selected = !isListMode,
+                        onClick = {
+                            GridLayoutPreferenceManager.setCategoryViewMode(context, CategoryViewMode.GRID)
+                            showViewModeDialog = false
+                        }
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showViewModeDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ViewModeOptionRow(
+    label: String,
+    painter: Painter,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        } else {
+            Color.Transparent
+        }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painter = painter,
+                contentDescription = null,
+                tint = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.weight(1f)
+            )
+            RadioButton(
+                selected = selected,
+                onClick = null
+            )
+        }
+    }
 }

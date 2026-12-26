@@ -188,6 +188,7 @@ fun HomeScreen(
                             item(key = "cat_${catalog.filter}_${catalog.title}") {
                                 val rowState = rememberLazyListState()
                                 val isCategoryLoading = catalog.filter in loadingCategories
+                                val isLandscapeRow = com.samyak.iptvminepro.ui.components.CardAspectRatioCache.isLandscapeList(movies)
                                 val shouldLoadMore = remember {
                                     derivedStateOf {
                                         val info = rowState.layoutInfo
@@ -252,7 +253,7 @@ fun HomeScreen(
                                                         navController.navigate("movie_detail?link=$encodedLink&providerUrl=$encodedProviderUrl&scraperValue=$scraperValue")
                                                     }
                                                 },
-                                                modifier = Modifier.width(130.dp)
+                                                modifier = Modifier.width(if (isLandscapeRow) 216.dp else 130.dp)
                                             )
                                         }
                                         if (isCategoryLoading) {
@@ -260,7 +261,7 @@ fun HomeScreen(
                                                 Box(
                                                     modifier = Modifier
                                                         .width(72.dp)
-                                                        .height(195.dp),
+                                                        .height(if (isLandscapeRow) 122.dp else 195.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     CircularProgressIndicator(

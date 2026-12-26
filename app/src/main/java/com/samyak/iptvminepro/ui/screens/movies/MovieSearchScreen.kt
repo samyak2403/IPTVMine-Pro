@@ -272,7 +272,8 @@ fun MovieSearchScreen(
                                                         )
                                                     }
 
-                                                    // Horizontal Carousel of MovieCards (exact style of Image 2!)
+                                                    // Horizontal Carousel of MovieCards (auto-sized for banner or poster)
+                                                    val isLandscapeRow = com.samyak.iptvminepro.ui.components.CardAspectRatioCache.isLandscapeList(movieList)
                                                     LazyRow(
                                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                         modifier = Modifier.fillMaxWidth()
@@ -291,7 +292,7 @@ fun MovieSearchScreen(
                                                                         onMovieClick(movie, scraper, provider)
                                                                     }
                                                                 },
-                                                                modifier = Modifier.width(130.dp)
+                                                                modifier = Modifier.width(if (isLandscapeRow) 216.dp else 130.dp)
                                                             )
                                                         }
                                                     }
@@ -324,8 +325,10 @@ fun MovieSearchScreen(
                                     )
                                 }
                             } else {
+                                val isLandscapeGrid = com.samyak.iptvminepro.ui.components.CardAspectRatioCache.isLandscapeList(movies)
+                                val effectiveColumns = if (isLandscapeGrid) minOf(movieColumns, 2) else movieColumns
                                 LazyVerticalGrid(
-                                    columns = GridCells.Fixed(movieColumns),
+                                    columns = GridCells.Fixed(effectiveColumns),
                                     state = gridState,
                                     contentPadding = PaddingValues(16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -346,7 +349,7 @@ fun MovieSearchScreen(
                                     }
 
                                     if (isLoading && movies.isNotEmpty()) {
-                                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(movieColumns) }) {
+                                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(effectiveColumns) }) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()

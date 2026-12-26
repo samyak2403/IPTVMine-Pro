@@ -8,16 +8,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.MutableStateFlow
 
+enum class CategoryViewMode { GRID, LIST }
+
 object GridLayoutPreferenceManager {
     private const val PREFS_NAME = "app_settings"
     private const val KEY_TV_COLUMNS = "tv_grid_columns"
     private const val KEY_MOVIE_COLUMNS = "movie_grid_columns"
+    private const val KEY_CATEGORY_VIEW_MODE = "category_view_mode"
 
     const val DEFAULT_TV_COLUMNS = 4
     const val DEFAULT_MOVIE_COLUMNS = 3
 
     private var _tvColumnsFlow: MutableStateFlow<Int>? = null
     private var _movieColumnsFlow: MutableStateFlow<Int>? = null
+    private var _categoryViewModeFlow: MutableStateFlow<CategoryViewMode>? = null
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -33,6 +37,12 @@ object GridLayoutPreferenceManager {
         val current = _movieColumnsFlow
         if (current != null) return current
         return MutableStateFlow(getMovieColumns(context)).also { _movieColumnsFlow = it }
+    }
+
+    private fun getOrCreateCategoryViewModeFlow(context: Context): MutableStateFlow<CategoryViewMode> {
+        val current = _categoryViewModeFlow
+        if (current != null) return current
+        return MutableStateFlow(getCategoryViewMode(context)).also { _categoryViewModeFlow = it }
     }
 
     fun getTvColumns(context: Context): Int {
@@ -55,6 +65,18 @@ object GridLayoutPreferenceManager {
         getOrCreateMovieFlow(context).value = clamped
     }
 
+    fun getCategoryViewMode(context: Context): CategoryViewMode {
+        val stored = getPrefs(context).getString(KEY_CATEGORY_VIEW_MODE, CategoryViewMode.GRID.name)
+        return runCatching {
+            CategoryViewMode.valueOf(stored ?: CategoryViewMode.GRID.name)
+        }.getOrDefault(CategoryViewMode.GRID)
+    }
+
+    fun setCategoryViewMode(context: Context, mode: CategoryViewMode) {
+        getPrefs(context).edit().putString(KEY_CATEGORY_VIEW_MODE, mode.name).apply()
+        getOrCreateCategoryViewModeFlow(context).value = mode
+    }
+
     @Composable
     fun observeTvColumns(context: Context): State<Int> {
         val flow = remember(context) { getOrCreateTvFlow(context) }
@@ -64,6 +86,12 @@ object GridLayoutPreferenceManager {
     @Composable
     fun observeMovieColumns(context: Context): State<Int> {
         val flow = remember(context) { getOrCreateMovieFlow(context) }
+        return flow.collectAsState()
+    }
+
+    @Composable
+    fun observeCategoryViewMode(context: Context): State<CategoryViewMode> {
+        val flow = remember(context) { getOrCreateCategoryViewModeFlow(context) }
         return flow.collectAsState()
     }
 }

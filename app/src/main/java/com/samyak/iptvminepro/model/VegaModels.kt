@@ -18,7 +18,8 @@ data class VegaCatalog(
 data class VegaPost(
     val title: String,
     val link: String,
-    val image: String
+    val image: String,
+    val aspectRatio: Float? = null
 )
 
 data class VegaMeta(

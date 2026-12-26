@@ -451,20 +451,35 @@ fun OttTallPosterCard(
     onFocused: () -> Unit = {},
     useFixedCarouselSize: Boolean = true,
     cardWidth: Dp = OttSpecs.TallCardWidth,
-    cardHeight: Dp = OttSpecs.TallCardHeight
+    cardHeight: Dp = OttSpecs.TallCardHeight,
+    hintAspectRatio: Float? = null
 ) {
     val context = LocalContext.current
     val imageRequest = remember(context, imageUrl) { buildOttImageRequest(context, imageUrl) }
     var isFocused by remember { mutableStateOf(false) }
 
+    fun snapRatio(raw: Float?): Float {
+        if (raw == null || !raw.isFinite() || raw <= 0f) return OttSpecs.TallCardAspectRatio
+        return when {
+            raw >= 1.25f -> 16f / 9f
+            raw >= 0.90f -> 1f
+            else -> OttSpecs.TallCardAspectRatio
+        }
+    }
+
+    var detectedRatio by remember(imageUrl, hintAspectRatio) {
+        mutableFloatStateOf(snapRatio(hintAspectRatio))
+    }
+
+    val effectiveWidth = if (detectedRatio >= 1.25f) cardHeight * (16f / 9f) else cardWidth
     val sizeModifier = if (useFixedCarouselSize) {
         modifier
-            .width(cardWidth)
+            .width(effectiveWidth)
             .height(cardHeight)
     } else {
         modifier
             .fillMaxWidth()
-            .aspectRatio(OttSpecs.TallCardAspectRatio)
+            .aspectRatio(detectedRatio)
     }
 
     Surface(
@@ -494,6 +509,17 @@ fun OttTallPosterCard(
                 model = imageRequest,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    val size = state.painter.intrinsicSize
+                    if (size.width > 0f && size.height > 0f &&
+                        size.width.isFinite() && size.height.isFinite()
+                    ) {
+                        val snapped = snapRatio(size.width / size.height)
+                        if (kotlin.math.abs(detectedRatio - snapped) > 0.01f) {
+                            detectedRatio = snapped
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(OttSpecs.CardRadius))

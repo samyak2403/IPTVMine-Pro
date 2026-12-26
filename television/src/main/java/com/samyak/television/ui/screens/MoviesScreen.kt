@@ -668,6 +668,7 @@ fun TvMovieCard(
         onClick = onClick,
         onFocused = onFocused,
         modifier = modifier,
-        useFixedCarouselSize = false
+        useFixedCarouselSize = false,
+        hintAspectRatio = movie.aspectRatio
     )
 }

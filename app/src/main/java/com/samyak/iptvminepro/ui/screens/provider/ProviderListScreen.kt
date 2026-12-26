@@ -2,6 +2,7 @@ package com.samyak.iptvminepro.ui.screens.provider
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -29,7 +30,6 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -37,6 +37,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -567,20 +570,13 @@ private fun ProviderCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Switch(
+                ProviderToggleSwitch(
                     checked = isActiveState,
+                    isDarkSurface = isBlackTheme || isDarkTheme,
                     onCheckedChange = { isChecked ->
                         isActiveState = isChecked
                         onToggleActive(isChecked)
-                    },
-                    modifier = Modifier.scale(0.84f),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = Color(0xFFD1D5DB),
-                        uncheckedTrackColor = if (isBlackTheme || isDarkTheme) Color(0xFF27272E) else Color(0xFFDDE2E8),
-                        uncheckedBorderColor = Color.Transparent
-                    )
+                    }
                 )
             }
 
@@ -683,5 +679,69 @@ private fun ProviderCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProviderToggleSwitch(
+    checked: Boolean,
+    isDarkSurface: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val trackColor by animateColorAsState(
+        targetValue = when {
+            checked -> MaterialTheme.colorScheme.primary
+            isDarkSurface -> Color(0xFF39393D)
+            else -> Color(0xFFD1D1D6)
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "providerSwitchTrack"
+    )
+    val thumbWidth by animateDpAsState(
+        targetValue = if (isPressed) 29.dp else 25.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "providerSwitchThumbWidth"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 50.dp - 2.dp - thumbWidth else 2.dp,
+        animationSpec = spring(
+            dampingRatio = 0.85f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "providerSwitchThumbOffset"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(50.dp)
+            .height(29.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .semantics { stateDescription = if (checked) "On" else "Off" }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            ),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .width(thumbWidth)
+                .height(25.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
     }
 }
