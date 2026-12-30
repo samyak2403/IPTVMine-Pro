@@ -70,8 +70,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import com.samyak.television.data.StartupTab
-import com.samyak.television.data.StartupTabPreferenceManager
+import com.samyak.iptvminepro.provider.StartupTab
+import com.samyak.iptvminepro.provider.StartupTabPreferenceManager
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -174,29 +174,11 @@ class MainActivity : ComponentActivity() {
             val context = androidx.compose.ui.platform.LocalContext.current
             val themeMode by com.samyak.iptvminepro.ui.theme.ThemePreferenceManager.observeThemeMode(context)
             val isBlackTheme by com.samyak.iptvminepro.ui.theme.ThemePreferenceManager.observeBlackTheme(context)
-            val uiMode by com.samyak.iptvminepro.ui.theme.UiModePreferenceManager.observeUiMode(context)
-            val isTv = com.samyak.iptvminepro.ui.theme.UiModePreferenceManager.isTvMode(context)
-
-            if (isTv) {
-                com.samyak.television.ui.theme.IPTVMineProTheme {
-                    androidx.compose.material3.Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = androidx.compose.ui.graphics.RectangleShape
-                    ) {
-                        com.samyak.television.TelevisionApp(
-                            onSwitchToMobile = {
-                                com.samyak.iptvminepro.ui.theme.UiModePreferenceManager.setTvMode(context, false)
-                            }
-                        )
-                    }
-                }
-            } else {
-                IPTVMineProTheme(
-                    themeMode = themeMode,
-                    blackTheme = isBlackTheme
-                ) {
-                    MainApp()
-                }
+            IPTVMineProTheme(
+                themeMode = themeMode,
+                blackTheme = isBlackTheme
+            ) {
+                MainApp()
             }
         }
     }

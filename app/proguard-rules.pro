@@ -12,7 +12,6 @@
 -keep class com.samyak.iptvminepro.download.DownloadTask { *; }
 -keep class com.samyak.iptvminepro.download.DownloadStatus { *; }
 -keep class com.samyak.player.WatchHistoryEntry { *; }
--keep class com.samyak.television.model.** { *; }
 
 # Preserve WebView @JavascriptInterface methods for Vega provider bridges and WAF helper
 -keepclassmembers class * {

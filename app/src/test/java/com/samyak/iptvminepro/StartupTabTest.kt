@@ -1,7 +1,7 @@
 package com.samyak.iptvminepro
 
-import com.samyak.television.data.StartupTab
-import com.samyak.television.data.StartupTabPreferenceManager
+import com.samyak.iptvminepro.provider.StartupTab
+import com.samyak.iptvminepro.provider.StartupTabPreferenceManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -18,8 +18,8 @@ import com.samyak.iptvminepro.ui.theme.ThemePreferenceManager
 import com.samyak.iptvminepro.ui.theme.UiModePreferenceManager
 import com.samyak.iptvminepro.utils.AppBackupUtils
 import com.samyak.player.WatchHistoryRepository
-import com.samyak.television.data.StartupTab
-import com.samyak.television.data.StartupTabPreferenceManager
+import com.samyak.iptvminepro.provider.StartupTab
+import com.samyak.iptvminepro.provider.StartupTabPreferenceManager
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 

@@ -1,4 +1,4 @@
-package com.samyak.television.data
+package com.samyak.iptvminepro.provider
 
 import android.content.Context
 import android.content.SharedPreferences
