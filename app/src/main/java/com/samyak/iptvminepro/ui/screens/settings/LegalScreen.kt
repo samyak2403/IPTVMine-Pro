@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
@@ -23,7 +24,8 @@ import com.samyak.iptvminepro.ui.theme.LocalIsDarkTheme
 
 @Composable
 fun LegalScreen(
-    onNavigateToLegal: (String) -> Unit
+    onNavigateToLegal: (String) -> Unit,
+    onNavigateToOpenSourceLicenses: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     val isBlackTheme = LocalIsBlackTheme.current
@@ -86,6 +88,19 @@ fun LegalScreen(
                 isBlackTheme = isDarkSurface,
                 reducedMotion = reducedMotion,
                 onClick = { onNavigateToLegal("disclaimer") }
+            )
+        }
+
+        SettingsSection(title = stringResource(id = R.string.section_open_source)) {
+            SettingsNavigationCard(
+                title = stringResource(id = R.string.setting_open_source_licenses),
+                icon = Icons.Filled.Code,
+                iconTint = Color(0xFF26A69A),
+                cardBackground = cardBackground,
+                cardBorderColor = cardBorderColor,
+                isBlackTheme = isDarkSurface,
+                reducedMotion = reducedMotion,
+                onClick = onNavigateToOpenSourceLicenses
             )
         }
 

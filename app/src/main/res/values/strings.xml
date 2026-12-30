@@ -109,6 +109,9 @@
     <string name="setting_privacy_policy">Privacy Policy</string>
     <string name="setting_terms_conditions">Terms &amp; Conditions</string>
     <string name="setting_disclaimer">Disclaimer</string>
+    <string name="section_open_source">Open Source</string>
+    <string name="setting_open_source_licenses">Open Source Licenses</string>
+    <string name="open_source_licenses_header">Open Source Libraries</string>
     <string name="desc_navigate">Navigate</string>
     <string name="setting_downloads">Downloads</string>
     <string name="setting_watch_history">Watch History</string>

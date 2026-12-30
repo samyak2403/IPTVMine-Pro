@@ -125,6 +125,8 @@ import com.samyak.iptvminepro.ui.screens.settings.PlaylistScreen
 import com.samyak.iptvminepro.ui.screens.settings.WatchHistoryScreen
 import com.samyak.iptvminepro.ui.screens.settings.LegalDocumentScreen
 import com.samyak.iptvminepro.ui.screens.settings.LegalScreen
+import com.samyak.iptvminepro.ui.screens.settings.LicenseWebViewScreen
+import com.samyak.iptvminepro.ui.screens.settings.OpenSourceLicensesScreen
 import com.samyak.iptvminepro.ui.screens.common.NoInternetScreen
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
@@ -235,6 +237,12 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object Favourites : Screen("favourites", "Favourites", { })
     object Legal : Screen("legal?docType={docType}", "Legal Information", { })
     object LegalMenu : Screen("legal_menu", "Legal", { })
+    object OpenSourceLicenses : Screen("open_source_licenses", "Open Source Licenses", { })
+    object LicenseWebView : Screen(
+        "license_webview?title={title}&author={author}&licenseType={licenseType}&url={url}",
+        "License",
+        { }
+    )
     object Support : Screen("support", "Support", { })
     object Donate : Screen("donate", "Donate", { })
     object DnsSettings : Screen("dns_settings", "DNS over HTTPS", { })
@@ -297,6 +305,8 @@ fun MainApp() {
         currentRoute != Screen.Favourites.route &&
         currentRoute != Screen.Legal.route &&
         currentRoute != Screen.LegalMenu.route &&
+        currentRoute != Screen.OpenSourceLicenses.route &&
+        currentRoute != Screen.LicenseWebView.route &&
         currentRoute != Screen.VideoList.route &&
         currentRoute != Screen.DnsSettings.route &&
         currentRoute != Screen.SpeedTest.route &&
@@ -700,6 +710,8 @@ fun MainApp() {
                                     }
                                 }
                                 Screen.LegalMenu.route -> "Legal"
+                                Screen.OpenSourceLicenses.route -> "Open Source Licenses"
+                                Screen.LicenseWebView.route -> navBackStackEntry?.arguments?.getString("title").orEmpty().ifBlank { "License" }
                                 else -> "IPTV Mine Pro"
                             }
                             Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -747,6 +759,8 @@ fun MainApp() {
                             currentRoute == Screen.Favourites.route ||
                             currentRoute == Screen.Legal.route ||
                             currentRoute == Screen.LegalMenu.route ||
+                            currentRoute == Screen.OpenSourceLicenses.route ||
+                            currentRoute == Screen.LicenseWebView.route ||
                             currentRoute == Screen.DnsSettings.route ||
                             currentRoute == Screen.SpeedTest.route ||
                             currentRoute == Screen.DetailBackgroundSettings.route ||
@@ -878,6 +892,8 @@ fun MainApp() {
                             currentRoute != Screen.Favourites.route &&
                             currentRoute != Screen.Legal.route &&
                             currentRoute != Screen.LegalMenu.route &&
+                            currentRoute != Screen.OpenSourceLicenses.route &&
+                            currentRoute != Screen.LicenseWebView.route &&
                             currentRoute != Screen.DnsSettings.route &&
                             currentRoute != Screen.SpeedTest.route &&
                             currentRoute != Screen.DetailBackgroundSettings.route &&
@@ -1051,7 +1067,53 @@ fun MainApp() {
             }
             composable(Screen.LegalMenu.route) {
                 LegalScreen(
-                    onNavigateToLegal = { docType -> navController.navigate("legal?docType=$docType") }
+                    onNavigateToLegal = { docType -> navController.navigate("legal?docType=$docType") },
+                    onNavigateToOpenSourceLicenses = { navController.navigate(Screen.OpenSourceLicenses.route) }
+                )
+            }
+            composable(Screen.OpenSourceLicenses.route) {
+                OpenSourceLicensesScreen(
+                    onLicenseClick = { title, author, licenseType, url ->
+                        val encodedTitle = android.net.Uri.encode(title)
+                        val encodedAuthor = android.net.Uri.encode(author)
+                        val encodedLicenseType = android.net.Uri.encode(licenseType)
+                        val encodedUrl = android.net.Uri.encode(url)
+                        navController.navigate(
+                            "license_webview?title=$encodedTitle&author=$encodedAuthor&licenseType=$encodedLicenseType&url=$encodedUrl"
+                        )
+                    }
+                )
+            }
+            composable(
+                route = Screen.LicenseWebView.route,
+                arguments = listOf(
+                    navArgument("title") {
+                        type = NavType.StringType
+                        defaultValue = "License"
+                    },
+                    navArgument("author") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("licenseType") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("url") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) { backStackEntry ->
+                val title = backStackEntry.arguments?.getString("title").orEmpty()
+                val author = backStackEntry.arguments?.getString("author").orEmpty()
+                val licenseType = backStackEntry.arguments?.getString("licenseType").orEmpty()
+                val url = backStackEntry.arguments?.getString("url").orEmpty()
+                LicenseWebViewScreen(
+                    title = title,
+                    author = author,
+                    licenseType = licenseType,
+                    url = url
                 )
             }
             composable(Screen.DnsSettings.route) {
