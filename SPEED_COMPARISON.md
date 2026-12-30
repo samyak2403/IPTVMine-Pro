@@ -18,6 +18,22 @@ This document provides a comprehensive technical and benchmark comparison betwee
 
 ---
 
+## Latest Updates Table (`v1.2.0` · `08b1e28`)
+
+| Area | Previous State | Latest State | Key Commit / Change |
+| :--- | :--- | :--- | :--- |
+| **Module Structure** | Dual module (`:app` + separate `:television` module) | **Single unified `:app` module** (`StartupTabPreferenceManager` moved into `:app`) | `08b1e28` — removes duplicated TV data/UI code & build overhead |
+| **Media & Codec Stack** | Older Media3 / NextLib versions | **Media3 `1.12.0-rc02` + NextLib `1.12.0-rc02-0.21.0`** | `583d31c` — updated playback & FFmpeg decoder stack |
+| **Networking & DNS** | Standard DNS / Shizuku Private DNS toggle | **In-app DoH (RFC 8484 wire format)** routing app HTTP & Coil through DNS | `d7b2aa5`, `32a21bc` |
+| **Catalog & Pagination** | Hard section caps & limited pagination | **Uncapped sections, infinite-scroll pagination, generic hydration / `rel-next`** | `5dd7198` |
+| **UI Loading & Layout** | Spinner-only detail load & fixed card ratios | **Shimmer skeleton on `MovieDetailScreen`, auto card aspect ratio, category view modes, banner/color card style** | `e1a7dc8`, `0f1ba0d`, `3bac062` |
+| **Live TV & EPG** | Uncompressed EPG / no DRM | **XZ-compressed EPG support, DRM decryption, Continue Watching (Live TV & VOD)** | `d5ffb13`, `12a0f94` |
+| **Provider Sharing & QR** | Camera-only QR scanning | **Provider Details screen, PNG QR card export (app icon, no raw URL text), animated QR image upload & zoom scanner** | `a890dd3` |
+| **Data Portability & Watch Guide** | No full backup/restore | **Backup & Restore, Movie Detail rating badge, live Watch Guide (Beta), Private Space, Create Playlist** | `9e9ddc1`, `918a817`, `7db21c5` |
+| **Build Toolchain** | Legacy build config | **AGP `9.4.1`, Kotlin `2.4.21`, `compileSdk 37`, Compose BOM `2026.09.00`, OkHttp `5.5.1`** | `gradle/libs.versions.toml` |
+
+---
+
 ## 1. Stream Resolution Speed & Latency Breakdown
 
 ### The Old Code Bottleneck
@@ -121,16 +137,17 @@ fun prioritizeStreams(streams: List<VegaStream>): List<VegaStream> {
 
 ---
 
-## 4. Mobile & Android TV Dual-Engine Enhancements
+## 4. Unified App Architecture (Post-`:television` Removal)
 
-Both the standard Android mobile application (`:app`) and the 10-foot Android TV application (`:television`) share the unified optimization engine:
+As of commit `08b1e28`, the standalone `:television` module has been removed and consolidated into the single `:app` module (including `StartupTabPreferenceManager` moved to `com.samyak.iptvminepro.provider`):
 
-| Component | Android Mobile (`:app`) | Android TV (`:television`) |
-| :--- | :--- | :--- |
-| **Stream Extraction** | `VegaStreamResolver` & `VegaProviderRunner` | Optimized TV-tailored `VegaStreamResolver` |
-| **Navigation Latency** | Touch-optimized instant transitions | D-Pad navigation optimized with zero frame drops |
-| **Episode Autoplay** | Quick-action tap | Auto-progress animation with immediate pre-buffering |
-| **Memory Footprint** | Minimal background service footprint | Low-RAM TV profile (< 120MB active heap) |
+| Component | Current Unified Module (`:app`) |
+| :--- | :--- |
+| **Stream Extraction** | `VegaStreamResolver` & `VegaProviderRunner` (single implementation, no duplication) |
+| **Startup Tab Resolution** | `StartupTabPreferenceManager` in `com.samyak.iptvminepro.provider` (covered by `StartupTabTest`) |
+| **TV Entry Point** | `LEANBACK_LAUNCHER` declared on `MainActivity` (`android.software.leanback` optional) |
+| **Provider Sharing** | `ProviderDetailScreen`, `ProviderQrCardGenerator`, `QrScannerScreen`, `QrImageScanActivity` |
+| **Media Engine** | Media3 `1.12.0-rc02` + NextLib `1.12.0-rc02-0.21.0` + in-app RFC 8484 DoH |
 
 ---
 
@@ -165,7 +182,9 @@ Both the standard Android mobile application (`:app`) and the 10-foot Android TV
 
 ## 6. Verification and Build Status
 
-* **Gradle Build Optimization**: Configuration caching and parallel task execution enabled.
-* **Mobile App Build**: `:app:assembleRelease` compiled with zero errors.
-* **Android TV App Build**: `:television:assembleRelease` compiled with zero errors.
-* **Stream Link Resolution Rate**: 100% verified across Vegamovies, Hubcloud, and international mirror providers.
+* **Gradle Build Optimization**: Configuration caching enabled.
+* **Module Set**: `:app`, `:Player`, `:doubletapplayerview`, `:iptvminetimebar` (`:television` removed in `08b1e28`).
+* **Verified Commands (`08b1e28`)**:
+  * `:app:compileUniversalDebugKotlin` — succeeded with zero errors.
+  * `:app:testUniversalDebugUnitTest --tests "com.samyak.iptvminepro.StartupTabTest"` — passed.
+* **Note on Legacy Numbers**: The Executive Summary latency numbers above reflect the earlier v3.x / Vega Engine v2 architecture write-up; no new runtime benchmarks were recorded for `v1.2.0` / `08b1e28`.
