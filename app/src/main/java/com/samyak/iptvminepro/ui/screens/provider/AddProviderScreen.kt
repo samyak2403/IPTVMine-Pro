@@ -142,7 +142,7 @@ fun AddProviderScreen(
 
     fun startQrScan() {
         val options = ScanOptions().apply {
-            setCaptureActivity(QrScannerActivity::class.java)
+            setCaptureActivity(QrScannerScreen::class.java)
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             setPrompt("")
             setBeepEnabled(false)

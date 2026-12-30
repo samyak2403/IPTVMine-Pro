@@ -62,7 +62,8 @@ import kotlinx.coroutines.launch
 fun ProviderListScreen(
     viewModel: ChannelsProvider = viewModel(),
     onNavigateBack: () -> Unit,
-    onAddProvider: () -> Unit
+    onAddProvider: () -> Unit,
+    onProviderClick: (Provider) -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -240,6 +241,10 @@ fun ProviderListScreen(
                             statusText = statusText,
                             isBlackTheme = isBlackTheme,
                             isDarkTheme = isDarkTheme,
+                            onCardClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onProviderClick(provider)
+                            },
                             onToggleActive = { isChecked ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 repository.updateProvider(provider.copy(isActive = isChecked))
@@ -426,6 +431,7 @@ private fun ProviderCard(
     statusText: String,
     isBlackTheme: Boolean,
     isDarkTheme: Boolean,
+    onCardClick: () -> Unit,
     onToggleActive: (Boolean) -> Unit,
     onCopyUrl: () -> Unit,
     onEdit: () -> Unit,
@@ -489,7 +495,10 @@ private fun ProviderCard(
         color = cardBg,
         border = BorderStroke(0.75.dp, borderColor),
         shadowElevation = if (isBlackTheme || isDarkTheme) 0.dp else 1.5.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onCardClick)
     ) {
         Column(
             modifier = Modifier
@@ -683,7 +692,7 @@ private fun ProviderCard(
 }
 
 @Composable
-private fun ProviderToggleSwitch(
+internal fun ProviderToggleSwitch(
     checked: Boolean,
     isDarkSurface: Boolean,
     onCheckedChange: (Boolean) -> Unit

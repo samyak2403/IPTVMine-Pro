@@ -131,6 +131,7 @@ import androidx.navigation.NavType
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.samyak.iptvminepro.ui.screens.settings.SettingsScreen
 import com.samyak.iptvminepro.ui.screens.provider.AddProviderScreen
+import com.samyak.iptvminepro.ui.screens.provider.ProviderDetailScreen
 import com.samyak.iptvminepro.ui.screens.provider.ProviderListScreen
 import com.samyak.iptvminepro.ui.screens.provider.SetupExtensionsScreen
 import com.samyak.iptvminepro.ui.theme.IPTVMineProTheme
@@ -138,6 +139,7 @@ import com.samyak.iptvminepro.ui.viewmodel.MoviesViewModel
 import com.samyak.iptvminepro.ui.viewmodel.HomeViewModel
 import com.samyak.iptvminepro.ui.viewmodel.MovieSearchViewModel
 
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Info
@@ -222,6 +224,8 @@ sealed class Screen(val route: String, val label: String, val icon: @Composable 
     object AddProvider : Screen("add_provider", "Add Provider", { })
     object AddProviderHelp : Screen("add_provider_help", "Add Provider Sources", { })
     object ProviderList : Screen("provider_list", "Provider List", { })
+    object ProviderDetail : Screen("provider_detail?url={url}", "Provider Details", { })
+    object EditProvider : Screen("edit_provider?url={url}", "Update Provider", { })
     object VideoList : Screen("video_list", "My Videos", { })
     object CategoryDetail : Screen("category_detail/{categoryName}", "Category Detail", { })
     object About : Screen("about", "About App", { })
@@ -285,6 +289,8 @@ fun MainApp() {
         currentRoute != Screen.AddProvider.route &&
         currentRoute != Screen.AddProviderHelp.route &&
         currentRoute != Screen.ProviderList.route &&
+        currentRoute != Screen.ProviderDetail.route &&
+        currentRoute != Screen.EditProvider.route &&
         currentRoute != Screen.CategoryDetail.route &&
         currentRoute != Screen.MovieDetail.route &&
         currentRoute != Screen.PhotoPreview.route &&
@@ -354,6 +360,7 @@ fun MainApp() {
     val msgStillOffline = stringResource(id = R.string.msg_still_offline)
 
     var onWatchHistoryClearClick by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var onProviderDetailEditClick by remember { mutableStateOf<(() -> Unit)?>(null) }
     val repository = remember { com.samyak.iptvminepro.provider.ProviderRepository(context) }
     val initialProviders = remember { repository.getProviders() }
     val startupTab by StartupTabPreferenceManager.observeStartupTab(context)
@@ -669,6 +676,8 @@ fun MainApp() {
                             val title = when (currentRoute) {
                                 Screen.Television.route -> "Television"
                                 Screen.ProviderList.route -> "Manage Providers"
+                                Screen.ProviderDetail.route -> "Provider Details"
+                                Screen.EditProvider.route -> "Update Provider"
                                 Screen.AddProvider.route -> "Add Provider"
                                 Screen.AddProviderHelp.route -> "Add Provider Sources"
                                 Screen.About.route -> "About App"
@@ -737,6 +746,8 @@ fun MainApp() {
                                 )
                             }
                         } else if (currentRoute == Screen.ProviderList.route ||
+                            currentRoute == Screen.ProviderDetail.route ||
+                            currentRoute == Screen.EditProvider.route ||
                             currentRoute == Screen.AddProvider.route ||
                             currentRoute == Screen.AddProviderHelp.route ||
                             currentRoute == Screen.CategoryDetail.route ||
@@ -788,6 +799,10 @@ fun MainApp() {
                         if (currentRoute == Screen.WatchHistory.route) {
                             IconButton(onClick = { onWatchHistoryClearClick?.invoke() }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Clear All", tint = Color.White)
+                            }
+                        } else if (currentRoute == Screen.ProviderDetail.route) {
+                            IconButton(onClick = { onProviderDetailEditClick?.invoke() }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Edit Provider", tint = Color.White)
                             }
                         } else if (currentRoute == Screen.AddProvider.route) {
                             IconButton(
@@ -862,6 +877,8 @@ fun MainApp() {
                                 )
                             }
                         } else if (currentRoute != Screen.ProviderList.route &&
+                            currentRoute != Screen.ProviderDetail.route &&
+                            currentRoute != Screen.EditProvider.route &&
                             currentRoute != Screen.AddProvider.route &&
                             currentRoute != Screen.AddProviderHelp.route &&
                             currentRoute != Screen.CategoryDetail.route &&
@@ -1360,7 +1377,48 @@ fun MainApp() {
                 ProviderListScreen(
                     viewModel = channelsViewModel,
                     onNavigateBack = { navController.popBackStack() },
-                    onAddProvider = { navController.navigate(Screen.AddProvider.route) }
+                    onAddProvider = { navController.navigate(Screen.AddProvider.route) },
+                    onProviderClick = { provider ->
+                        val encodedUrl = android.net.Uri.encode(provider.url)
+                        navController.navigate("provider_detail?url=$encodedUrl")
+                    }
+                )
+            }
+            composable(
+                route = Screen.ProviderDetail.route,
+                arguments = listOf(navArgument("url") { type = NavType.StringType; defaultValue = "" })
+            ) { backStackEntry ->
+                val initialUrl = backStackEntry.arguments?.getString("url").orEmpty()
+                val updatedUrl by backStackEntry.savedStateHandle
+                    .getStateFlow<String?>("updated_provider_url", null)
+                    .collectAsState()
+                val effectiveUrl = updatedUrl ?: initialUrl
+                ProviderDetailScreen(
+                    providerUrl = effectiveUrl,
+                    viewModel = channelsViewModel,
+                    onEditClick = { provider ->
+                        val encodedUrl = android.net.Uri.encode(provider.url)
+                        navController.navigate("edit_provider?url=$encodedUrl")
+                    },
+                    onEditCallbackRegistered = { onProviderDetailEditClick = it }
+                )
+            }
+            composable(
+                route = Screen.EditProvider.route,
+                arguments = listOf(navArgument("url") { type = NavType.StringType; defaultValue = "" })
+            ) { backStackEntry ->
+                val editUrl = backStackEntry.arguments?.getString("url").orEmpty()
+                AddProviderScreen(
+                    onProviderAdded = { provider ->
+                        channelsViewModel.refreshProviders()
+                        channelsViewModel.fetchM3UFile(forceRefresh = true)
+                        navController.previousBackStackEntry
+                            ?.savedStateHandle
+                            ?.set("updated_provider_url", provider.url)
+                        navController.popBackStack()
+                    },
+                    onNavigateBack = { navController.popBackStack() },
+                    editUrl = editUrl.takeIf { it.isNotBlank() }
                 )
             }
             composable(Screen.VideoList.route) {

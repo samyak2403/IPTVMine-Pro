@@ -77,9 +77,15 @@
             android:theme="@style/Theme.IPTVMinePro"
             android:windowSoftInputMode="adjustResize" />
         <activity
-            android:name=".ui.screens.provider.QrScannerActivity"
+            android:name=".ui.screens.provider.QrScannerScreen"
             android:exported="false"
             android:label="Scan QR Code"
+            android:screenOrientation="fullSensor"
+            android:theme="@style/Theme.IPTVMinePro" />
+        <activity
+            android:name=".ui.screens.provider.QrImageScanActivity"
+            android:exported="false"
+            android:label="Scan QR Image"
             android:screenOrientation="fullSensor"
             android:theme="@style/Theme.IPTVMinePro" />
         <activity
