@@ -50,6 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.UserPlaylist
+import com.samyak.iptvminepro.provider.FavouriteChannelsRepository
 import com.samyak.iptvminepro.provider.FavouritesRepository
 import com.samyak.iptvminepro.provider.PlaylistRepository
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
@@ -69,7 +70,10 @@ fun PlaylistScreen(
     val reducedMotion = rememberReducedMotionEnabled()
 
     var favouritesCount by remember {
-        mutableIntStateOf(FavouritesRepository.getFavourites(context).size)
+        mutableIntStateOf(
+            FavouritesRepository.getFavourites(context).size +
+                FavouriteChannelsRepository.getFavouriteChannels(context).size
+        )
     }
     var playlists by remember {
         mutableStateOf(PlaylistRepository.getPlaylists(context))
@@ -80,7 +84,8 @@ fun PlaylistScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                favouritesCount = FavouritesRepository.getFavourites(context).size
+                favouritesCount = FavouritesRepository.getFavourites(context).size +
+                    FavouriteChannelsRepository.getFavouriteChannels(context).size
                 playlists = PlaylistRepository.getPlaylists(context)
             }
         }

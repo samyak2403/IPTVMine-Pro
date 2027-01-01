@@ -63,8 +63,11 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.samyak.iptvminepro.R
+import com.samyak.iptvminepro.provider.FavouriteChannelsRepository
 import com.samyak.iptvminepro.provider.FavouriteItem
 import com.samyak.iptvminepro.provider.FavouritesRepository
+import com.samyak.iptvminepro.provider.RecentChannelsRepository
+import com.samyak.iptvminepro.ui.components.FavouriteChannelsRow
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 
 @Composable
@@ -75,6 +78,7 @@ fun FavouritesScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val movieColumns by GridLayoutPreferenceManager.observeMovieColumns(context)
     var favouritesList by remember { mutableStateOf(FavouritesRepository.getFavourites(context)) }
+    val favouriteChannels by FavouriteChannelsRepository.observeFavouriteChannels(context)
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -95,7 +99,7 @@ fun FavouritesScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (favouritesList.isEmpty()) {
+            if (favouritesList.isEmpty() && favouriteChannels.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -135,14 +139,42 @@ fun FavouritesScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
+                        val totalCount = favouritesList.size + favouriteChannels.size
                         Text(
-                            text = "Total: ${favouritesList.size} items",
+                            text = "Total: $totalCount items",
                             color = Color.Gray,
                             fontSize = 13.sp,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
                         )
+                    }
+                    if (favouriteChannels.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            FavouriteChannelsRow(
+                                channels = favouriteChannels,
+                                currentPrograms = emptyMap(),
+                                onChannelClick = { channel ->
+                                    RecentChannelsRepository.launchChannelPlayer(context, channel)
+                                },
+                                onToggleFavourite = { channel ->
+                                    FavouriteChannelsRepository.removeFavourite(context, channel.streamUrl)
+                                    Toast.makeText(context, "Removed from Favourites", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+                    }
+                    if (favouritesList.isNotEmpty() && favouriteChannels.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = "Movies & Series",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
                     }
                     items(favouritesList, key = { it.link }) { item ->
                         FavouriteMovieCard(

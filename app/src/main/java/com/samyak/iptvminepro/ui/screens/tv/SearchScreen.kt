@@ -23,6 +23,8 @@ import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.model.Channel
 import com.samyak.iptvminepro.provider.ChannelsProvider
 import com.samyak.iptvminepro.ui.components.CategoryChip
+import android.widget.Toast
+import com.samyak.iptvminepro.provider.FavouriteChannelsRepository
 import com.samyak.iptvminepro.ui.components.ChannelCard
 import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 
@@ -40,6 +42,10 @@ fun SearchScreen(
     val categories by viewModel.categories.observeAsState(emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
     val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
+    val favouriteChannels by FavouriteChannelsRepository.observeFavouriteChannels(context)
+    val favouriteChannelUrls = remember(favouriteChannels) {
+        favouriteChannels.map { it.streamUrl }.toSet()
+    }
     val isLoading by viewModel.isLoading.observeAsState(false)
     val errorMessage by viewModel.error.observeAsState(null)
 
@@ -182,9 +188,19 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(channels) { channel ->
+                            val isFav = channel.streamUrl in favouriteChannelUrls
                             ChannelCard(
                                 channel = channel,
                                 currentProgram = currentPrograms[channel.tvgId]?.title,
+                                isFavourite = isFav,
+                                onFavouriteToggle = {
+                                    val added = FavouriteChannelsRepository.toggleFavourite(context, channel)
+                                    Toast.makeText(
+                                        context,
+                                        if (added) "Added to Favourites" else "Removed from Favourites",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
                                 onClick = { onChannelClick(channel) }
                             )
                         }

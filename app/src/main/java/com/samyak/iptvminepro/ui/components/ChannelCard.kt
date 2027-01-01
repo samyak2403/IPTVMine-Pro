@@ -14,7 +14,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +44,8 @@ import com.samyak.iptvminepro.ui.theme.LocalIsBlackTheme
 fun ChannelCard(
     channel: Channel,
     currentProgram: String? = null,
+    isFavourite: Boolean = false,
+    onFavouriteToggle: (() -> Unit)? = null,
     onRemoveClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
@@ -119,6 +124,24 @@ fun ChannelCard(
                             modifier = Modifier.size(13.dp)
                         )
                     }
+                } else if (onFavouriteToggle != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.58f))
+                            .clickable(onClick = onFavouriteToggle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = if (isFavourite) "Remove from Favourites" else "Add to Favourites",
+                            tint = if (isFavourite) Color(0xFFFF3B5C) else Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }
@@ -182,6 +205,59 @@ fun ContinueWatchingChannelsRow(
                         channel = channel,
                         currentProgram = currentPrograms[channel.tvgId],
                         onRemoveClick = { onRemoveChannel(channel) },
+                        onClick = { onChannelClick(channel) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FavouriteChannelsRow(
+    channels: List<Channel>,
+    currentPrograms: Map<String, String?>,
+    onChannelClick: (Channel) -> Unit,
+    onToggleFavourite: (Channel) -> Unit,
+    onHeaderClick: (() -> Unit)? = null,
+    title: String = "Favourite Channels",
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onHeaderClick != null) Modifier.clickable(onClick = onHeaderClick) else Modifier)
+                .padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (onHeaderClick != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "View All",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(channels, key = { it.streamUrl }) { channel ->
+                Box(modifier = Modifier.width(104.dp)) {
+                    ChannelCard(
+                        channel = channel,
+                        currentProgram = currentPrograms[channel.tvgId],
+                        isFavourite = true,
+                        onFavouriteToggle = { onToggleFavourite(channel) },
                         onClick = { onChannelClick(channel) }
                     )
                 }

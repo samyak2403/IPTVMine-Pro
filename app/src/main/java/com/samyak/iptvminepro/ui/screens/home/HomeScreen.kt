@@ -38,9 +38,11 @@ import com.samyak.iptvminepro.model.Provider
 import com.samyak.iptvminepro.model.ProviderType
 import com.samyak.iptvminepro.provider.ChannelsProvider
 import com.samyak.iptvminepro.provider.ExtensionRepository
+import com.samyak.iptvminepro.provider.FavouriteChannelsRepository
 import com.samyak.iptvminepro.provider.RecentChannelsRepository
 import com.samyak.iptvminepro.ui.components.ChannelCard
 import com.samyak.iptvminepro.ui.components.ContinueWatchingChannelsRow
+import com.samyak.iptvminepro.ui.components.FavouriteChannelsRow
 import com.samyak.iptvminepro.ui.components.MovieCard
 import com.samyak.iptvminepro.ui.screens.settings.WatchHistoryMovieCard
 import com.samyak.iptvminepro.ui.viewmodel.HomeViewModel
@@ -82,6 +84,10 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var watchHistory by remember { mutableStateOf(WatchHistoryRepository.getWatchHistory(context)) }
     var recentChannels by remember { mutableStateOf(RecentChannelsRepository.getRecentChannels(context)) }
+    val favouriteChannels by FavouriteChannelsRepository.observeFavouriteChannels(context)
+    val favouriteChannelUrls = remember(favouriteChannels) {
+        favouriteChannels.map { it.streamUrl }.toSet()
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -294,6 +300,22 @@ fun HomeScreen(
                         }
                     }
 
+                    if (favouriteChannels.isNotEmpty()) {
+                        item {
+                            FavouriteChannelsRow(
+                                channels = favouriteChannels,
+                                currentPrograms = currentPrograms.mapValues { it.value.title },
+                                onChannelClick = onChannelClick,
+                                onToggleFavourite = { ch ->
+                                    FavouriteChannelsRepository.toggleFavourite(context, ch)
+                                    Toast.makeText(context, "Removed from Favourites", Toast.LENGTH_SHORT).show()
+                                },
+                                onHeaderClick = { navController.navigate("favourites") },
+                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                            )
+                        }
+                    }
+
                     if (channels.isNotEmpty()) {
                         item {
                             Text(
@@ -310,10 +332,20 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 rowChannels.forEach { channel ->
+                                    val isFav = channel.streamUrl in favouriteChannelUrls
                                     Box(modifier = Modifier.weight(1f)) {
                                         ChannelCard(
                                             channel = channel,
                                             currentProgram = currentPrograms[channel.tvgId]?.title,
+                                            isFavourite = isFav,
+                                            onFavouriteToggle = {
+                                                val added = FavouriteChannelsRepository.toggleFavourite(context, channel)
+                                                Toast.makeText(
+                                                    context,
+                                                    if (added) "Added to Favourites" else "Removed from Favourites",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
                                             onClick = { onChannelClick(channel) }
                                         )
                                     }

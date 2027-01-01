@@ -1,5 +1,6 @@
 package com.samyak.iptvminepro.ui.screens.tv
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -16,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.res.stringResource
 import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.provider.ChannelsProvider
+import com.samyak.iptvminepro.provider.FavouriteChannelsRepository
 import com.samyak.iptvminepro.ui.components.ChannelCard
 
 @Composable
@@ -28,6 +30,10 @@ fun CategoryDetailScreen(
     val isLoading by viewModel.isLoading.observeAsState(false)
     val context = androidx.compose.ui.platform.LocalContext.current
     val tvColumns by com.samyak.iptvminepro.ui.screens.settings.GridLayoutPreferenceManager.observeTvColumns(context)
+    val favouriteChannels by FavouriteChannelsRepository.observeFavouriteChannels(context)
+    val favouriteChannelUrls = remember(favouriteChannels) {
+        favouriteChannels.map { it.streamUrl }.toSet()
+    }
 
     val filteredChannels = remember(channels, categoryName) {
         channels.filter { it.category == categoryName }
@@ -59,9 +65,19 @@ fun CategoryDetailScreen(
             ) {
                 items(filteredChannels) { channel ->
                     val currentProgram = currentPrograms[channel.tvgId]?.title
+                    val isFav = channel.streamUrl in favouriteChannelUrls
                     ChannelCard(
                         channel = channel,
                         currentProgram = currentProgram,
+                        isFavourite = isFav,
+                        onFavouriteToggle = {
+                            val added = FavouriteChannelsRepository.toggleFavourite(context, channel)
+                            Toast.makeText(
+                                context,
+                                if (added) "Added to Favourites" else "Removed from Favourites",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
                         onClick = {
                             com.samyak.iptvminepro.provider.RecentChannelsRepository.launchChannelPlayer(
                                 context,

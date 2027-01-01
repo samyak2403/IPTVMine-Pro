@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.samyak.iptvminepro.R
 import com.samyak.iptvminepro.provider.ChannelsProvider
+import com.samyak.iptvminepro.provider.FavouriteChannelsRepository
 import com.samyak.iptvminepro.provider.RecentChannelsRepository
 import com.samyak.iptvminepro.ui.components.ChannelCard
 import com.samyak.iptvminepro.ui.components.ContinueWatchingChannelsRow
@@ -56,6 +57,38 @@ fun TelevisionScreen(
     var selectedCategory by remember { mutableStateOf("All") }
     val lifecycleOwner = LocalLifecycleOwner.current
     var recentChannels by remember { mutableStateOf(RecentChannelsRepository.getRecentChannels(context)) }
+    val favouriteChannels by FavouriteChannelsRepository.observeFavouriteChannels(context)
+    val favouriteChannelUrls = remember(favouriteChannels) {
+        favouriteChannels.map { it.streamUrl }.toSet()
+    }
+    val displayCategories = remember(categories, favouriteChannels.size) {
+        if (favouriteChannels.isNotEmpty() && categories.isNotEmpty()) {
+            val idx = categories.indexOf("All")
+            if (idx >= 0) {
+                categories.toMutableList().apply { add(idx + 1, "Favourites") }
+            } else {
+                listOf("Favourites") + categories
+            }
+        } else {
+            categories
+        }
+    }
+    LaunchedEffect(favouriteChannels.isEmpty()) {
+        if (selectedCategory == "Favourites" && favouriteChannels.isEmpty()) {
+            selectedCategory = "All"
+        }
+    }
+    val displayedChannels = remember(selectedCategory, channels, favouriteChannels, searchQuery) {
+        if (selectedCategory == "Favourites") {
+            if (searchQuery.isBlank()) favouriteChannels
+            else favouriteChannels.filter {
+                it.name.contains(searchQuery, ignoreCase = true) ||
+                    it.category.contains(searchQuery, ignoreCase = true)
+            }
+        } else {
+            channels
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -72,7 +105,9 @@ fun TelevisionScreen(
     }
 
     LaunchedEffect(searchQuery, selectedCategory, allChannels) {
-        viewModel.filterChannelsByQueryAndCategory(searchQuery, selectedCategory)
+        if (selectedCategory != "Favourites") {
+            viewModel.filterChannelsByQueryAndCategory(searchQuery, selectedCategory)
+        }
     }
 
     Column(
@@ -82,7 +117,7 @@ fun TelevisionScreen(
     ) {
 
         // Categories Row
-        if (categories.isNotEmpty()) {
+        if (displayCategories.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -90,7 +125,7 @@ fun TelevisionScreen(
                     .fillMaxWidth()
                     .padding(bottom = 12.dp)
             ) {
-                items(categories) { category ->
+                items(displayCategories) { category ->
                     val isSelected = category == selectedCategory
                     FilterChip(
                         selected = isSelected,
@@ -159,7 +194,7 @@ fun TelevisionScreen(
                         }
                     }
                 }
-            } else if (channels.isEmpty()) {
+            } else if (displayedChannels.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -218,10 +253,20 @@ fun TelevisionScreen(
                         }
                     }
 
-                    items(channels, key = { it.name + "_" + it.streamUrl }) { channel ->
+                    items(displayedChannels, key = { it.name + "_" + it.streamUrl }) { channel ->
+                        val isFav = channel.streamUrl in favouriteChannelUrls
                         ChannelCard(
                             channel = channel,
                             currentProgram = currentPrograms[channel.tvgId]?.title,
+                            isFavourite = isFav,
+                            onFavouriteToggle = {
+                                val added = FavouriteChannelsRepository.toggleFavourite(context, channel)
+                                Toast.makeText(
+                                    context,
+                                    if (added) "Added to Favourites" else "Removed from Favourites",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
                             onClick = { onChannelClick(channel) }
                         )
                     }
