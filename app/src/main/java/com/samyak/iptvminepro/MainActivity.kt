@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -89,6 +90,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.samyak.iptvminepro.ui.components.CommunityBannerHost
 import com.samyak.iptvminepro.ui.screens.home.HomeScreen
 import com.samyak.iptvminepro.ui.screens.common.PlayerScreen
 import com.samyak.iptvminepro.ui.screens.tv.CategoryScreen
@@ -635,6 +637,7 @@ fun MainApp() {
                 currentRoute != Screen.WatchGuideFlow.route &&
                 currentRoute != Screen.VideoList.route
             ) {
+                Column {
                 TopAppBar(
                     modifier = Modifier.onFocusChanged { isTopBarFocused = it.hasFocus },
                     title = {
@@ -923,6 +926,10 @@ fun MainApp() {
                         navigationIconContentColor = Color.White
                     )
                 )
+                if (showBottomBar) {
+                    CommunityBannerHost()
+                }
+                }
             }
         },
     ) { innerPadding ->
