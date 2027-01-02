@@ -2,6 +2,7 @@ package com.samyak.iptvminepro.ui.screens.provider
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,7 +19,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.samyak.iptvminepro.R
@@ -61,6 +69,23 @@ fun AddProviderScreen(
     }
 
     val scrollState = rememberScrollState()
+    val addProviderIconDesc = stringResource(id = R.string.add_provider_icon_desc)
+    val reduceMotion = remember(context) {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) == 0f
+    }
+    val lottieComposition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(R.raw.add_provider)
+    )
+    val lottieProgress by animateLottieCompositionAsState(
+        composition = lottieComposition,
+        iterations = LottieConstants.IterateForever,
+        isPlaying = !reduceMotion,
+        speed = if (isDetecting) 1.6f else 1f
+    )
 
     // Hoist resource strings so they aren't queried via LocalContext inside the click lambda
     val msgRequiredFields = stringResource(id = R.string.msg_required_fields)
@@ -188,12 +213,13 @@ fun AddProviderScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(id = R.drawable.add_provider),
-            contentDescription = stringResource(id = R.string.add_provider_icon_desc),
+        LottieAnimation(
+            composition = lottieComposition,
+            progress = { if (reduceMotion) 0f else lottieProgress },
             modifier = Modifier
-                .size(120.dp)
-                .padding(bottom = 16.dp)
+                .size(168.dp)
+                .padding(bottom = 8.dp)
+                .semantics { contentDescription = addProviderIconDesc }
         )
 
         Text(
